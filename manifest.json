@@ -6,6 +6,7 @@
   "author": "furtiwile",
   "manifestVersion": 1,
   "minSupVersion": "18.15.0",
+  "icon": "icon.svg",
   "iFrame": true,
   "sidePanel": false,
   "isSkipMenuEntry": false,

@@ -37,6 +37,12 @@ export function normalizeConfig(raw: Record<string, unknown> | null | undefined)
   };
 }
 
+export function clampHoverIdleSeconds(raw: unknown): number {
+  return typeof raw === 'number' && Number.isFinite(raw)
+    ? Math.min(3600, Math.max(0, Math.round(raw)))
+    : DEFAULT_PREFS.hoverIdleRefreshSeconds;
+}
+
 export function normalizePrefs(raw: unknown): UiPreferences {
   if (!raw || typeof raw !== 'object') {
     return { ...DEFAULT_PREFS, toggles: { ...DEFAULT_TOGGLES } };
@@ -58,18 +64,13 @@ export function normalizePrefs(raw: unknown): UiPreferences {
       }
     }
   }
-  const rawIdle = r.hoverIdleRefreshSeconds;
-  const hoverIdleRefreshSeconds =
-    typeof rawIdle === 'number' && Number.isFinite(rawIdle)
-      ? Math.min(3600, Math.max(0, Math.round(rawIdle)))
-      : DEFAULT_PREFS.hoverIdleRefreshSeconds;
   return {
     schema: 1,
     activeTab,
     groupBy,
     selectedProjectId: typeof r.selectedProjectId === 'string' ? r.selectedProjectId : 'all',
     selectedTagId: typeof r.selectedTagId === 'string' ? r.selectedTagId : 'all',
-    hoverIdleRefreshSeconds,
+    hoverIdleRefreshSeconds: clampHoverIdleSeconds(r.hoverIdleRefreshSeconds),
     toggles,
   };
 }
