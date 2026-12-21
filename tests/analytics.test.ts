@@ -6,8 +6,11 @@ import {
   addDays,
   formatClockFromMinutes,
   formatClockTime,
+  formatDisplayDate,
+  formatDisplayMonth,
   formatDurationSeconds,
   formatHoursMinutes,
+  formatShortDate,
   getRangeDays,
 } from '../src/domain/time';
 import { computeAnalytics, deriveHybridBreaks, getLeafTasks } from '../src/application/analyticsService';
@@ -35,6 +38,12 @@ test('date helpers format clocks and compute ranges accurately', () => {
   assert.equal(formatDurationSeconds(5400), '1h 30m');
   assert.match(formatClockTime(new Date(2026, 11, 21, 9, 5, 0).getTime() / 1000), /^09:05$/);
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(formatDisplayDate('2026-12-21'), '21/12/26');
+  assert.equal(formatDisplayDate('invalid'), 'invalid');
+  assert.equal(formatShortDate('2026-12-21'), '21/12');
+  assert.equal(formatShortDate('invalid'), 'invalid');
+  assert.equal(formatDisplayMonth('2026-12'), '12/26');
+  assert.equal(formatDisplayMonth('invalid'), 'invalid');
   assert.equal(getRangeDays('today', '2026-12-21').current.length, 1);
   assert.equal(getRangeDays('week', '2026-12-21').current.length, 7);
   assert.equal(getRangeDays('month', '2026-12-21').current.length, 31);
@@ -260,10 +269,10 @@ test('covers month tab summary fallback, year tab, and all 7 insight views', () 
   const monthRes = computeAnalytics(store, sp, DEFAULT_CONFIG, { tab: 'month', anchorDay: '2026-12-21', groupBy: 'task', selectedProjectId: 'all', selectedTagId: 'all', startOfNextDayDiffMs: 0, nowMs: (s3 + 3600) * 1000 });
   assert.ok(monthRes.charts.topTasks.items.some((x) => x.label === 'Build feature'));
   assert.equal(monthRes.charts.gantt.rows[6], '2026-12-21');
-  assert.ok(monthRes.insights.markdownReport.includes('2026-12'));
+  assert.ok(monthRes.insights.markdownReport.includes('12/26'));
 
   const emptyToday = computeAnalytics(makeStore([]), { tasks: [], archivedTasks: [], projects: [], tags: [] }, DEFAULT_CONFIG, { tab: 'today', anchorDay: '2026-12-21', groupBy: 'task', selectedProjectId: 'all', selectedTagId: 'all', startOfNextDayDiffMs: 0, nowMs: (s3 + 3600) * 1000 });
-  assert.ok(emptyToday.insights.markdownReport.includes('2026-12-21'));
+  assert.ok(emptyToday.insights.markdownReport.includes('21/12/26'));
   assert.equal(emptyToday.charts.topTasks.items.length, 0);
 });
 

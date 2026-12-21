@@ -1,6 +1,7 @@
 import { DEFAULT_PREFS, HostSnapshot, VisualToggles } from '../../domain/types';
 import type { AnalyticsResult, ChartAdapter, ChartHandle } from '../../domain/interfaces';
 import { readThemeFromCss } from '../../infrastructure/echartsAdapter';
+import { formatDisplayMonth } from '../../domain/time';
 import { $, el } from './dom';
 import { HabitsViewActions, renderHabitsCard } from './habitsView';
 
@@ -152,7 +153,7 @@ export function renderCharts(
     mountedChartMap.set(
       'monthCalendar',
       chartAdapter.mountMonthCalendar(
-        makeChartCard(`Monthly Calendar (${res.charts.monthCalendar.month})`, 'ti-span-12', 'ti-chart-box'),
+        makeChartCard(`Monthly Calendar (${formatDisplayMonth(res.charts.monthCalendar.month)})`, 'ti-span-12', 'ti-chart-box'),
         res.charts.monthCalendar,
         theme,
       ),

@@ -67,6 +67,27 @@ export function formatIsoLocalTimestamp(epochMs: number): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 
+/** Formats a `YYYY-MM-DD` key as `dd/mm/yy`. */
+export function formatDisplayDate(dayKey: string): string {
+  const parts = dayKey.split('-');
+  if (parts.length !== 3) return dayKey;
+  return `${parts[2]}/${parts[1]}/${parts[0].slice(-2)}`;
+}
+
+/** Formats a `YYYY-MM-DD` key as `dd/mm`. */
+export function formatShortDate(dayKey: string): string {
+  const parts = dayKey.split('-');
+  if (parts.length !== 3) return dayKey;
+  return `${parts[2]}/${parts[1]}`;
+}
+
+/** Formats a `YYYY-MM` key as `mm/yy`. */
+export function formatDisplayMonth(monthKey: string): string {
+  const parts = monthKey.split('-');
+  if (parts.length < 2) return monthKey;
+  return `${parts[1]}/${parts[0].slice(-2)}`;
+}
+
 /** Wall-clock minutes elapsed since `dayKey`'s local midnight. */
 export function minuteOfDay(epochMs: number, dayKey: string): number {
   return (epochMs - parseDayKey(dayKey).getTime()) / 60000;
