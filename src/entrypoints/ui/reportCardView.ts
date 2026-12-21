@@ -9,7 +9,10 @@ export function renderReportCard(
   differ: SectionDiffer,
   onNotify: (msg: string, type: 'SUCCESS' | 'WARNING') => void,
 ): void {
-  const hidden = !toggles.showInsightMarkdownReport || snapshot.prefs.activeTab === 'habits';
+  const hidden =
+    !toggles.showInsightMarkdownReport ||
+    snapshot.prefs.activeTab === 'habits' ||
+    snapshot.prefs.activeTab === 'activity';
   if (!differ.shouldUpdate('reportCard', hidden ? null : res.insights.markdownReport)) return;
 
   const host = $('tiReportCard');

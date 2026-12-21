@@ -132,7 +132,7 @@ export const DEFAULT_TOGGLES: VisualToggles = {
   showInsightMarkdownReport: true,
 };
 
-export type ViewTab = 'today' | 'week' | 'month' | 'year' | 'habits';
+export type ViewTab = 'today' | 'week' | 'month' | 'year' | 'activity' | 'habits';
 export type GroupByMode = 'project' | 'tag' | 'task';
 
 export interface UiPreferences {

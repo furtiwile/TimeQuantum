@@ -49,7 +49,12 @@ export function normalizePrefs(raw: unknown): UiPreferences {
   }
   const r = raw as Partial<UiPreferences>;
   const activeTab =
-    r.activeTab === 'today' || r.activeTab === 'week' || r.activeTab === 'month' || r.activeTab === 'year' || r.activeTab === 'habits'
+    r.activeTab === 'today' ||
+    r.activeTab === 'week' ||
+    r.activeTab === 'month' ||
+    r.activeTab === 'year' ||
+    r.activeTab === 'activity' ||
+    r.activeTab === 'habits'
       ? r.activeTab
       : DEFAULT_PREFS.activeTab;
   const groupBy =

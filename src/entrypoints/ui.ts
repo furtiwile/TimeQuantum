@@ -162,7 +162,7 @@ function renderAll(): void {
   renderKpis(snapshot, lastResult, toggles, differ);
   renderCallouts(snapshot, lastResult, toggles, differ);
   renderCharts(snapshot, lastResult, toggles, chartAdapter, mountedChartMap, habitActions, handleGanttSegmentClick);
-  renderActivityLog(snapshot, lastResult, toggles, differ, handleOpenActivityNotes);
+  renderActivityLog(snapshot, lastResult, differ, handleOpenActivityNotes);
   renderReportCard(snapshot, lastResult, toggles, differ, notify);
   lastStructuralSignature = structuralSignatureFromResult(snapshot, anchorDay, lastResult);
   syncLiveTimer();
@@ -207,7 +207,7 @@ async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
     if (
       nextRes &&
       structuralSignatureFromResult(snapshot, anchorDay, nextRes) === lastStructuralSignature &&
-      mountedChartMap.size > 0
+      (mountedChartMap.size > 0 || snapshot.prefs.activeTab === 'activity' || snapshot.prefs.activeTab === 'habits')
     ) {
       lastResult = nextRes;
       const toggles = snapshot.prefs.toggles;
@@ -217,7 +217,7 @@ async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
       renderKpis(snapshot, nextRes, toggles, differ);
       renderCallouts(snapshot, nextRes, toggles, differ);
       updateMountedChartsInPlace(mountedChartMap, nextRes);
-      renderActivityLog(snapshot, nextRes, toggles, differ, handleOpenActivityNotes);
+      renderActivityLog(snapshot, nextRes, differ, handleOpenActivityNotes);
       renderReportCard(snapshot, nextRes, toggles, differ, notify);
       syncLiveTimer();
       return;

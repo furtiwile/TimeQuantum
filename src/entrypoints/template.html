@@ -244,6 +244,72 @@
         font-size: var(--font-size-sm, 0.875rem);
         line-height: 1.5;
       }
+      .ti-activity-controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--s, 8px);
+        align-items: center;
+        margin-bottom: var(--s2, 12px);
+      }
+      .ti-activity-search {
+        min-width: 200px;
+        flex: 1 1 220px;
+        max-width: 340px;
+      }
+      .ti-filter-pills {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .ti-filter-pills button {
+        padding: 4px 10px;
+        font-size: var(--font-size-xs, 0.78rem);
+      }
+      .ti-filter-pills button[aria-pressed='true'] {
+        background: var(--c-primary, #3b82f6);
+        color: var(--c-contrast, #ffffff);
+        border-color: var(--c-primary, #3b82f6);
+      }
+      .ti-activity-scroll {
+        max-height: 68vh;
+        overflow-y: auto;
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
+        border-radius: var(--radius-md, 8px);
+      }
+      .ti-day-group + .ti-day-group {
+        border-top: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
+      }
+      .ti-day-header {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        gap: var(--s, 8px);
+        width: 100%;
+        padding: 10px 12px;
+        border: none;
+        border-radius: 0;
+        text-align: left;
+        background: var(--card-bg, #1f1f1f);
+        border-bottom: 1px solid var(--divider-color, rgba(128, 128, 128, 0.16));
+        cursor: pointer;
+      }
+      .ti-day-header:hover {
+        background: var(--state-hover, rgba(128, 128, 128, 0.08));
+      }
+      .ti-day-title {
+        font-weight: var(--font-weight-semibold, 600);
+        font-size: var(--font-size-sm, 0.875rem);
+      }
+      .ti-day-meta {
+        font-size: var(--font-size-xs, 0.78rem);
+        color: var(--text-color-muted, #94a3b8);
+        font-variant-numeric: tabular-nums;
+      }
+      .ti-day-group .ti-table {
+        margin-top: 0;
+      }
     </style>
   </head>
   <body>
@@ -303,6 +369,11 @@
           <option value="task">Group: Task Name</option>
           <option value="tag">Group: Tag</option>
         </select>
+
+        <button type="button" data-tab="activity" aria-pressed="false" class="ti-habits-nav">
+          <span class="material-icons" aria-hidden="true">list_alt</span>
+          Activity
+        </button>
 
         <button type="button" data-tab="habits" aria-pressed="false" class="ti-habits-nav">
           <span class="material-icons" aria-hidden="true">repeat</span>

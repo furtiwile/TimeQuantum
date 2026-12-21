@@ -81,7 +81,16 @@ export function renderKpis(
           snapshot.store.deletedHabitIds.length,
           res.charts.habits.items.map((h) => [h.id, h.isEnabled, h.activeDays, h.bestStreak]),
         ]
-      : [
+      : tab === 'activity'
+        ? [
+            tab,
+            formatDurationSeconds(res.totals.workSec),
+            res.totals.sessionCount,
+            res.totals.breakCount,
+            formatDurationSeconds(res.totals.breakSec),
+            res.activityLog.filter((e) => e.hasNotes).length,
+          ]
+        : [
           tab,
           formatDurationSeconds(res.totals.workSec),
           res.totals.sessionCount,
@@ -126,6 +135,16 @@ export function renderKpis(
     addCard('Active', String(enabledCount), `${activeEntries} active day-entries this month`);
     addCard('Disabled', String(disabledCount), disabledCount > 0 ? 'Safe to remove below' : 'None disabled');
     addCard('Best Streak', `${bestStreak}d`, 'Across tracked habits');
+    return;
+  }
+
+  if (tab === 'activity') {
+    const withNotes = res.activityLog.filter((e) => e.hasNotes).length;
+    const daysWithActivity = new Set(res.activityLog.map((e) => e.dayKey)).size;
+    addCard('Focus Time', formatDurationSeconds(res.totals.workSec), `${daysWithActivity} day${daysWithActivity === 1 ? '' : 's'} with entries`);
+    addCard('Sessions', String(res.totals.sessionCount), `${res.activityLog.length} total log entries`);
+    addCard('Breaks', formatDurationSeconds(res.totals.breakSec), `${res.totals.breakCount} break${res.totals.breakCount === 1 ? '' : 's'}`);
+    addCard('With Notes', String(withNotes), withNotes > 0 ? 'Click any noted row to read' : 'No saved notes in this month');
     return;
   }
 
@@ -182,7 +201,10 @@ export function renderCallouts(
   toggles: VisualToggles,
   differ: SectionDiffer,
 ): void {
-  const hidden = !toggles.showInsightCallouts || snapshot.prefs.activeTab === 'habits';
+  const hidden =
+    !toggles.showInsightCallouts ||
+    snapshot.prefs.activeTab === 'habits' ||
+    snapshot.prefs.activeTab === 'activity';
   if (!differ.shouldUpdate('callouts', hidden ? null : res.insights.callouts)) return;
   const host = $('tiCallouts');
   host.replaceChildren();

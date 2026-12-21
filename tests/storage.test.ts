@@ -75,6 +75,7 @@ test('normalizePrefs handles invalid input, year tab, task grouping, and partial
   assert.equal(normalizePrefs({ activeTab: 'year', hoverIdleRefreshSeconds: -5 }).hoverIdleRefreshSeconds, 0);
   assert.equal(normalizePrefs({ hoverIdleRefreshSeconds: 99999 }).hoverIdleRefreshSeconds, 3600);
   assert.equal(normalizePrefs({ activeTab: 'year' }).activeTab, 'year');
+  assert.equal(normalizePrefs({ activeTab: 'activity' }).activeTab, 'activity');
 
   const fb = normalizePrefs({ activeTab: 'bad', groupBy: 'bad', selectedProjectId: 123, selectedTagId: null });
   assert.equal(fb.activeTab, 'today');
