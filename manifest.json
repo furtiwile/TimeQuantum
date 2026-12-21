@@ -1,0 +1,42 @@
+{
+  "id": "time-quantum",
+  "name": "TimeQuantum",
+  "version": "0.1.0",
+  "description": "Real-time session & break tracking with Today, Last 7 Days, and Monthly analytics, ECharts visualizations, and local backup export/import.",
+  "author": "furtiwile",
+  "manifestVersion": 1,
+  "minSupVersion": "18.15.0",
+  "iFrame": true,
+  "sidePanel": false,
+  "isSkipMenuEntry": false,
+  "jsonSchemaCfg": "config-schema.json",
+  "dataSharing": [],
+  "permissions": [
+    "getTasks",
+    "getArchivedTasks",
+    "getAllProjects",
+    "getAllTags",
+    "getAppState",
+    "getConfig",
+    "getDayContext",
+    "persistDataSynced",
+    "loadSyncedData",
+    "listSyncedDataKeys",
+    "getSecret",
+    "setSecret",
+    "downloadFile",
+    "registerHook",
+    "registerHeaderButton",
+    "onMessage",
+    "onReady",
+    "onUnload",
+    "showSnack"
+  ],
+  "hooks": [
+    "currentTaskChange",
+    "action",
+    "persistedDataChanged",
+    "dayChange",
+    "dataChanged"
+  ]
+}

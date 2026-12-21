@@ -1,0 +1,69 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TimeQuantum Settings",
+  "description": "Tracking rules, thresholds, and retention settings. Toggle individual charts and insights live from the Customize button inside the TimeQuantum dashboard.",
+  "type": "object",
+  "properties": {
+    "maxBreakGapMinutes": {
+      "type": "integer",
+      "title": "Max break gap (minutes)",
+      "description": "Gaps between consecutive work sessions on the same workday up to this duration are counted as breaks. Longer gaps split work shifts.",
+      "minimum": 10,
+      "maximum": 360,
+      "default": 90
+    },
+    "minSessionSeconds": {
+      "type": "integer",
+      "title": "Minimum session length (seconds)",
+      "description": "Work sessions shorter than this threshold are ignored as accidental clicks.",
+      "minimum": 0,
+      "maximum": 600,
+      "default": 30
+    },
+    "dailyGoalMinutes": {
+      "type": "integer",
+      "title": "Daily focus goal (minutes)",
+      "description": "Target focus minutes per day shown as a reference line on daily charts (360 = 6 hours).",
+      "minimum": 30,
+      "maximum": 960,
+      "default": 360
+    },
+    "deepWorkThresholdMinutes": {
+      "type": "integer",
+      "title": "Deep-work session threshold (minutes)",
+      "description": "Minimum uninterrupted session duration counted as deep work (e.g., 25 or 45 minutes).",
+      "minimum": 10,
+      "maximum": 120,
+      "default": 25
+    },
+    "retentionMonths": {
+      "type": "integer",
+      "title": "Raw session retention (months)",
+      "description": "Months of raw session logs kept in synced storage before auto-rolling into compact monthly summaries. Export JSON anytime to archive raw data.",
+      "minimum": 1,
+      "maximum": 60,
+      "default": 12
+    },
+    "onlyActiveDaysInAverages": {
+      "type": "boolean",
+      "title": "Average over active days only",
+      "description": "When enabled, daily averages and workday consistency ignore days below the active-day minimum (such as weekends or days off).",
+      "default": true
+    },
+    "minActiveDayMinutes": {
+      "type": "integer",
+      "title": "Minimum tracked minutes for an active day",
+      "description": "Days with at least this many tracked minutes qualify as active workdays when 'Average over active days only' is enabled.",
+      "minimum": 1,
+      "maximum": 480,
+      "default": 15
+    },
+    "autoMonthlyBackup": {
+      "type": "boolean",
+      "title": "Prompt for monthly JSON backup",
+      "description": "When enabled, checks once per month if this device has already backed up the previous month's sessions. If not, shows a notification with a 1-click Backup button (downloads to your default Downloads folder). If already backed up on this device, stays silent until next month.",
+      "default": false
+    }
+  },
+  "required": []
+}

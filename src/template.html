@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TimeQuantum</title>
+    <style>
+      .page {
+        max-width: 1280px;
+        padding-bottom: var(--s4, 32px);
+      }
+      .ti-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--s, 8px);
+        align-items: center;
+      }
+      .ti-tabs {
+        display: inline-flex;
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
+        border-radius: var(--radius-md, 8px);
+        overflow: hidden;
+      }
+      .ti-tabs button {
+        border: none;
+        border-radius: 0;
+        margin: 0;
+        padding: 6px 14px;
+        background: transparent;
+      }
+      .ti-tabs button[aria-pressed='true'] {
+        background: var(--c-primary, #3b82f6);
+        color: var(--c-contrast, #ffffff);
+      }
+      .ti-stepper {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .ti-range-label {
+        min-width: 132px;
+        text-align: center;
+        font-weight: var(--font-weight-medium, 500);
+        font-size: var(--font-size-sm, 0.875rem);
+      }
+      .ti-kpis {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: var(--s2, 16px);
+      }
+      .ti-kpi-value {
+        font-size: 1.5rem;
+        font-weight: var(--font-weight-semibold, 600);
+        line-height: 1.2;
+        margin-top: 4px;
+      }
+      .ti-kpi-sub {
+        font-size: var(--font-size-xs, 0.75rem);
+        color: var(--text-color-muted, #64748b);
+        margin-top: 4px;
+      }
+      .ti-chart-grid {
+        display: grid;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        gap: var(--s2, 16px);
+      }
+      .ti-span-12 {
+        grid-column: span 12;
+      }
+      .ti-span-6 {
+        grid-column: span 6;
+      }
+      @media (max-width: 900px) {
+        .ti-span-6 {
+          grid-column: span 12;
+        }
+      }
+      .ti-chart-box {
+        width: 100%;
+        height: 260px;
+      }
+      .ti-chart-box--tall {
+        height: 300px;
+      }
+      .ti-chart-box--compact {
+        height: 210px;
+      }
+      .ti-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--s, 8px);
+        margin-bottom: var(--s, 8px);
+      }
+      .ti-card-head h2 {
+        margin: 0;
+        font-size: 1rem;
+      }
+      .ti-live-dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--color-success, #10b981);
+        margin-right: 6px;
+        animation: ti-pulse 1.8s infinite;
+      }
+      @keyframes ti-pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+      }
+      .ti-toggle-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 6px;
+        margin: 8px 0 16px;
+      }
+      .ti-toggle-grid label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+      }
+      dialog.ti-dialog {
+        max-width: 480px;
+        width: 92vw;
+      }
+      .ti-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .hidden {
+        display: none !important;
+      }
+      .ti-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: var(--s, 8px);
+        font-size: var(--font-size-sm, 0.85rem);
+      }
+      .ti-table th {
+        padding: 8px 10px;
+        text-align: left;
+        font-size: var(--font-size-xs, 0.75rem);
+        font-weight: var(--font-weight-medium, 500);
+        color: var(--text-color-muted, #64748b);
+        border-bottom: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
+      }
+      .ti-table td {
+        padding: 10px 10px;
+        text-align: left;
+        border-bottom: 1px solid var(--divider-color, rgba(128, 128, 128, 0.14));
+        vertical-align: middle;
+      }
+      .ti-table tr:last-child td {
+        border-bottom: none;
+      }
+      .ti-table-scroll {
+        overflow-x: auto;
+      }
+      .ti-log-date-month {
+        font-size: 0.72rem;
+        font-weight: var(--font-weight-semibold, 600);
+        color: var(--color-success, #10b981);
+        line-height: 1.1;
+      }
+      .ti-log-date-day {
+        font-size: 0.92rem;
+        font-weight: var(--font-weight-semibold, 600);
+        line-height: 1.2;
+      }
+      .ti-log-time {
+        white-space: nowrap;
+        color: var(--text-color-muted, #94a3b8);
+        font-variant-numeric: tabular-nums;
+      }
+      .ti-log-dur {
+        text-align: right !important;
+        white-space: nowrap;
+        font-family: var(--font-mono-stack, monospace);
+        font-variant-numeric: tabular-nums;
+      }
+      .ti-log-dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        margin-right: 6px;
+        vertical-align: middle;
+      }
+      .ti-log-row--break td {
+        color: var(--text-color-muted, #94a3b8);
+      }
+      .ti-log-row--idle td {
+        color: var(--text-color-muted, #94a3b8);
+        font-style: italic;
+      }
+      .ti-log-row--live {
+        background: color-mix(in srgb, var(--color-success, #10b981) 8%, transparent);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page stack page-fade">
+      <header class="page-header">
+        <div>
+          <h1 style="margin:0">TimeQuantum</h1>
+          <div id="tiStatus" class="text-muted text-sm">Loading tracked history…</div>
+        </div>
+        <div class="row">
+          <button id="tiRefreshBtn" type="button" title="Refresh">
+            <span class="material-icons" aria-hidden="true">refresh</span>
+            Refresh
+          </button>
+          <button id="tiBackupBtn" type="button">
+            <span class="material-icons" aria-hidden="true">download</span>
+            Export / Backup
+          </button>
+          <button id="tiCustomizeBtn" type="button" class="btn-outline">
+            <span class="material-icons" aria-hidden="true">tune</span>
+            Customize
+          </button>
+        </div>
+      </header>
+
+      <section class="ti-toolbar card">
+        <div class="ti-tabs" role="tablist" aria-label="Timeframe">
+          <button type="button" data-tab="today" aria-pressed="true">Today</button>
+          <button type="button" data-tab="week" aria-pressed="false">Last 7 Days</button>
+          <button type="button" data-tab="month" aria-pressed="false">Month</button>
+          <button type="button" data-tab="year" aria-pressed="false">Year</button>
+        </div>
+
+        <div class="ti-stepper">
+          <button id="tiPrevBtn" type="button" class="btn-icon" aria-label="Previous period">
+            <span class="material-icons" aria-hidden="true">chevron_left</span>
+          </button>
+          <span id="tiRangeLabel" class="ti-range-label">—</span>
+          <button id="tiNextBtn" type="button" class="btn-icon" aria-label="Next period">
+            <span class="material-icons" aria-hidden="true">chevron_right</span>
+          </button>
+          <button id="tiTodayBtn" type="button" class="btn-text">Today</button>
+        </div>
+
+        <div class="grow"></div>
+
+        <select id="tiProjectFilter" aria-label="Filter by project">
+          <option value="all">All Projects</option>
+        </select>
+
+        <select id="tiTagFilter" aria-label="Filter by tag">
+          <option value="all">All Tags</option>
+        </select>
+
+        <select id="tiGroupBy" aria-label="Group bars by">
+          <option value="project">Group: Project</option>
+          <option value="task">Group: Task Name</option>
+          <option value="tag">Group: Tag</option>
+        </select>
+      </section>
+
+      <div id="tiBanners" class="stack"></div>
+
+      <section id="tiLiveBanner" class="callout callout--success hidden"></section>
+
+      <section id="tiKpis" class="ti-kpis"></section>
+
+      <section id="tiCallouts" class="stack"></section>
+
+      <section id="tiCharts" class="ti-chart-grid"></section>
+
+      <section id="tiActivityLog" class="card hidden"></section>
+
+      <section id="tiReportCard" class="card hidden"></section>
+
+      <dialog id="tiCustomizeDialog" class="ti-dialog">
+        <form method="dialog" class="stack">
+          <h2 style="margin:0">Customize Dashboard</h2>
+          <p class="text-muted text-sm" style="margin:0">
+            Toggle charts and insights live. Tracking thresholds and retention rules live in
+            <strong>Settings → Plugins → TimeQuantum</strong>.
+          </p>
+          <fieldset>
+            <legend>Charts</legend>
+            <div id="tiChartToggles" class="ti-toggle-grid"></div>
+          </fieldset>
+          <fieldset>
+            <legend>Insights & KPIs</legend>
+            <div id="tiInsightToggles" class="ti-toggle-grid"></div>
+          </fieldset>
+          <div class="actions">
+            <button type="submit" class="btn-primary">Done</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog id="tiBackupDialog" class="ti-dialog">
+        <div class="stack">
+          <h2 style="margin:0">Export & Backup</h2>
+          <p class="text-muted text-sm" style="margin:0">
+            Export raw session history locally to keep archives beyond your retention window or analyze in Excel/Python.
+          </p>
+          <div id="tiBackupMeta" class="text-sm text-muted"></div>
+          <div class="row">
+            <button id="tiExportJsonBtn" type="button" class="btn-primary">Export JSON Backup</button>
+            <button id="tiExportCsvBtn" type="button">Export CSV</button>
+          </div>
+          <hr />
+          <div class="field">
+            <label for="tiImportFile">Import JSON Backup (merges & deduplicates)</label>
+            <input id="tiImportFile" type="file" accept=".json,application/json" />
+          </div>
+          <div class="row">
+            <button id="tiPruneBtn" type="button" class="btn-outline">Roll up expired sessions now</button>
+          </div>
+          <div id="tiBackupMsg" class="text-sm"></div>
+          <div class="actions">
+            <button id="tiBackupCloseBtn" type="button" class="btn-text">Close</button>
+          </div>
+        </div>
+      </dialog>
+    </main>
+
+    <script>/*INLINE_APP*/</script>
+  </body>
+</html>

@@ -1,0 +1,88 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import esbuild from 'esbuild';
+import { zipSync, strToU8 } from 'fflate';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(__dirname, '..');
+const dist = path.join(root, 'dist');
+
+// 1. Typecheck first
+console.log('Running tsc --noEmit...');
+const tscBin = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+execFileSync(process.execPath, [tscBin, '--noEmit'], { cwd: root, stdio: 'inherit' });
+
+fs.mkdirSync(dist, { recursive: true });
+
+// 2. Bundle plugin.ts -> dist/plugin.js (IIFE, no import/export, no top-level await)
+console.log('Bundling src/plugin.ts...');
+await esbuild.build({
+  entryPoints: [path.join(root, 'src', 'plugin.ts')],
+  outfile: path.join(dist, 'plugin.js'),
+  bundle: true,
+  format: 'iife',
+  target: 'es2020',
+  minify: true,
+  legalComments: 'none',
+});
+
+// 3. Bundle ui.ts -> in-memory JS string (includes tree-shaken Apache ECharts)
+console.log('Bundling src/ui.ts...');
+const uiResult = await esbuild.build({
+  entryPoints: [path.join(root, 'src', 'ui.ts')],
+  bundle: true,
+  write: false,
+  format: 'iife',
+  target: 'es2020',
+  minify: true,
+  legalComments: 'none',
+});
+const uiJs = uiResult.outputFiles[0].text;
+
+// 4. Safely inline into template.html (callback avoids $& / $$ replacement corruption, escape </script)
+const safeUiJs = uiJs.replace(/<\/script/gi, '<\\/script');
+const template = fs.readFileSync(path.join(root, 'src', 'template.html'), 'utf8');
+if (!template.includes('/*INLINE_APP*/')) {
+  throw new Error('src/template.html is missing /*INLINE_APP*/ placeholder');
+}
+const indexHtml = template.replace('/*INLINE_APP*/', () => safeUiJs);
+fs.writeFileSync(path.join(dist, 'index.html'), indexHtml, 'utf8');
+
+// 5. Copy manifest & config-schema
+const manifestBytes = fs.readFileSync(path.join(root, 'manifest.json'));
+const schemaBytes = fs.readFileSync(path.join(root, 'config-schema.json'));
+const manifest = JSON.parse(manifestBytes.toString('utf8'));
+fs.writeFileSync(path.join(dist, 'manifest.json'), manifestBytes);
+fs.writeFileSync(path.join(dist, 'config-schema.json'), schemaBytes);
+
+// 6. Create flat ZIP archive at dist/time-quantum-v<version>.zip
+const pluginBytes = fs.readFileSync(path.join(dist, 'plugin.js'));
+const indexBytes = strToU8(indexHtml);
+
+const zipped = zipSync(
+  {
+    'manifest.json': new Uint8Array(manifestBytes),
+    'config-schema.json': new Uint8Array(schemaBytes),
+    'plugin.js': new Uint8Array(pluginBytes),
+    'index.html': indexBytes,
+  },
+  { level: 9 },
+);
+
+const zipName = `time-quantum-v${manifest.version}.zip`;
+const zipPath = path.join(dist, zipName);
+fs.writeFileSync(zipPath, zipped);
+
+const sha256 = createHash('sha256').update(zipped).digest('hex');
+const kb = (n) => `${(n / 1024).toFixed(1)} KB`;
+
+console.log('\nBuild complete:');
+console.log(`  plugin.js          : ${kb(pluginBytes.length)}`);
+console.log(`  index.html         : ${kb(indexBytes.length)} (includes tree-shaken ECharts)`);
+console.log(`  manifest.json      : ${kb(manifestBytes.length)}`);
+console.log(`  config-schema.json : ${kb(schemaBytes.length)}`);
+console.log(`  ${zipName} : ${kb(zipped.length)}`);
+console.log(`  SHA-256            : ${sha256}`);
