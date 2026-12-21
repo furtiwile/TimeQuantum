@@ -1,6 +1,6 @@
 import type { HostSnapshot, ViewTab } from '../../domain/types';
 import type { SpDataInput } from '../../domain/interfaces';
-import { addDays } from '../../domain/time';
+import { addDays, formatDisplayDate, formatDisplayMonth } from '../../domain/time';
 import { $ } from './dom';
 
 export function populateFilterSelects(snapshot: HostSnapshot, spData: SpDataInput): void {
@@ -31,11 +31,14 @@ export function syncToolbarUi(snapshot: HostSnapshot, anchorDay: string): void {
 
   const label = $('tiRangeLabel');
   if (tab === 'today') {
-    label.textContent = anchorDay === snapshot.dayContext.todayStr ? `Today (${anchorDay.slice(5)})` : anchorDay;
+    label.textContent =
+      anchorDay === snapshot.dayContext.todayStr
+        ? `Today (${formatDisplayDate(anchorDay)})`
+        : formatDisplayDate(anchorDay);
   } else if (tab === 'week') {
-    label.textContent = `${addDays(anchorDay, -6).slice(5)} – ${anchorDay.slice(5)}`;
+    label.textContent = `${formatDisplayDate(addDays(anchorDay, -6))} – ${formatDisplayDate(anchorDay)}`;
   } else if (tab === 'month' || tab === 'habits') {
-    label.textContent = anchorDay.slice(0, 7);
+    label.textContent = formatDisplayMonth(anchorDay.slice(0, 7));
   } else {
     label.textContent = anchorDay.slice(0, 4);
   }

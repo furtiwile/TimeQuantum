@@ -19,7 +19,7 @@ import type {
   TopTasksData,
   YearOverviewData,
 } from '../../domain/interfaces';
-import { formatDayKey, formatDurationMinutes, getRangeDays } from '../../domain/time';
+import { formatDayKey, formatDisplayDate, formatDisplayMonth, formatDurationMinutes, formatShortDate, getRangeDays } from '../../domain/time';
 import {
   LookupContext,
   average,
@@ -75,7 +75,7 @@ export function buildFocusTrend(
   isYear: boolean,
 ): FocusTrendData {
   const bucketKeys = isYear ? Array.from(new Set(rangeDays.map((d) => d.slice(0, 7)))) : rangeDays;
-  const labels = bucketKeys.map((k) => k.slice(5));
+  const labels = bucketKeys.map((k) => (isYear ? formatDisplayMonth(k) : formatShortDate(k)));
   const grouped = new Map<string, SessionTuple[]>();
 
   for (const s of sortedWork) {
@@ -325,12 +325,12 @@ export function buildMarkdownReport(params: {
 }): string {
   const label =
     params.tab === 'today'
-      ? params.rangeDays[0]
+      ? formatDisplayDate(params.rangeDays[0])
       : params.tab === 'year'
         ? params.rangeDays[0].slice(0, 4)
         : params.tab === 'month'
-          ? params.rangeDays[0].slice(0, 7)
-          : `${params.rangeDays[0]} → ${params.rangeDays[params.rangeDays.length - 1]}`;
+          ? formatDisplayMonth(params.rangeDays[0].slice(0, 7))
+          : `${formatDisplayDate(params.rangeDays[0])} → ${formatDisplayDate(params.rangeDays[params.rangeDays.length - 1])}`;
 
   const lines = [
     `## TimeQuantum Report — ${label}`,

@@ -11,7 +11,7 @@ import type {
   WorkdaySpanData,
 } from '../../domain/interfaces';
 import { colorForKey } from '../../domain/config';
-import { formatDayKey, getRangeDays, minuteOfDay } from '../../domain/time';
+import { formatDayKey, formatShortDate, getRangeDays, minuteOfDay } from '../../domain/time';
 import {
   LookupContext,
   SpDailyMeta,
@@ -256,7 +256,7 @@ export function buildWorkdayDrift(
     if (!span) continue;
     const clampedStart = Math.max(offsetMin, Math.min(1440 + offsetMin, Math.round(span.sMin)));
     const clampedEnd = Math.max(clampedStart, Math.min(1440 + offsetMin, Math.round(span.eMin)));
-    labels.push(d.slice(5));
+    labels.push(formatShortDate(d));
     startMin.push(clampedStart);
     endMin.push(clampedEnd);
     spanMin.push(clampedEnd - clampedStart);

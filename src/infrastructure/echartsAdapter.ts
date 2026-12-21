@@ -29,7 +29,7 @@ import type {
   WorkdayDriftData,
   YearOverviewData,
 } from '../domain/interfaces';
-import { formatClockFromMinutes, formatDurationMinutes } from '../domain/time';
+import { formatClockFromMinutes, formatDisplayDate, formatDisplayMonth, formatDurationMinutes, formatShortDate } from '../domain/time';
 
 echarts.use([
   BarChart,
@@ -244,7 +244,7 @@ function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EChartsCo
     },
     yAxis: {
       type: 'category',
-      data: rows.map((d) => d.slice(5)),
+      data: rows.map(formatShortDate),
       axisLabel: { color: theme.textMuted },
       axisLine: { lineStyle: { color: theme.divider } },
     },
@@ -327,12 +327,12 @@ function buildDailyBarsOption(data: DailyBarsData, theme: ChartTheme): echarts.E
               `${escapeHtml(p.seriesName || '')}: ${formatDurationMinutes(Number(p.value) || 0)}`,
           );
         const dailyNote = data.dailyOnlyDays.includes(fullDay) ? '<br/><em style="opacity:0.75">Daily total only</em>' : '';
-        return `<strong>${fullDay}</strong> · ${formatDurationMinutes(total)}${lines.length ? '<br/>' + lines.join('<br/>') : ''}${dailyNote}`;
+        return `<strong>${formatDisplayDate(fullDay)}</strong> · ${formatDurationMinutes(total)}${lines.length ? '<br/>' + lines.join('<br/>') : ''}${dailyNote}`;
       },
     },
     legend: { type: 'scroll', top: 0, textStyle: { color: theme.textMuted } },
     grid: { top: 34, right: 20, bottom: showZoom ? 48 : 28, left: 48 },
-    xAxis: { type: 'category', data: data.days.map((d) => d.slice(5)), axisLabel: { color: theme.textMuted }, axisLine: { lineStyle: { color: theme.divider } } },
+    xAxis: { type: 'category', data: data.days.map(formatShortDate), axisLabel: { color: theme.textMuted }, axisLine: { lineStyle: { color: theme.divider } } },
     yAxis: { type: 'value', axisLabel: { color: theme.textMuted, formatter: (v: number) => formatDurationMinutes(v) }, splitLine: { lineStyle: { color: theme.divider } } },
     dataZoom: showZoom
       ? [
@@ -378,7 +378,7 @@ function buildHourHeatmapOption(data: HourHeatmapData, theme: ChartTheme): echar
     },
     grid: { top: 12, right: 16, bottom: 48, left: 64 },
     xAxis: { type: 'category', data: data.hours.map((h) => String(h).padStart(2, '0')), axisLabel: { color: theme.textMuted, fontSize: 10 }, axisLine: { lineStyle: { color: theme.divider } } },
-    yAxis: { type: 'category', data: data.days.map((d) => (d.includes('-') ? d.slice(5) : d)), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'category', data: data.days.map((d) => (d.includes('-') ? formatShortDate(d) : d)), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
     visualMap: {
       min: 0,
       max: data.maxMinutes,
@@ -436,7 +436,7 @@ function buildCalendarHeatmapOption(
       ...baseTooltip(theme),
       formatter: (params: { value?: [string, number] }) => {
         const v = params.value;
-        return v ? `<strong>${v[0]}</strong><br/>${formatDurationMinutes(v[1])} tracked` : '';
+        return v ? `<strong>${formatDisplayDate(v[0])}</strong><br/>${formatDurationMinutes(v[1])} tracked` : '';
       },
     },
     visualMap: {
@@ -625,7 +625,7 @@ function buildYearMonthlyBarsOption(data: YearOverviewData, theme: ChartTheme): 
       axisPointer: { type: 'shadow' },
       formatter: (params: Array<{ name?: string; value?: number }>) => {
         const p = params[0];
-        return p ? `<strong>${p.name}</strong><br/>${formatDurationMinutes(Number(p.value) || 0)}` : '';
+        return p ? `<strong>${formatDisplayMonth(p.name || '')}</strong><br/>${formatDurationMinutes(Number(p.value) || 0)}` : '';
       },
     },
     grid: { top: 20, right: 18, bottom: 28, left: 48 },
@@ -650,7 +650,7 @@ function buildHabitsOption(data: HabitAnalyticsData, theme: ChartTheme): echarts
     tooltip: { ...baseTooltip(theme), trigger: 'axis', axisPointer: { type: 'shadow' } },
     legend: { type: 'scroll', top: 0, textStyle: { color: theme.textMuted } },
     grid: { top: 34, right: 20, bottom: showZoom ? 48 : 28, left: 44 },
-    xAxis: { type: 'category', data: data.days.map((d) => d.slice(5)), axisLabel: { color: theme.textMuted }, axisLine: { lineStyle: { color: theme.divider } } },
+    xAxis: { type: 'category', data: data.days.map(formatShortDate), axisLabel: { color: theme.textMuted }, axisLine: { lineStyle: { color: theme.divider } } },
     yAxis: { type: 'value', minInterval: 1, axisLabel: { color: theme.textMuted }, splitLine: { lineStyle: { color: theme.divider } } },
     dataZoom: showZoom
       ? [
