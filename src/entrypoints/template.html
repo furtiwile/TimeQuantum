@@ -32,6 +32,14 @@
         background: var(--c-primary, #3b82f6);
         color: var(--c-contrast, #ffffff);
       }
+      .ti-habits-nav {
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
+      }
+      .ti-habits-nav[aria-pressed='true'] {
+        background: var(--c-primary, #3b82f6);
+        color: var(--c-contrast, #ffffff);
+        border-color: var(--c-primary, #3b82f6);
+      }
       .ti-stepper {
         display: inline-flex;
         align-items: center;
@@ -231,7 +239,6 @@
           <button type="button" data-tab="week" aria-pressed="false">Last 7 Days</button>
           <button type="button" data-tab="month" aria-pressed="false">Month</button>
           <button type="button" data-tab="year" aria-pressed="false">Year</button>
-          <button type="button" data-tab="habits" aria-pressed="false">Habits</button>
         </div>
 
         <div class="ti-stepper">
@@ -260,6 +267,11 @@
           <option value="task">Group: Task Name</option>
           <option value="tag">Group: Tag</option>
         </select>
+
+        <button type="button" data-tab="habits" aria-pressed="false" class="ti-habits-nav">
+          <span class="material-icons" aria-hidden="true">repeat</span>
+          Habits
+        </button>
       </section>
 
       <div id="tiBanners" class="stack"></div>

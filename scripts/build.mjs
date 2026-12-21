@@ -51,12 +51,14 @@ if (!template.includes('/*INLINE_APP*/')) {
 const indexHtml = template.replace('/*INLINE_APP*/', () => safeUiJs);
 fs.writeFileSync(path.join(dist, 'index.html'), indexHtml, 'utf8');
 
-// 5. Copy manifest & config-schema
+// 5. Copy manifest, config-schema & icon
 const manifestBytes = fs.readFileSync(path.join(root, 'manifest.json'));
 const schemaBytes = fs.readFileSync(path.join(root, 'config-schema.json'));
+const iconBytes = fs.readFileSync(path.join(root, 'icon.svg'));
 const manifest = JSON.parse(manifestBytes.toString('utf8'));
 fs.writeFileSync(path.join(dist, 'manifest.json'), manifestBytes);
 fs.writeFileSync(path.join(dist, 'config-schema.json'), schemaBytes);
+fs.writeFileSync(path.join(dist, 'icon.svg'), iconBytes);
 
 // 6. Create flat ZIP archive at dist/time-quantum-v<version>.zip
 const pluginBytes = fs.readFileSync(path.join(dist, 'plugin.js'));
@@ -66,6 +68,7 @@ const zipped = zipSync(
   {
     'manifest.json': new Uint8Array(manifestBytes),
     'config-schema.json': new Uint8Array(schemaBytes),
+    'icon.svg': new Uint8Array(iconBytes),
     'plugin.js': new Uint8Array(pluginBytes),
     'index.html': indexBytes,
   },
@@ -84,5 +87,6 @@ console.log(`  plugin.js          : ${kb(pluginBytes.length)}`);
 console.log(`  index.html         : ${kb(indexBytes.length)} (includes tree-shaken ECharts)`);
 console.log(`  manifest.json      : ${kb(manifestBytes.length)}`);
 console.log(`  config-schema.json : ${kb(schemaBytes.length)}`);
+console.log(`  icon.svg           : ${kb(iconBytes.length)}`);
 console.log(`  ${zipName} : ${kb(zipped.length)}`);
 console.log(`  SHA-256            : ${sha256}`);
