@@ -35,6 +35,8 @@ export type DeviceStoragePort = SyncedStoragePort & KeyDiscoveryPort & SecretSto
 export interface TaskLike {
   id: string;
   title: string;
+  notes?: string;
+  parentId?: string | null;
   projectId?: string | null;
   tagIds?: string[];
   subTaskIds?: string[];
@@ -91,6 +93,8 @@ export interface GanttSegment {
   durationSec: number;
   kind: 'work' | 'break' | 'idle' | 'live';
   label: string;
+  parentTitle?: string;
+  hasNotes?: boolean;
   projectId: string;
   color: string;
   taskId: string;
@@ -156,7 +160,10 @@ export interface ActivityLogEntry {
   startSec: number;
   endSec: number;
   durationSec: number;
+  taskId: string;
   title: string;
+  parentTitle?: string;
+  hasNotes: boolean;
   projectName: string;
   projectColor: string;
   kind: 'work' | 'break' | 'idle' | 'live';
@@ -345,7 +352,12 @@ export interface ChartHandle<T = unknown> {
 }
 
 export interface ChartAdapter {
-  mountGantt(el: HTMLElement, data: GanttData, theme: ChartTheme): ChartHandle<GanttData>;
+  mountGantt(
+    el: HTMLElement,
+    data: GanttData,
+    theme: ChartTheme,
+    onSegmentClick?: (seg: GanttSegment) => void,
+  ): ChartHandle<GanttData>;
   mountDailyBars(el: HTMLElement, data: DailyBarsData, theme: ChartTheme): ChartHandle<DailyBarsData>;
   mountHistogram(el: HTMLElement, data: HistogramData, theme: ChartTheme): ChartHandle<HistogramData>;
   mountHourHeatmap(el: HTMLElement, data: HourHeatmapData, theme: ChartTheme): ChartHandle<HourHeatmapData>;

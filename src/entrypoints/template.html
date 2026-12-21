@@ -208,6 +208,42 @@
       .ti-log-row--live {
         background: color-mix(in srgb, var(--color-success, #10b981) 8%, transparent);
       }
+      .ti-log-row--clickable {
+        cursor: pointer;
+      }
+      .ti-log-row--clickable:hover {
+        background: var(--state-hover, rgba(128, 128, 128, 0.08));
+      }
+      .ti-parent-label {
+        font-size: var(--font-size-xs, 0.72rem);
+        color: var(--text-color-muted, #94a3b8);
+        line-height: 1.2;
+      }
+      .ti-note-icon {
+        font-size: 15px;
+        vertical-align: middle;
+        margin-left: 6px;
+        color: var(--c-primary, #3b82f6);
+        opacity: 0.85;
+      }
+      dialog.ti-notes-dialog {
+        max-width: 680px;
+        width: 94vw;
+      }
+      .ti-notes-content {
+        margin: 0;
+        padding: var(--s2, 12px);
+        max-height: 60vh;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+        background: var(--bg, rgba(128, 128, 128, 0.06));
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
+        border-radius: var(--radius-md, 8px);
+        font-family: var(--font-primary-stack, sans-serif);
+        font-size: var(--font-size-sm, 0.875rem);
+        line-height: 1.5;
+      }
     </style>
   </head>
   <body>
@@ -339,6 +375,20 @@
           <div id="tiBackupMsg" class="text-sm"></div>
           <div class="actions">
             <button id="tiBackupCloseBtn" type="button" class="btn-text">Close</button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="tiNotesDialog" class="ti-dialog ti-notes-dialog">
+        <div class="stack">
+          <div>
+            <div id="tiNotesParent" class="ti-parent-label hidden"></div>
+            <h2 id="tiNotesTitle" style="margin:0">Task Notes</h2>
+            <div id="tiNotesMeta" class="text-muted text-sm"></div>
+          </div>
+          <pre id="tiNotesContent" class="ti-notes-content"></pre>
+          <div class="actions">
+            <button id="tiNotesCopyBtn" type="button" class="btn-outline">Copy Notes</button>
+            <button id="tiNotesCloseBtn" type="button" class="btn-primary">Close</button>
           </div>
         </div>
       </dialog>

@@ -178,11 +178,25 @@ export function applyRetentionRollup(
   return toRollup.length;
 }
 
-export function pruneTitleCaches(blob: DeviceBlob): void {
+export function collectUsedTaskIds(blob: DeviceBlob): Set<string> {
   const usedTasks = new Set<string>();
-  const usedProjects = new Set<string>();
   for (const s of blob.sessions) {
     if (s[SESSION_IDX.TASK_ID]) usedTasks.add(s[SESSION_IDX.TASK_ID]);
+  }
+  if (blob.activeSession) {
+    usedTasks.add(blob.activeSession.taskId);
+  }
+  for (const tid of Array.from(usedTasks)) {
+    const parentId = blob.taskParents?.[tid];
+    if (parentId) usedTasks.add(parentId);
+  }
+  return usedTasks;
+}
+
+export function pruneTitleCaches(blob: DeviceBlob): void {
+  const usedTasks = collectUsedTaskIds(blob);
+  const usedProjects = new Set<string>();
+  for (const s of blob.sessions) {
     if (s[SESSION_IDX.PROJECT_ID]) usedProjects.add(s[SESSION_IDX.PROJECT_ID]);
   }
   for (const sum of Object.values(blob.summaries)) {
@@ -190,12 +204,16 @@ export function pruneTitleCaches(blob: DeviceBlob): void {
       if (pid !== '__none__') usedProjects.add(pid);
     }
   }
-  if (blob.activeSession) {
-    usedTasks.add(blob.activeSession.taskId);
-    if (blob.activeSession.projectId) usedProjects.add(blob.activeSession.projectId);
+  if (blob.activeSession?.projectId) {
+    usedProjects.add(blob.activeSession.projectId);
   }
   for (const tid of Object.keys(blob.taskTitles)) {
     if (!usedTasks.has(tid)) delete blob.taskTitles[tid];
+  }
+  if (blob.taskParents) {
+    for (const tid of Object.keys(blob.taskParents)) {
+      if (!usedTasks.has(tid)) delete blob.taskParents[tid];
+    }
   }
   for (const pid of Object.keys(blob.projectTitles)) {
     if (!usedProjects.has(pid)) delete blob.projectTitles[pid];
@@ -281,6 +299,8 @@ export function buildBackupPayload(store: MergedStoreData, nowMs: number): Backu
     summaries: store.summaries,
     taskTitles: store.taskTitles,
     projectTitles: store.projectTitles,
+    taskParents: store.taskParents,
+    taskNotes: store.taskNotes,
     habits: store.habits,
     deletedHabitIds: store.deletedHabitIds,
   };
@@ -307,6 +327,10 @@ export function mergeBackupIntoBlob(blob: DeviceBlob, payload: BackupPayload): {
   }
   Object.assign(blob.taskTitles, sanitizeStringMap(payload.taskTitles));
   Object.assign(blob.projectTitles, sanitizeStringMap(payload.projectTitles));
+  if (payload.taskParents) {
+    if (!blob.taskParents) blob.taskParents = {};
+    Object.assign(blob.taskParents, sanitizeStringMap(payload.taskParents));
+  }
   blob.updatedAt = Date.now();
   return { addedSessions: Math.max(0, blob.sessions.length - before) };
 }

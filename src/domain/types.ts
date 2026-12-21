@@ -58,6 +58,7 @@ export interface DeviceBlob {
   summaries: Record<string, MonthlySummary>;
   taskTitles: Record<string, string>;
   projectTitles: Record<string, string>;
+  taskParents?: Record<string, string>;
   habits?: Record<string, HabitRecord>;
   deletedHabitIds?: string[];
   activeSession?: ActiveSessionCheckpoint | null;
@@ -159,6 +160,8 @@ export interface MergedStoreData {
   summaries: Record<string, MonthlySummary>;
   taskTitles: Record<string, string>;
   projectTitles: Record<string, string>;
+  taskParents: Record<string, string>;
+  taskNotes: Record<string, string>;
   habits: Record<string, HabitRecord>;
   deletedHabitIds: string[];
   activeSession: ActiveSessionCheckpoint | null;
@@ -175,6 +178,8 @@ export interface BackupPayload {
   summaries: Record<string, MonthlySummary>;
   taskTitles: Record<string, string>;
   projectTitles: Record<string, string>;
+  taskParents?: Record<string, string>;
+  taskNotes?: Record<string, string>;
   habits?: Record<string, HabitRecord>;
   deletedHabitIds?: string[];
 }
@@ -203,6 +208,7 @@ export type HostMessage =
 
 export const STORAGE_KEYS = {
   DEVICE_KEY_PREFIX: 'ti:dev:',
+  NOTES_KEY_PREFIX: 'ti:notes:',
   DEVICES_FALLBACK_KEY: 'ti:devices',
   PREFS_KEY: 'ti:prefs',
   DEVICE_SECRET_KEY: 'ti_device_id_v1',

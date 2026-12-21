@@ -15,6 +15,7 @@ import type {
 import { parseDeviceBlob } from '../domain/config';
 import { formatMonthKey, subtractMonths } from '../domain/time';
 import { deduplicateSessions, mergeHabits, mergeMonthlySummaries } from '../application/retentionService';
+import { decompressNotesMap, mergeTaskNotes } from '../application/compression';
 
 function generateShortId(): string {
   const rand = Math.random().toString(36).slice(2, 10);
@@ -97,6 +98,33 @@ export async function discoverDeviceKeys(
   return Array.from(keySet).sort();
 }
 
+export async function loadMergedNotes(
+  backend: SyncedStoragePort & KeyDiscoveryPort,
+  ownDeviceId: string,
+  ownNotes: Record<string, string>,
+): Promise<Record<string, string>> {
+  const ownKey = `${STORAGE_KEYS.NOTES_KEY_PREFIX}${ownDeviceId}`;
+  let merged = { ...ownNotes };
+
+  if (typeof backend.listSyncedDataKeys === 'function') {
+    try {
+      const keys = await backend.listSyncedDataKeys(STORAGE_KEYS.NOTES_KEY_PREFIX);
+      for (const key of keys) {
+        if (key === ownKey || !key.startsWith(STORAGE_KEYS.NOTES_KEY_PREFIX)) continue;
+        try {
+          const raw = await backend.loadSyncedData(key);
+          if (raw) merged = mergeTaskNotes(merged, decompressNotesMap(raw)).merged;
+        } catch {
+          // Key may vanish between listing and loading
+        }
+      }
+    } catch {
+      // Fallback to ownNotes only
+    }
+  }
+  return merged;
+}
+
 export async function loadMergedStore(
   backend: DeviceStoragePort,
   ownDeviceId: string,
@@ -104,6 +132,7 @@ export async function loadMergedStore(
   config: PluginConfig,
   nowMs: number,
   startOfNextDayDiffMs = 0,
+  ownNotes: Record<string, string> = {},
 ): Promise<MergedStoreData> {
   const keys = await discoverDeviceKeys(backend, ownDeviceId);
   const ownKey = `${STORAGE_KEYS.DEVICE_KEY_PREFIX}${ownDeviceId}`;
@@ -131,13 +160,17 @@ export async function loadMergedStore(
   let habits: Record<string, HabitRecord> = {};
   const taskTitles: Record<string, string> = {};
   const projectTitles: Record<string, string> = {};
+  const taskParents: Record<string, string> = {};
 
   for (const b of blobs) {
     summaries = mergeMonthlySummaries(summaries, b.summaries);
     habits = mergeHabits(habits, b.habits || {}, deletedSet).merged;
     Object.assign(taskTitles, b.taskTitles);
     Object.assign(projectTitles, b.projectTitles);
+    if (b.taskParents) Object.assign(taskParents, b.taskParents);
   }
+
+  const taskNotes = await loadMergedNotes(backend, ownDeviceId, ownNotes);
 
   const currentMonth = formatMonthKey(nowMs, startOfNextDayDiffMs);
   const soonCutoff = subtractMonths(currentMonth, Math.max(0, config.retentionMonths - 1));
@@ -155,6 +188,8 @@ export async function loadMergedStore(
     summaries,
     taskTitles,
     projectTitles,
+    taskParents,
+    taskNotes,
     habits,
     deletedHabitIds: Array.from(deletedSet).sort(),
     activeSession: ownBlob.activeSession ?? null,

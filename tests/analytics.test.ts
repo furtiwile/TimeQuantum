@@ -21,6 +21,8 @@ function makeStore(sessions: SessionTuple[], overrides: Partial<MergedStoreData>
     summaries: {},
     taskTitles: { t1: 'Task 1', t2: 'Task 2' },
     projectTitles: { p1: 'Alpha', p2: 'Beta' },
+    taskParents: {},
+    taskNotes: {},
     habits: {},
     deletedHabitIds: [],
     activeSession: null,
@@ -272,8 +274,33 @@ test('covers month tab summary fallback, year tab, and all 7 insight views', () 
   assert.ok(monthRes.insights.markdownReport.includes('12/26'));
 
   const emptyToday = computeAnalytics(makeStore([]), { tasks: [], archivedTasks: [], projects: [], tags: [] }, DEFAULT_CONFIG, { tab: 'today', anchorDay: '2026-12-21', groupBy: 'task', selectedProjectId: 'all', selectedTagId: 'all', startOfNextDayDiffMs: 0, nowMs: (s3 + 3600) * 1000 });
-  assert.ok(emptyToday.insights.markdownReport.includes('21/12/26'));
+  assert.equal(emptyToday.insights.markdownReport.includes('21/12/26'), true);
   assert.equal(emptyToday.charts.topTasks.items.length, 0);
+});
+
+test('resolves subtask parent titles and notes indicators on Gantt and Activity Log', () => {
+  const s = Math.floor(new Date(2026, 11, 21, 10, 0, 0).getTime() / 1000);
+  const store = makeStore([[s, 1800, 'sub1', 'p1', 0]], {
+    taskTitles: { parent1: 'Launch Plan', sub1: 'Write announcement' },
+    taskParents: { sub1: 'parent1' },
+    taskNotes: { sub1: 'Draft saved note' },
+  });
+  const res = computeAnalytics(
+    store,
+    {
+      tasks: [{ id: 'sub1', title: 'Write announcement', parentId: 'parent1', projectId: 'p1', timeSpentOnDay: { '2026-12-21': 1800_000 } }],
+      archivedTasks: [],
+      projects: [{ id: 'p1', title: 'Alpha' }],
+      tags: [],
+    },
+    DEFAULT_CONFIG,
+    { tab: 'today', anchorDay: '2026-12-21', groupBy: 'project', selectedProjectId: 'all', selectedTagId: 'all', startOfNextDayDiffMs: 0, nowMs: (s + 3600) * 1000 },
+  );
+  assert.equal(res.activityLog[0].parentTitle, 'Launch Plan');
+  assert.equal(res.activityLog[0].hasNotes, true);
+  const seg = res.charts.gantt.segments.find((x) => x.kind === 'work')!;
+  assert.equal(seg.parentTitle, 'Launch Plan');
+  assert.equal(seg.hasNotes, true);
 });
 
 test('covers overlapping SP daily meta, stdDev consistency, strong deep-work & high-switch callouts', () => {

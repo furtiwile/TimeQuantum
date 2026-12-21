@@ -1,5 +1,5 @@
 import type { HostSnapshot, VisualToggles } from '../../domain/types';
-import type { AnalyticsResult } from '../../domain/interfaces';
+import type { AnalyticsResult, ActivityLogEntry } from '../../domain/interfaces';
 import { formatClockTime, formatHoursMinutes } from '../../domain/time';
 import { $, SectionDiffer, el } from './dom';
 
@@ -10,6 +10,7 @@ export function renderActivityLog(
   res: AnalyticsResult,
   toggles: VisualToggles,
   differ: SectionDiffer,
+  onOpenNotes: (entry: ActivityLogEntry) => void,
 ): void {
   const hidden = !toggles.showChartActivityLog || snapshot.prefs.activeTab === 'habits';
   const logKey = hidden
@@ -19,7 +20,10 @@ export function renderActivityLog(
         formatClockTime(e.startSec),
         e.kind === 'live' ? 'now' : formatClockTime(e.endSec),
         formatHoursMinutes(e.durationSec),
+        e.taskId,
         e.title,
+        e.parentTitle || '',
+        e.hasNotes,
         e.projectName,
         e.projectColor,
         e.kind,
@@ -60,16 +64,19 @@ export function renderActivityLog(
   const tbody = el('tbody');
   let prevDay = '';
   for (const entry of res.activityLog) {
-    const tr = el(
-      'tr',
+    const kindCls =
       entry.kind === 'break'
         ? 'ti-log-row--break'
         : entry.kind === 'idle'
           ? 'ti-log-row--idle'
           : entry.kind === 'live'
             ? 'ti-log-row--live'
-            : '',
-    );
+            : '';
+    const tr = el('tr', [kindCls, entry.hasNotes ? 'ti-log-row--clickable' : ''].filter(Boolean).join(' '));
+    if (entry.hasNotes) {
+      tr.title = 'Click to view task notes';
+      tr.addEventListener('click', () => onOpenNotes(entry));
+    }
     const dateTd = el('td');
     if (entry.dayKey !== prevDay) {
       prevDay = entry.dayKey;
@@ -85,8 +92,16 @@ export function renderActivityLog(
       `${formatClockTime(entry.startSec)} – ${entry.kind === 'live' ? 'now' : formatClockTime(entry.endSec)}`,
     );
     const actTd = el('td');
+    if (entry.parentTitle) {
+      actTd.append(el('div', 'ti-parent-label', `${entry.parentTitle} →`));
+    }
     if (entry.kind === 'live') actTd.append(el('span', 'ti-live-dot'));
     actTd.append(document.createTextNode(entry.title));
+    if (entry.hasNotes) {
+      const icon = el('span', 'material-icons ti-note-icon', 'description');
+      icon.setAttribute('aria-hidden', 'true');
+      actTd.append(icon);
+    }
     const projTd = el('td');
     if (entry.projectName !== '—') {
       const dot = el('span', 'ti-log-dot');

@@ -23,6 +23,7 @@ import {
 import {
   applyRetentionRollup,
   buildBackupPayload,
+  collectUsedTaskIds,
   deleteDisabledHabitsFromBlob,
   deleteHabitFromBlob,
   getDueAutoBackupMonth,
@@ -30,6 +31,12 @@ import {
   mergeHabits,
   restoreHabitInBlob,
 } from '../application/retentionService';
+import {
+  compressNotesMap,
+  decompressNotesMap,
+  mergeTaskNotes,
+  pruneTaskNotes,
+} from '../application/compression';
 import { serializeBackupJson } from '../application/exportService';
 import {
   getOrCreateDeviceId,
@@ -46,6 +53,8 @@ const logger = createPluginLogger('TimeQuantum', PluginAPI.log?.warn?.bind(Plugi
 
 let deviceId = '';
 let ownBlob: DeviceBlob = createEmptyDeviceBlob('init');
+let ownNotes: Record<string, string> = {};
+let lastPersistedNotesPayload = '';
 let config: PluginConfig = { ...DEFAULT_CONFIG };
 let prefs: UiPreferences = { ...DEFAULT_PREFS };
 let dayContext: DayContext = { todayStr: formatDayKey(Date.now(), 0), startOfNextDayDiffMs: 0 };
@@ -59,6 +68,10 @@ let promptShownForMonth = '';
 
 function ownBlobKey(): string {
   return `${STORAGE_KEYS.DEVICE_KEY_PREFIX}${deviceId}`;
+}
+
+function ownNotesKey(): string {
+  return `${STORAGE_KEYS.NOTES_KEY_PREFIX}${deviceId}`;
 }
 
 function deviceAutoBackupKey(): string {
@@ -135,10 +148,74 @@ async function refreshPrefs(): Promise<void> {
   }
 }
 
+function enqueuePersistOwnNotes(): Promise<void> {
+  if (!deviceId) return Promise.resolve();
+  const payload = compressNotesMap(ownNotes);
+  if (payload === lastPersistedNotesPayload) return Promise.resolve();
+  lastPersistedNotesPayload = payload;
+  const key = ownNotesKey();
+  saveQueue = saveQueue
+    .then(() => PluginAPI.persistDataSynced(payload, key))
+    .catch((err) => logger.warn('notes persist failed:', err));
+  return saveQueue;
+}
+
+async function syncNotesAndParentsSnapshot(): Promise<{ blobChanged: boolean; notesChanged: boolean }> {
+  try {
+    const [tasks, archived] = await Promise.all([
+      PluginAPI.getTasks().catch(() => []),
+      PluginAPI.getArchivedTasks().catch(() => []),
+    ]);
+    const allTasks = [...archived, ...tasks];
+    const usedIds = collectUsedTaskIds(ownBlob);
+    let blobChanged = false;
+    let notesChanged = false;
+
+    const incomingNotes: Record<string, string> = {};
+    for (const t of allTasks) {
+      if (!usedIds.has(t.id)) continue;
+      if (t.parentId && ownBlob.taskParents?.[t.id] !== t.parentId) {
+        if (!ownBlob.taskParents) ownBlob.taskParents = {};
+        ownBlob.taskParents[t.id] = t.parentId;
+        blobChanged = true;
+      }
+      if (t.parentId) {
+        const parent = allTasks.find((p) => p.id === t.parentId);
+        if (parent?.title && ownBlob.taskTitles[t.parentId] !== parent.title) {
+          ownBlob.taskTitles[t.parentId] = parent.title;
+          blobChanged = true;
+        }
+      }
+      const note = (t as { notes?: string }).notes;
+      if (typeof note === 'string' && note.length > 0) {
+        incomingNotes[t.id] = note;
+      }
+    }
+
+    for (const [id, text] of Object.entries(incomingNotes)) {
+      if (ownNotes[id] !== text) {
+        ownNotes[id] = text;
+        notesChanged = true;
+      }
+    }
+
+    const pruned = pruneTaskNotes(ownNotes, collectUsedTaskIds(ownBlob));
+    if (pruned.changed) {
+      ownNotes = pruned.pruned;
+      notesChanged = true;
+    }
+
+    if (blobChanged) ownBlob.updatedAt = Date.now();
+    return { blobChanged, notesChanged };
+  } catch {
+    return { blobChanged: false, notesChanged: false };
+  }
+}
+
 async function performDeviceMonthlyBackup(dueMonth: string): Promise<void> {
   if (typeof PluginAPI.downloadFile !== 'function') return;
   try {
-    const store = await loadMergedStore(PluginAPI, deviceId, ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs);
+    const store = await loadMergedStore(PluginAPI, deviceId, ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs, ownNotes);
     const filename = `time-quantum-backup-${deviceId}-${dueMonth}.json`;
     await PluginAPI.downloadFile(filename, serializeBackupJson(buildBackupPayload(store, Date.now())));
     await writeLocalMeta(PluginAPI, deviceAutoBackupKey(), dueMonth);
@@ -190,10 +267,15 @@ async function syncHabitsSnapshot(): Promise<boolean> {
 
 async function buildHostSnapshot(): Promise<HostSnapshot> {
   await Promise.all([refreshConfig(), refreshDayContext(), refreshPrefs()]);
-  if (await syncHabitsSnapshot()) {
+  const habitChanged = await syncHabitsSnapshot();
+  const { blobChanged, notesChanged } = await syncNotesAndParentsSnapshot();
+  if (habitChanged || blobChanged) {
     await enqueuePersistOwnBlob();
   }
-  const store = await loadMergedStore(PluginAPI, deviceId, ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs);
+  if (notesChanged) {
+    await enqueuePersistOwnNotes();
+  }
+  const store = await loadMergedStore(PluginAPI, deviceId, ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs, ownNotes);
   return { config, prefs, dayContext, store };
 }
 
@@ -263,13 +345,30 @@ if (typeof PluginAPI.onMessage === 'function') {
       case 'importBackup': {
         const result = mergeBackupIntoBlob(ownBlob, msg.payload);
         applyRetentionRollup(ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs);
+        let notesChanged = false;
+        if (msg.payload.taskNotes) {
+          const merged = mergeTaskNotes(ownNotes, msg.payload.taskNotes);
+          ownNotes = merged.merged;
+          notesChanged = merged.changed;
+        }
+        const pruned = pruneTaskNotes(ownNotes, collectUsedTaskIds(ownBlob));
+        if (pruned.changed) {
+          ownNotes = pruned.pruned;
+          notesChanged = true;
+        }
         await enqueuePersistOwnBlob();
+        if (notesChanged) await enqueuePersistOwnNotes();
         return { ok: true, addedSessions: result.addedSessions, snapshot: await buildHostSnapshot() };
       }
 
       case 'pruneNow': {
         const rolledUp = applyRetentionRollup(ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs);
         if (rolledUp > 0) await enqueuePersistOwnBlob();
+        const pruned = pruneTaskNotes(ownNotes, collectUsedTaskIds(ownBlob));
+        if (pruned.changed) {
+          ownNotes = pruned.pruned;
+          await enqueuePersistOwnNotes();
+        }
         return { ok: true, rolledUp, snapshot: await buildHostSnapshot() };
       }
 
@@ -313,8 +412,12 @@ const init = async (): Promise<void> => {
   await Promise.all([refreshConfig(), refreshDayContext(), refreshProjectTitles(), refreshPrefs()]);
   deviceId = await getOrCreateDeviceId(PluginAPI);
   ownBlob = parseDeviceBlob(await PluginAPI.loadSyncedData(ownBlobKey()), deviceId);
+  const rawNotes = await PluginAPI.loadSyncedData(ownNotesKey());
+  ownNotes = decompressNotesMap(rawNotes);
+  lastPersistedNotesPayload = rawNotes || '';
 
   let needsSave = false;
+  let needsNotesSave = false;
   if (ownBlob.activeSession) {
     const [tasks, archived] = await Promise.all([
       PluginAPI.getTasks().catch(() => []),
@@ -329,9 +432,13 @@ const init = async (): Promise<void> => {
   if (await syncHabitsSnapshot()) {
     needsSave = true;
   }
+  const notesSync = await syncNotesAndParentsSnapshot();
+  if (notesSync.blobChanged) needsSave = true;
+  if (notesSync.notesChanged) needsNotesSave = true;
 
   initialized = true;
   if (needsSave) await enqueuePersistOwnBlob();
+  if (needsNotesSave) await enqueuePersistOwnNotes();
   syncHeartbeatTimer();
   await maybePromptAutoMonthlyBackup();
 };
