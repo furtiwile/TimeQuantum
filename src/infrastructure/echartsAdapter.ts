@@ -276,20 +276,52 @@ function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EChartsCo
         renderItem: (
           _params: unknown,
           api: {
-            value: (idx: number) => number;
+            value: (idx: number) => number | string;
             coord: (pt: [number, number]) => [number, number];
             size: (sz: [number, number]) => [number, number];
             style: () => Record<string, unknown>;
           },
         ) => {
-          const rowIdx = api.value(0);
-          const start = api.coord([api.value(1), rowIdx]);
-          const end = api.coord([api.value(2), rowIdx]);
+          const rowIdx = Number(api.value(0));
+          const start = api.coord([Number(api.value(1)), rowIdx]);
+          const end = api.coord([Number(api.value(2)), rowIdx]);
           const barHeight = Math.min(34, Math.max(12, api.size([0, 1])[1] * 0.62));
-          return {
+          const width = Math.max(2, end[0] - start[0]);
+          const yTop = start[1] - barHeight / 2;
+          const rect = {
             type: 'rect',
-            shape: { x: start[0], y: start[1] - barHeight / 2, width: Math.max(2, end[0] - start[0]), height: barHeight, r: 3 },
+            shape: { x: start[0], y: yTop, width, height: barHeight, r: 3 },
             style: api.style(),
+          };
+          const kind = String(api.value(4));
+          if ((kind !== 'work' && kind !== 'live') || width < 60) {
+            return rect;
+          }
+          const rawTitle = String(api.value(5));
+          const durationLabel = formatDurationMinutes(Number(api.value(3)) / 60);
+          const text = width >= 120 ? `${rawTitle} · ${durationLabel}` : rawTitle;
+          return {
+            type: 'group',
+            children: [
+              rect,
+              {
+                type: 'text',
+                silent: true,
+                style: {
+                  x: start[0] + 6,
+                  y: start[1],
+                  text,
+                  fill: '#ffffff',
+                  textVerticalAlign: 'middle',
+                  fontSize: 11,
+                  fontWeight: 500,
+                  fontFamily: theme.fontFamily,
+                  width: Math.max(0, width - 12),
+                  overflow: 'truncate',
+                  ellipsis: '…',
+                },
+              },
+            ],
           };
         },
         encode: { x: [1, 2], y: 0 },
