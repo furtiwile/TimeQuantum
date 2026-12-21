@@ -27,7 +27,7 @@ declare const PluginAPI: PluginAPIType;
 
 const HOST_MESSAGE_TIMEOUT_MS = 15_000;
 const LIVE_BANNER_INTERVAL_MS = 15_000;
-const DATA_CHANGED_THROTTLE_MS = 3_000;
+const DATA_CHANGED_THROTTLE_MS = 10_000;
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const CHART_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> = [
@@ -56,7 +56,9 @@ const INSIGHT_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> = [
   ['showInsightMarkdownReport', 'Markdown summary report card'],
 ];
 
-const chartAdapter: ChartAdapter = createEChartsAdapter();
+const chartAdapter: ChartAdapter = createEChartsAdapter(
+  () => (snapshot?.prefs.hoverIdleRefreshSeconds ?? DEFAULT_PREFS.hoverIdleRefreshSeconds) * 1000,
+);
 const downloader = createBrowserDownloadAdapter(PluginAPI.downloadFile);
 const mountedChartMap = new Map<string, ChartHandle<any>>();
 
@@ -71,6 +73,14 @@ let lastRefreshAt = 0;
 let lastStructuralSignature = '';
 let dirtyWhileHidden = false;
 let fetchSeq = 0;
+const lastSectionKeys = new Map<string, string>();
+
+function shouldUpdateSection(section: string, keyObj: unknown): boolean {
+  const key = JSON.stringify(keyObj);
+  if (lastSectionKeys.get(section) === key) return false;
+  lastSectionKeys.set(section, key);
+  return true;
+}
 
 function $<T extends HTMLElement = HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
@@ -148,6 +158,7 @@ function computeCurrentAnalytics(): AnalyticsResult | null {
 function updateStatusText(): void {
   if (!snapshot) return;
   const devCount = snapshot.store.deviceCount;
+  if (!shouldUpdateSection('status', [snapshot.store.sessions.length, devCount])) return;
   $('tiStatus').textContent = `${snapshot.store.sessions.length} logged sessions · ${devCount} device${devCount === 1 ? '' : 's'} synced`;
 }
 
@@ -298,6 +309,13 @@ function syncToolbarUi(): void {
 }
 
 function renderKpis(res: AnalyticsResult, toggles: VisualToggles): void {
+  const tab = snapshot?.prefs.activeTab;
+  const kpiKey =
+    tab === 'habits'
+      ? [tab, snapshot?.store.deletedHabitIds.length ?? 0, res.charts.habits.items.map((h) => [h.id, h.isEnabled, h.activeDays, h.bestStreak])]
+      : [tab, formatDurationSeconds(res.totals.workSec), res.totals.sessionCount, res.totals.avgDailyMin, res.totals.activeDays, res.totals.totalDays, res.totals.breakCount, formatDurationSeconds(res.totals.breakSec), formatDurationSeconds(res.totals.avgBreakSec), res.hasSessionData, res.insights.deepWorkPct, formatDurationSeconds(res.insights.longestSessionSec), res.insights.taskSwitches, res.insights.switchesPerHour, res.insights.projectSwitches, res.insights.periodComparison.workDeltaPct, res.insights.periodComparison.onlyActiveDaysUsed, res.insights.periodComparison.minActiveDayMinutes, res.insights.workdaySpan, toggles.showInsightPeriodComparison, toggles.showInsightDeepWork, toggles.showInsightContextSwitches, toggles.showInsightWorkdaySpan];
+  if (!shouldUpdateSection('kpis', kpiKey)) return;
+
   const host = $('tiKpis');
   host.replaceChildren();
   const addCard = (label: string, value: string, sub: string) => {
@@ -351,6 +369,7 @@ function renderKpis(res: AnalyticsResult, toggles: VisualToggles): void {
 
 function renderBanners(res: AnalyticsResult): void {
   if (!snapshot) return;
+  if (!shouldUpdateSection('banners', [res.hasDailyOnlyDays, res.dailyOnlyDayCount, snapshot.store.pendingRollupCount, snapshot.config.retentionMonths])) return;
   const host = $('tiBanners');
   host.replaceChildren();
   if (res.hasDailyOnlyDays) {
@@ -368,23 +387,27 @@ function renderBanners(res: AnalyticsResult): void {
 function renderLiveBanner(): void {
   const banner = $('tiLiveBanner');
   if (!snapshot?.store.activeSession || snapshot.prefs.activeTab !== 'today' || anchorDay !== snapshot.dayContext.todayStr) {
+    if (!shouldUpdateSection('liveBanner', null)) return;
     banner.classList.add('hidden');
     return;
   }
   const active = snapshot.store.activeSession;
-  const elapsedSec = Math.max(0, Math.round((Date.now() - active.startMs) / 1000));
+  const elapsedLabel = formatDurationSeconds(Math.max(0, Math.round((Date.now() - active.startMs) / 1000)));
+  if (!shouldUpdateSection('liveBanner', [active.taskId, active.taskTitle, elapsedLabel])) return;
   banner.classList.remove('hidden');
   banner.replaceChildren();
   const p = el('p', 'text-sm');
   p.style.margin = '0';
-  p.append(el('span', 'ti-live-dot'), document.createTextNode(`Tracking live: ${active.taskTitle || 'Current task'} — ${formatDurationSeconds(elapsedSec)} elapsed`));
+  p.append(el('span', 'ti-live-dot'), document.createTextNode(`Tracking live: ${active.taskTitle || 'Current task'} — ${elapsedLabel} elapsed`));
   banner.append(p);
 }
 
 function renderCallouts(res: AnalyticsResult, toggles: VisualToggles): void {
+  const hidden = !toggles.showInsightCallouts || snapshot?.prefs.activeTab === 'habits';
+  if (!shouldUpdateSection('callouts', hidden ? null : res.insights.callouts)) return;
   const host = $('tiCallouts');
   host.replaceChildren();
-  if (!toggles.showInsightCallouts || snapshot?.prefs.activeTab === 'habits') return;
+  if (hidden) return;
   for (const c of res.insights.callouts) {
     const cls = c.level === 'warning' ? 'callout callout--warning' : c.level === 'success' ? 'callout callout--success' : 'callout';
     const box = el('div', cls);
@@ -647,8 +670,22 @@ function renderCharts(res: AnalyticsResult, toggles: VisualToggles): void {
 }
 
 function renderActivityLog(res: AnalyticsResult, toggles: VisualToggles): void {
+  const hidden = !toggles.showChartActivityLog || snapshot?.prefs.activeTab === 'habits';
+  const logKey = hidden
+    ? null
+    : res.activityLog.map((e) => [
+        e.dayKey,
+        formatClockTime(e.startSec),
+        e.kind === 'live' ? 'now' : formatClockTime(e.endSec),
+        formatHoursMinutes(e.durationSec),
+        e.title,
+        e.projectName,
+        e.projectColor,
+        e.kind,
+      ]);
+  if (!shouldUpdateSection('activityLog', logKey)) return;
   const host = $('tiActivityLog');
-  if (!toggles.showChartActivityLog || snapshot?.prefs.activeTab === 'habits') {
+  if (hidden) {
     host.classList.add('hidden');
     host.replaceChildren();
     return;
@@ -707,8 +744,10 @@ function renderActivityLog(res: AnalyticsResult, toggles: VisualToggles): void {
 }
 
 function renderReportCard(res: AnalyticsResult, toggles: VisualToggles): void {
+  const hidden = !toggles.showInsightMarkdownReport || snapshot?.prefs.activeTab === 'habits';
+  if (!shouldUpdateSection('reportCard', hidden ? null : res.insights.markdownReport)) return;
   const host = $('tiReportCard');
-  if (!toggles.showInsightMarkdownReport || snapshot?.prefs.activeTab === 'habits') {
+  if (hidden) {
     host.classList.add('hidden');
     host.replaceChildren();
     return;
@@ -747,6 +786,7 @@ function renderReportCard(res: AnalyticsResult, toggles: VisualToggles): void {
 
 function renderAll(): void {
   if (!snapshot || !spData) return;
+  lastSectionKeys.clear();
   syncToolbarUi();
   lastResult = computeCurrentAnalytics();
   if (!lastResult) return;
@@ -805,6 +845,16 @@ function buildCustomizeDialog(): void {
   };
   fill('tiChartToggles', CHART_TOGGLE_DEFS);
   fill('tiInsightToggles', INSIGHT_TOGGLE_DEFS);
+  const idleInput = $<HTMLInputElement>('tiHoverIdleSeconds');
+  idleInput.value = String(snapshot.prefs.hoverIdleRefreshSeconds);
+  idleInput.onchange = () => {
+    if (!snapshot) return;
+    const raw = Number(idleInput.value);
+    const clamped = Number.isFinite(raw) ? Math.min(3600, Math.max(0, Math.round(raw))) : DEFAULT_PREFS.hoverIdleRefreshSeconds;
+    snapshot.prefs.hoverIdleRefreshSeconds = clamped;
+    idleInput.value = String(clamped);
+    void savePrefs();
+  };
 }
 
 function stepAnchorDay(direction: -1 | 1): void {

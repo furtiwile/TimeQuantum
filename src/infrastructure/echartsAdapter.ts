@@ -90,12 +90,66 @@ function createManagedChart<T>(
   initialData: T,
   initialTheme: ChartTheme,
   buildOption: (data: T, theme: ChartTheme) => echarts.EChartsCoreOption,
+  getIdleHoverRefreshMs: () => number,
 ): ChartHandle<T> {
   const instance = echarts.init(el, undefined, { renderer: 'canvas' });
-  const apply = (data: T, theme: ChartTheme) => {
-    instance.setOption(buildOption(data, theme), { notMerge: true });
+  let lastKey = '';
+  let isHovered = false;
+  let lastPointerMoveAt = 0;
+  let pending: { data: T; theme: ChartTheme; key: string } | null = null;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearIdleTimer = () => {
+    if (idleTimer !== null) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
   };
-  apply(initialData, initialTheme);
+
+  const applyImmediate = (data: T, theme: ChartTheme, key: string, animate: boolean) => {
+    const opt = buildOption(data, theme);
+    if (!animate) {
+      opt.animation = false;
+      opt.animationDuration = 0;
+      opt.animationDurationUpdate = 0;
+    }
+    instance.setOption(opt, { notMerge: true });
+    lastKey = key;
+    pending = null;
+    clearIdleTimer();
+  };
+
+  const scheduleIdleFlush = () => {
+    clearIdleTimer();
+    const idleMs = getIdleHoverRefreshMs();
+    if (!isHovered || !pending || idleMs <= 0) return;
+    const remaining = Math.max(0, idleMs - (Date.now() - lastPointerMoveAt));
+    idleTimer = setTimeout(() => {
+      idleTimer = null;
+      if (pending) applyImmediate(pending.data, pending.theme, pending.key, false);
+    }, remaining);
+  };
+
+  const onPointerEnter = () => {
+    isHovered = true;
+    lastPointerMoveAt = Date.now();
+    if (pending) scheduleIdleFlush();
+  };
+  const onPointerMove = () => {
+    lastPointerMoveAt = Date.now();
+    if (pending) scheduleIdleFlush();
+  };
+  const onPointerLeave = () => {
+    isHovered = false;
+    clearIdleTimer();
+    if (pending) applyImmediate(pending.data, pending.theme, pending.key, false);
+  };
+
+  el.addEventListener('pointerenter', onPointerEnter);
+  el.addEventListener('pointermove', onPointerMove);
+  el.addEventListener('pointerleave', onPointerLeave);
+
+  applyImmediate(initialData, initialTheme, JSON.stringify([initialData, initialTheme]), true);
 
   let resizeObserver: ResizeObserver | null = null;
   if (typeof ResizeObserver !== 'undefined') {
@@ -104,9 +158,23 @@ function createManagedChart<T>(
   }
 
   return {
-    update: apply,
+    update: (data: T, theme: ChartTheme) => {
+      const key = JSON.stringify([data, theme]);
+      if (key === lastKey) return;
+      const idleMs = getIdleHoverRefreshMs();
+      if (isHovered && (idleMs <= 0 || Date.now() - lastPointerMoveAt < idleMs)) {
+        pending = { data, theme, key };
+        scheduleIdleFlush();
+        return;
+      }
+      applyImmediate(data, theme, key, false);
+    },
     resize: () => instance.resize(),
     dispose: () => {
+      clearIdleTimer();
+      el.removeEventListener('pointerenter', onPointerEnter);
+      el.removeEventListener('pointermove', onPointerMove);
+      el.removeEventListener('pointerleave', onPointerLeave);
       resizeObserver?.disconnect();
       resizeObserver = null;
       instance.dispose();
@@ -594,24 +662,31 @@ function buildHabitsOption(data: HabitAnalyticsData, theme: ChartTheme): echarts
   };
 }
 
-export function createEChartsAdapter(): ChartAdapter {
+export function createEChartsAdapter(getIdleHoverRefreshMs: () => number = () => 180_000): ChartAdapter {
+  const mount = <T>(
+    el: HTMLElement,
+    data: T,
+    theme: ChartTheme,
+    buildOption: (data: T, theme: ChartTheme) => echarts.EChartsCoreOption,
+  ) => createManagedChart(el, data, theme, buildOption, getIdleHoverRefreshMs);
+
   return {
-    mountGantt: (el, data, theme) => createManagedChart(el, data, theme, buildGanttOption),
-    mountDailyBars: (el, data, theme) => createManagedChart(el, data, theme, buildDailyBarsOption),
+    mountGantt: (el, data, theme) => mount(el, data, theme, buildGanttOption),
+    mountDailyBars: (el, data, theme) => mount(el, data, theme, buildDailyBarsOption),
     mountHistogram: (el, data, theme) =>
-      createManagedChart(el, data, theme, (d, t) => buildHistogramOption(d, t, d.unit === 'breaks' ? t.success : t.primary)),
-    mountHourHeatmap: (el, data, theme) => createManagedChart(el, data, theme, buildHourHeatmapOption),
-    mountEstimateAccuracy: (el, data, theme) => createManagedChart(el, data, theme, buildEstimateAccuracyOption),
+      mount(el, data, theme, (d, t) => buildHistogramOption(d, t, d.unit === 'breaks' ? t.success : t.primary)),
+    mountHourHeatmap: (el, data, theme) => mount(el, data, theme, buildHourHeatmapOption),
+    mountEstimateAccuracy: (el, data, theme) => mount(el, data, theme, buildEstimateAccuracyOption),
     mountMonthCalendar: (el, data, theme) =>
-      createManagedChart(el, data, theme, (d, t) => buildCalendarHeatmapOption(d.month, d.cells, d.maxMinutes, 32, false, t)),
-    mountFocusTrend: (el, data, theme) => createManagedChart(el, data, theme, buildFocusTrendOption),
-    mountTopTasks: (el, data, theme) => createManagedChart(el, data, theme, buildTopTasksOption),
-    mountFatigueCurve: (el, data, theme) => createManagedChart(el, data, theme, buildFatigueCurveOption),
-    mountFocusRatio: (el, data, theme) => createManagedChart(el, data, theme, buildFocusRatioOption),
-    mountWorkdayDrift: (el, data, theme) => createManagedChart(el, data, theme, buildWorkdayDriftOption),
-    mountYearMonthlyBars: (el, data, theme) => createManagedChart(el, data, theme, buildYearMonthlyBarsOption),
+      mount(el, data, theme, (d, t) => buildCalendarHeatmapOption(d.month, d.cells, d.maxMinutes, 32, false, t)),
+    mountFocusTrend: (el, data, theme) => mount(el, data, theme, buildFocusTrendOption),
+    mountTopTasks: (el, data, theme) => mount(el, data, theme, buildTopTasksOption),
+    mountFatigueCurve: (el, data, theme) => mount(el, data, theme, buildFatigueCurveOption),
+    mountFocusRatio: (el, data, theme) => mount(el, data, theme, buildFocusRatioOption),
+    mountWorkdayDrift: (el, data, theme) => mount(el, data, theme, buildWorkdayDriftOption),
+    mountYearMonthlyBars: (el, data, theme) => mount(el, data, theme, buildYearMonthlyBarsOption),
     mountYearCalendar: (el, data, theme) =>
-      createManagedChart(el, data, theme, (d, t) => buildCalendarHeatmapOption(d.year, d.calendarCells, d.maxDayMin, 16, true, t)),
-    mountHabits: (el, data, theme) => createManagedChart(el, data, theme, buildHabitsOption),
+      mount(el, data, theme, (d, t) => buildCalendarHeatmapOption(d.year, d.calendarCells, d.maxDayMin, 16, true, t)),
+    mountHabits: (el, data, theme) => mount(el, data, theme, buildHabitsOption),
   };
 }
