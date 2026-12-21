@@ -2,6 +2,7 @@ import {
   BREAK_BUCKET_EDGES_SEC,
   BackupPayload,
   DeviceBlob,
+  HabitRecord,
   MergedStoreData,
   MonthlySummary,
   PLUGIN_VERSION,
@@ -11,7 +12,7 @@ import {
   SESSION_KIND,
   SessionTuple,
 } from '../domain/types';
-import { bucketIndex, isValidSessionTuple, sanitizeStringMap } from '../domain/config';
+import { bucketIndex, isValidSessionTuple, sanitizeHabitsMap, sanitizeStringArray, sanitizeStringMap } from '../domain/config';
 import { formatDayKey, formatMonthKey, subtractMonths } from '../domain/time';
 
 export function deduplicateSessions(lists: SessionTuple[][]): SessionTuple[] {
@@ -201,6 +202,76 @@ export function pruneTitleCaches(blob: DeviceBlob): void {
   }
 }
 
+/** Idempotently merges long-term habit records, skipping tombstoned `excludedIds`. */
+export function mergeHabits(
+  target: Record<string, HabitRecord>,
+  incoming: Record<string, HabitRecord>,
+  excludedIds?: ReadonlySet<string>,
+): { merged: Record<string, HabitRecord>; changed: boolean } {
+  const merged: Record<string, HabitRecord> = {};
+  for (const [id, h] of Object.entries(target)) {
+    if (excludedIds?.has(id)) continue;
+    merged[id] = { id: h.id, title: h.title, type: h.type, isEnabled: h.isEnabled ?? true, countOnDay: { ...h.countOnDay } };
+  }
+  let changed = false;
+
+  for (const [id, inc] of Object.entries(incoming)) {
+    if (excludedIds?.has(id)) continue;
+    if (!merged[id]) {
+      merged[id] = { id: inc.id, title: inc.title, type: inc.type, isEnabled: inc.isEnabled ?? true, countOnDay: { ...inc.countOnDay } };
+      changed = true;
+      continue;
+    }
+    const cur = merged[id];
+    if (inc.title && inc.title !== cur.title) {
+      cur.title = inc.title;
+      changed = true;
+    }
+    if (inc.type && inc.type !== cur.type) {
+      cur.type = inc.type;
+      changed = true;
+    }
+    if (typeof inc.isEnabled === 'boolean' && inc.isEnabled !== cur.isEnabled) {
+      cur.isEnabled = inc.isEnabled;
+      changed = true;
+    }
+    for (const [day, val] of Object.entries(inc.countOnDay)) {
+      if ((cur.countOnDay[day] ?? -1) < val) {
+        cur.countOnDay[day] = val;
+        changed = true;
+      }
+    }
+  }
+  return { merged, changed };
+}
+
+export function deleteHabitFromBlob(blob: DeviceBlob, habitId: string): void {
+  const set = new Set(blob.deletedHabitIds || []);
+  set.add(habitId);
+  blob.deletedHabitIds = Array.from(set).sort();
+  if (blob.habits && habitId in blob.habits) {
+    delete blob.habits[habitId];
+  }
+  blob.updatedAt = Date.now();
+}
+
+export function restoreHabitInBlob(blob: DeviceBlob, habitId: string): void {
+  blob.deletedHabitIds = (blob.deletedHabitIds || []).filter((id) => id !== habitId);
+  blob.updatedAt = Date.now();
+}
+
+export function deleteDisabledHabitsFromBlob(blob: DeviceBlob): number {
+  if (!blob.habits) return 0;
+  let removed = 0;
+  for (const [id, h] of Object.entries(blob.habits)) {
+    if (h.isEnabled === false) {
+      deleteHabitFromBlob(blob, id);
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
 export function buildBackupPayload(store: MergedStoreData, nowMs: number): BackupPayload {
   return {
     schema: 1,
@@ -210,6 +281,8 @@ export function buildBackupPayload(store: MergedStoreData, nowMs: number): Backu
     summaries: store.summaries,
     taskTitles: store.taskTitles,
     projectTitles: store.projectTitles,
+    habits: store.habits,
+    deletedHabitIds: store.deletedHabitIds,
   };
 }
 
@@ -226,6 +299,11 @@ export function mergeBackupIntoBlob(blob: DeviceBlob, payload: BackupPayload): {
         blob.summaries[month] = cloneSummary(incoming);
       }
     }
+  }
+  const deletedSet = new Set([...(blob.deletedHabitIds || []), ...sanitizeStringArray(payload.deletedHabitIds)]);
+  blob.deletedHabitIds = Array.from(deletedSet).sort();
+  if (payload.habits) {
+    blob.habits = mergeHabits(blob.habits || {}, sanitizeHabitsMap(payload.habits), deletedSet).merged;
   }
   Object.assign(blob.taskTitles, sanitizeStringMap(payload.taskTitles));
   Object.assign(blob.projectTitles, sanitizeStringMap(payload.projectTitles));

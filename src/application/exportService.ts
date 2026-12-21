@@ -1,5 +1,5 @@
 import { BackupPayload, SESSION_IDX, SESSION_KIND, SessionTuple } from '../domain/types';
-import { isValidSessionTuple, sanitizeStringMap } from '../domain/config';
+import { isValidSessionTuple, sanitizeHabitsMap, sanitizeStringMap } from '../domain/config';
 import { formatDayKey, formatIsoLocalTimestamp } from '../domain/time';
 
 export function serializeBackupJson(payload: BackupPayload): string {
@@ -22,6 +22,7 @@ export function parseBackupJson(raw: string): BackupPayload {
     summaries: parsed.summaries && typeof parsed.summaries === 'object' ? parsed.summaries : {},
     taskTitles: sanitizeStringMap(parsed.taskTitles),
     projectTitles: sanitizeStringMap(parsed.projectTitles),
+    habits: sanitizeHabitsMap(parsed.habits),
   };
 }
 

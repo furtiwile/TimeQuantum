@@ -9,15 +9,20 @@ import {
   normalizeConfig,
   normalizePrefs,
   parseDeviceBlob,
+  sanitizeStringArray,
   sanitizeStringMap,
 } from '../src/domain/config';
 import {
   applyRetentionRollup,
   buildBackupPayload,
+  deleteDisabledHabitsFromBlob,
+  deleteHabitFromBlob,
   getDueAutoBackupMonth,
   mergeBackupIntoBlob,
+  mergeHabits,
   mergeMonthlySummaries,
   pruneTitleCaches,
+  restoreHabitInBlob,
 } from '../src/application/retentionService';
 import { discoverDeviceKeys, getOrCreateDeviceId, loadMergedStore } from '../src/infrastructure/syncedStorage';
 
@@ -61,11 +66,12 @@ test('normalizePrefs handles invalid input, year tab, task grouping, and partial
   assert.deepEqual(normalizePrefs(null), DEFAULT_PREFS);
   assert.deepEqual(normalizePrefs('bad'), DEFAULT_PREFS);
 
-  const p = normalizePrefs({ activeTab: 'year', groupBy: 'task', selectedProjectId: 'p1', selectedTagId: 't1', toggles: { showChartGantt: false } });
-  assert.equal(p.activeTab, 'year');
+  const p = normalizePrefs({ activeTab: 'habits', groupBy: 'task', selectedProjectId: 'p1', selectedTagId: 't1', toggles: { showChartGantt: false } });
+  assert.equal(p.activeTab, 'habits');
   assert.equal(p.groupBy, 'task');
   assert.equal(p.toggles.showChartGantt, false);
   assert.equal(p.toggles.showChartDailyBars, true);
+  assert.equal(normalizePrefs({ activeTab: 'year' }).activeTab, 'year');
 
   const fb = normalizePrefs({ activeTab: 'bad', groupBy: 'bad', selectedProjectId: 123, selectedTagId: null });
   assert.equal(fb.activeTab, 'today');
@@ -79,9 +85,11 @@ test('parseDeviceBlob, sanitizeStringMap, and isValidSessionTuple validate safel
   assert.equal(parseDeviceBlob('{bad', 'd2').deviceId, 'd2');
   assert.equal(parseDeviceBlob('null', 'd3').deviceId, 'd3');
 
-  const valid = parseDeviceBlob(JSON.stringify({ deviceId: 'devX', updatedAt: 1, sessions: [[100, 60, 't1', 'p1', 0], ['bad']], summaries: {}, taskTitles: { t1: 'One', bad: 42 }, projectTitles: { p1: 'Proj' } }), 'fb');
+  const valid = parseDeviceBlob(JSON.stringify({ deviceId: 'devX', updatedAt: 1, sessions: [[100, 60, 't1', 'p1', 0], ['bad']], summaries: {}, taskTitles: { t1: 'One', bad: 42 }, projectTitles: { p1: 'Proj' }, deletedHabitIds: ['h9', '', 123, 'h9'] }), 'fb');
   assert.equal(valid.deviceId, 'devX');
   assert.equal(valid.sessions.length, 1);
+  assert.deepEqual(valid.deletedHabitIds, ['h9']);
+  assert.deepEqual(sanitizeStringArray('nope'), []);
   assert.deepEqual(sanitizeStringMap({ ok: 'yes', num: 1 }), { ok: 'yes' });
   assert.equal(isValidSessionTuple([100, -1, 't', 'p', 0]), false);
   assert.equal(bucketIndex(99999, [100, 200]), 2);
@@ -129,14 +137,18 @@ test('discovers multi-device blobs, handles errors, and uses fallback registry',
   const s1Longer: SessionTuple = [1766300000, 1900, 't1', 'p1', 0];
   const devA = createEmptyDeviceBlob('devA');
   devA.sessions = [s1];
+  devA.habits = { hDel: { id: 'hDel', title: 'Old', type: 'ClickCounter', countOnDay: { '2026-12-21': 1 } } };
   const devB = createEmptyDeviceBlob('devB');
   devB.sessions = [s1Longer, [1766303600, 900, 't2', 'p2', 0]];
+  devB.deletedHabitIds = ['hDel'];
 
   const backend = createMemoryBackend({ [`${STORAGE_KEYS.DEVICE_KEY_PREFIX}devB`]: JSON.stringify(devB) });
   const merged = await loadMergedStore(backend, 'devA', devA, { ...DEFAULT_CONFIG, retentionMonths: 1 }, 1766310000 * 1000, 0);
   assert.equal(merged.deviceCount, 2);
   assert.equal(merged.sessions[0][1], 1900);
   assert.equal(merged.pendingRollupCount, 2);
+  assert.deepEqual(merged.deletedHabitIds, ['hDel']);
+  assert.equal(merged.habits.hDel, undefined);
 
   const failing: DeviceStoragePort = {
     persistDataSynced: async () => {},
@@ -189,6 +201,8 @@ test('backup merge is idempotent and getDueAutoBackupMonth respects toggle/marke
       summaries: { '2025-01': { month: '2025-01', workSec: 600, breakSec: 60, breakCount: 1, sessionCount: 1, deepWorkSec: 0, contextSwitches: 0, byProject: { p1: 600 }, sessionBuckets: [0, 1, 0, 0, 0, 0, 0], breakBuckets: [1, 0, 0, 0, 0, 0], hourTotalsSec: new Array(24).fill(0) } },
       taskTitles: { t1: 'Fix bug' },
       projectTitles: { p1: 'Core' },
+      habits: { h1: { id: 'h1', title: 'Read', type: 'ClickCounter', countOnDay: { '2026-12-21': 2 } } },
+      deletedHabitIds: ['hRemoved'],
       activeSession: null,
       deviceCount: 1,
       pendingRollupCount: 0,
@@ -199,6 +213,17 @@ test('backup merge is idempotent and getDueAutoBackupMonth respects toggle/marke
   assert.equal(mergeBackupIntoBlob(blob, payload).addedSessions, 1);
   assert.equal(mergeBackupIntoBlob(blob, payload).addedSessions, 0);
   assert.equal(blob.summaries['2025-01'].workSec, 600);
+  assert.equal(blob.habits?.h1.countOnDay['2026-12-21'], 2);
+  assert.deepEqual(blob.deletedHabitIds, ['hRemoved']);
+
+  // Updating an existing habit's title/type & higher daily value updates in place
+  mergeBackupIntoBlob(blob, {
+    ...payload,
+    habits: { h1: { id: 'h1', title: 'Reading', type: 'StopWatch', countOnDay: { '2026-12-21': 600_000 } } },
+  });
+  assert.equal(blob.habits?.h1.title, 'Reading');
+  assert.equal(blob.habits?.h1.type, 'StopWatch');
+  assert.equal(blob.habits?.h1.countOnDay['2026-12-21'], 600_000);
 
   const nov = Math.floor(new Date(2026, 10, 15, 10, 0, 0).getTime() / 1000);
   const dec = Math.floor(new Date(2026, 11, 15, 10, 0, 0).getTime() / 1000);
@@ -207,4 +232,36 @@ test('backup merge is idempotent and getDueAutoBackupMonth respects toggle/marke
   assert.equal(getDueAutoBackupMonth(enabled, '2026-12', null, [[nov, 1800, 't1', 'p1', 0]], 0), '2026-11');
   assert.equal(getDueAutoBackupMonth(enabled, '2026-12', '2026-11', [[nov, 1800, 't1', 'p1', 0]], 0), null);
   assert.equal(getDueAutoBackupMonth(enabled, '2026-12', null, [[dec, 1800, 't1', 'p1', 0]], 0), null);
+});
+
+test('habit deletion, restoration, disabled cleanup, and tombstone merge', () => {
+  const blob = createEmptyDeviceBlob('dev1');
+  blob.habits = {
+    hActive: { id: 'hActive', title: 'Read', type: 'ClickCounter', isEnabled: true, countOnDay: { '2026-12-21': 1 } },
+    hDisabled: { id: 'hDisabled', title: 'Old', type: 'ClickCounter', isEnabled: false, countOnDay: { '2026-12-20': 1 } },
+  };
+
+  const merged = mergeHabits(
+    blob.habits,
+    {
+      hActive: { id: 'hActive', title: 'Read', type: 'ClickCounter', isEnabled: false, countOnDay: {} },
+      hIgnored: { id: 'hIgnored', title: 'Ignored', type: 'ClickCounter', countOnDay: { '2026-12-21': 5 } },
+    },
+    new Set(['hIgnored']),
+  );
+  assert.equal(merged.changed, true);
+  assert.equal(merged.merged.hActive.isEnabled, false);
+  assert.equal(merged.merged.hIgnored, undefined);
+
+  deleteHabitFromBlob(blob, 'hActive');
+  assert.equal(blob.habits.hActive, undefined);
+  assert.deepEqual(blob.deletedHabitIds, ['hActive']);
+
+  restoreHabitInBlob(blob, 'hActive');
+  assert.deepEqual(blob.deletedHabitIds, []);
+
+  assert.equal(deleteDisabledHabitsFromBlob(blob), 1);
+  assert.equal(blob.habits.hDisabled, undefined);
+  assert.deepEqual(blob.deletedHabitIds, ['hDisabled']);
+  assert.equal(deleteDisabledHabitsFromBlob(blob), 0);
 });

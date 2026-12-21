@@ -1,5 +1,6 @@
 import {
   DeviceBlob,
+  HabitRecord,
   MergedStoreData,
   MonthlySummary,
   PluginConfig,
@@ -13,7 +14,7 @@ import type {
 } from '../domain/interfaces';
 import { parseDeviceBlob } from '../domain/config';
 import { formatMonthKey, subtractMonths } from '../domain/time';
-import { deduplicateSessions, mergeMonthlySummaries } from '../application/retentionService';
+import { deduplicateSessions, mergeHabits, mergeMonthlySummaries } from '../application/retentionService';
 
 function generateShortId(): string {
   const rand = Math.random().toString(36).slice(2, 10);
@@ -121,12 +122,19 @@ export async function loadMergedStore(
   }
 
   const sessions = deduplicateSessions(blobs.map((b) => b.sessions));
+  const deletedSet = new Set<string>();
+  for (const b of blobs) {
+    for (const id of b.deletedHabitIds || []) deletedSet.add(id);
+  }
+
   let summaries: Record<string, MonthlySummary> = {};
+  let habits: Record<string, HabitRecord> = {};
   const taskTitles: Record<string, string> = {};
   const projectTitles: Record<string, string> = {};
 
   for (const b of blobs) {
     summaries = mergeMonthlySummaries(summaries, b.summaries);
+    habits = mergeHabits(habits, b.habits || {}, deletedSet).merged;
     Object.assign(taskTitles, b.taskTitles);
     Object.assign(projectTitles, b.projectTitles);
   }
@@ -147,6 +155,8 @@ export async function loadMergedStore(
     summaries,
     taskTitles,
     projectTitles,
+    habits,
+    deletedHabitIds: Array.from(deletedSet).sort(),
     activeSession: ownBlob.activeSession ?? null,
     deviceCount: blobs.length,
     pendingRollupCount,

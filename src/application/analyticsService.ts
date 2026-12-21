@@ -23,6 +23,8 @@ import type {
   FocusTrendData,
   GanttData,
   GanttSegment,
+  HabitAnalyticsData,
+  HabitAnalyticsItem,
   HourHeatmapData,
   ProjectLike,
   SpDataInput,
@@ -35,7 +37,8 @@ import type {
   YearOverviewData,
 } from '../domain/interfaces';
 import { bucketIndex, colorForKey } from '../domain/config';
-import { formatDayKey, formatDurationMinutes, getRangeDays, minuteOfDay } from '../domain/time';
+import { addDays, formatDayKey, formatDurationMinutes, getRangeDays, minuteOfDay } from '../domain/time';
+import { mergeHabits } from './retentionService';
 
 export const SESSION_BUCKET_LABELS = ['<5m', '5–15m', '15–25m', '25–45m', '45–60m', '60–90m', '90m+'];
 export const BREAK_BUCKET_LABELS = ['<2m', '2–5m', '5–15m', '15–30m', '30–60m', '60m+'];
@@ -876,6 +879,7 @@ function buildMarkdownReport(params: {
   estimateCount: number;
   completedTasksCount: number;
   topItems: TopTaskItem[];
+  habits?: HabitAnalyticsItem[];
 }): string {
   const label =
     params.tab === 'today'
@@ -909,7 +913,94 @@ function buildMarkdownReport(params: {
     }
   }
 
+  const activeHabits = (params.habits || []).filter((h) => h.isEnabled);
+  if (activeHabits.length > 0) {
+    lines.push('', '### Habits');
+    for (const h of activeHabits) {
+      const total = h.isStopwatch ? formatDurationMinutes(h.totalValue) : String(h.totalValue);
+      lines.push(`- ${h.title}: ${h.activeDays} active day${h.activeDays === 1 ? '' : 's'} · total ${total} · streak ${h.currentStreak}`);
+    }
+  }
+
   return lines.join('\n');
+}
+
+function computeStreaks(countOnDay: Record<string, number>, anchorDay: string): { currentStreak: number; bestStreak: number } {
+  let currentStreak = 0;
+  let cursor = anchorDay;
+  while ((countOnDay[cursor] || 0) > 0) {
+    currentStreak += 1;
+    cursor = addDays(cursor, -1);
+  }
+
+  const activeDays = Object.keys(countOnDay)
+    .filter((d) => (countOnDay[d] || 0) > 0)
+    .sort();
+  let bestStreak = 0;
+  let run = 0;
+  let prev = '';
+  for (const d of activeDays) {
+    run = prev && addDays(prev, 1) === d ? run + 1 : 1;
+    if (run > bestStreak) bestStreak = run;
+    prev = d;
+  }
+  return { currentStreak, bestStreak };
+}
+
+function buildHabitAnalytics(
+  store: MergedStoreData,
+  sp: SpDataInput,
+  rangeDays: string[],
+  workSecByDay: Map<string, number>,
+  anchorDay: string,
+): HabitAnalyticsData {
+  const deletedSet = new Set(store.deletedHabitIds || []);
+  const { merged } = mergeHabits(store.habits || {}, sp.simpleCounters || {}, deletedSet);
+  const items: HabitAnalyticsItem[] = Object.values(merged).map((h) => {
+    const isStopwatch = h.type === 'StopWatch';
+    const values = rangeDays.map((d) => {
+      const raw = h.countOnDay[d] || 0;
+      return isStopwatch ? Math.round(raw / 60000) : raw;
+    });
+    const activeFocusMin: number[] = [];
+    const inactiveFocusMin: number[] = [];
+    let activeDays = 0;
+    let totalValue = 0;
+
+    rangeDays.forEach((d, i) => {
+      const val = values[i];
+      totalValue += val;
+      const focusMin = (workSecByDay.get(d) || 0) / 60;
+      if ((h.countOnDay[d] || 0) > 0) {
+        activeDays += 1;
+        activeFocusMin.push(focusMin);
+      } else {
+        inactiveFocusMin.push(focusMin);
+      }
+    });
+
+    const avgActive = average(activeFocusMin);
+    const avgInactive = average(inactiveFocusMin);
+    const { currentStreak, bestStreak } = computeStreaks(h.countOnDay, anchorDay);
+    return {
+      id: h.id,
+      title: h.title,
+      type: h.type,
+      isEnabled: h.isEnabled ?? true,
+      isStopwatch,
+      activeDays,
+      totalValue,
+      currentStreak,
+      bestStreak,
+      avgFocusOnActiveMin: avgActive !== null ? Math.round(avgActive) : null,
+      avgFocusOnInactiveMin: avgInactive !== null ? Math.round(avgInactive) : null,
+      focusDeltaMin: avgActive !== null && avgInactive !== null ? Math.round(avgActive - avgInactive) : null,
+      values,
+    };
+  });
+
+  items.sort((a, b) => Number(b.isEnabled) - Number(a.isEnabled) || b.activeDays - a.activeDays || b.totalValue - a.totalValue);
+  return { days: rangeDays, items };
 }
 
 export function computeAnalytics(
@@ -1015,6 +1106,7 @@ export function computeAnalytics(
     if (!t.doneOn || !matchesFilters(t.id, t.projectId || '', ctx)) return false;
     return rangeSet.has(formatDayKey(t.doneOn, diffMs));
   }).length;
+  const habits = buildHabitAnalytics(store, sp, rangeDays, curPeriod.workSecByDay, query.anchorDay);
   const markdownReport = buildMarkdownReport({
     tab: query.tab,
     rangeDays,
@@ -1029,6 +1121,7 @@ export function computeAnalytics(
     estimateCount: estimateAccuracy.items.length,
     completedTasksCount,
     topItems: topTasks.items,
+    habits: habits.items,
   });
 
   return {
@@ -1087,6 +1180,7 @@ export function computeAnalytics(
       focusRatio: buildFocusRatio(sortedWork, totalBreakSec, sessionsInRange, deepThresholdSec),
       workdayDrift: buildWorkdayDrift(rangeDays, sortedWork, spMeta, diffMs),
       yearOverview: buildYearOverview(query.anchorDay.slice(0, 4), store, sessionWorkByDay, ctx),
+      habits,
     },
     activityLog: buildActivityLog(sessionsInRange, breaksInRange, activeMatches, ctx),
   };

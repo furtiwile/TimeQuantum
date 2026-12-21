@@ -18,6 +18,8 @@ function makeStore(sessions: SessionTuple[], overrides: Partial<MergedStoreData>
     summaries: {},
     taskTitles: { t1: 'Task 1', t2: 'Task 2' },
     projectTitles: { p1: 'Alpha', p2: 'Beta' },
+    habits: {},
+    deletedHabitIds: [],
     activeSession: null,
     deviceCount: 1,
     pendingRollupCount: 0,
@@ -325,4 +327,88 @@ test('keeps local wall-clock times on Gantt and Workday Drift when startOfNextDa
   assert.equal(formatClockFromMinutes(workSegs[1].startMin), '01:30');
   assert.equal(res.charts.workdayDrift.startMin[0], 13 * 60 + 54);
   assert.equal(res.charts.workdayDrift.endMin[0], 26 * 60);
+});
+
+test('computes habit streaks, stopwatch conversion, tombstones, isEnabled, and focus correlation delta', () => {
+  const store = makeStore([], {
+    habits: {
+      h1: {
+        id: 'h1',
+        title: 'Exercise',
+        type: 'ClickCounter',
+        isEnabled: true,
+        countOnDay: { '2026-12-19': 1, '2026-12-20': 1, '2026-12-21': 1 },
+      },
+      h2: {
+        id: 'h2',
+        title: 'Meditation',
+        type: 'StopWatch',
+        isEnabled: false,
+        countOnDay: { '2026-12-18': 600_000, '2026-12-21': 1_200_000 },
+      },
+      hDeleted: {
+        id: 'hDeleted',
+        title: 'Deleted',
+        type: 'ClickCounter',
+        countOnDay: { '2026-12-21': 9 },
+      },
+    },
+    deletedHabitIds: ['hDeleted'],
+  });
+
+  const sp: SpDataInput = {
+    tasks: [
+      {
+        id: 't1',
+        title: 'Work',
+        projectId: 'p1',
+        timeSpentOnDay: {
+          '2026-12-18': 60 * 60_000,
+          '2026-12-19': 120 * 60_000,
+          '2026-12-20': 120 * 60_000,
+          '2026-12-21': 180 * 60_000,
+        },
+      },
+    ],
+    archivedTasks: [],
+    projects: [{ id: 'p1', title: 'Alpha' }],
+    tags: [],
+    simpleCounters: {
+      h1: {
+        id: 'h1',
+        title: 'Exercise',
+        type: 'ClickCounter',
+        countOnDay: { '2026-12-21': 2 }, // higher live count wins
+      },
+    },
+  };
+
+  const res = computeAnalytics(store, sp, DEFAULT_CONFIG, {
+    tab: 'week',
+    anchorDay: '2026-12-21',
+    groupBy: 'project',
+    selectedProjectId: 'all',
+    selectedTagId: 'all',
+    startOfNextDayDiffMs: 0,
+    nowMs: new Date(2026, 11, 21, 12, 0, 0).getTime(),
+  });
+
+  const exercise = res.charts.habits.items.find((h) => h.id === 'h1')!;
+  const meditation = res.charts.habits.items.find((h) => h.id === 'h2')!;
+  assert.equal(exercise.activeDays, 3);
+  assert.equal(exercise.totalValue, 4); // 1 + 1 + 2
+  assert.equal(exercise.currentStreak, 3);
+  assert.equal(exercise.bestStreak, 3);
+  assert.equal(exercise.avgFocusOnActiveMin, 140);
+  assert.ok(exercise.focusDeltaMin !== null && exercise.focusDeltaMin > 0);
+
+  assert.equal(meditation.isStopwatch, true);
+  assert.equal(meditation.isEnabled, false);
+  assert.equal(meditation.totalValue, 30); // (600k + 1.2M) / 60k = 30 min
+  assert.equal(meditation.currentStreak, 1);
+  assert.equal(meditation.bestStreak, 1);
+  assert.equal(res.charts.habits.items.find((h) => h.id === 'hDeleted'), undefined);
+  assert.ok(res.insights.markdownReport.includes('### Habits'));
+  assert.ok(res.insights.markdownReport.includes('Exercise'));
+  assert.ok(!res.insights.markdownReport.includes('Meditation'));
 });
