@@ -91,6 +91,7 @@ function createManagedChart<T>(
   initialTheme: ChartTheme,
   buildOption: (data: T, theme: ChartTheme) => echarts.EChartsCoreOption,
   getIdleHoverRefreshMs: () => number,
+  onClick?: (params: unknown) => void,
 ): ChartHandle<T> {
   const instance = echarts.init(el, undefined, { renderer: 'canvas' });
   let lastKey = '';
@@ -151,6 +152,10 @@ function createManagedChart<T>(
 
   applyImmediate(initialData, initialTheme, JSON.stringify([initialData, initialTheme]), true);
 
+  if (onClick) {
+    instance.on('click', onClick);
+  }
+
   let resizeObserver: ResizeObserver | null = null;
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => instance.resize());
@@ -172,6 +177,7 @@ function createManagedChart<T>(
     resize: () => instance.resize(),
     dispose: () => {
       clearIdleTimer();
+      if (onClick) instance.off('click', onClick);
       el.removeEventListener('pointerenter', onPointerEnter);
       el.removeEventListener('pointermove', onPointerMove);
       el.removeEventListener('pointerleave', onPointerLeave);
@@ -212,7 +218,17 @@ function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EChartsCo
   const rows = [...data.rows].reverse();
   const rowCount = rows.length;
   const seriesData = data.segments.map((seg) => ({
-    value: [rowCount - 1 - seg.rowIndex, seg.startMin, seg.endMin, seg.durationSec, seg.kind, seg.label],
+    value: [
+      rowCount - 1 - seg.rowIndex,
+      seg.startMin,
+      seg.endMin,
+      seg.durationSec,
+      seg.kind,
+      seg.label,
+      seg.parentTitle || '',
+      seg.hasNotes ? 1 : 0,
+    ],
+    seg,
     itemStyle: ganttItemStyle(seg, theme),
   }));
 
@@ -226,10 +242,12 @@ function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EChartsCo
         const v = params.value;
         if (!v) return '';
         const kindLabel = GANTT_KIND_LABELS[String(v[4]) as GanttSegment['kind']] || 'Work';
+        const parentLine = v[6] ? `<div style="opacity:0.75;font-size:11px">${escapeHtml(String(v[6]))} →</div>` : '';
+        const notesHint = v[7] ? '<div style="opacity:0.8;font-size:11px;margin-top:2px">Click to view notes</div>' : '';
         return (
-          `<strong>${escapeHtml(String(v[5]))}</strong><br/>` +
+          `${parentLine}<strong>${escapeHtml(String(v[5]))}</strong><br/>` +
           `${kindLabel} · ${formatClockFromMinutes(Number(v[1]))}–${formatClockFromMinutes(Number(v[2]))} ` +
-          `(${formatDurationMinutes(Number(v[3]) / 60)})`
+          `(${formatDurationMinutes(Number(v[3]) / 60)})${notesHint}`
         );
       },
     },
@@ -668,10 +686,23 @@ export function createEChartsAdapter(getIdleHoverRefreshMs: () => number = () =>
     data: T,
     theme: ChartTheme,
     buildOption: (data: T, theme: ChartTheme) => echarts.EChartsCoreOption,
-  ) => createManagedChart(el, data, theme, buildOption, getIdleHoverRefreshMs);
+    onClick?: (params: unknown) => void,
+  ) => createManagedChart(el, data, theme, buildOption, getIdleHoverRefreshMs, onClick);
 
   return {
-    mountGantt: (el, data, theme) => mount(el, data, theme, buildGanttOption),
+    mountGantt: (el, data, theme, onSegmentClick) =>
+      mount(
+        el,
+        data,
+        theme,
+        buildGanttOption,
+        onSegmentClick
+          ? (params: unknown) => {
+              const seg = (params as { data?: { seg?: GanttSegment } })?.data?.seg;
+              if (seg) onSegmentClick(seg);
+            }
+          : undefined,
+      ),
     mountDailyBars: (el, data, theme) => mount(el, data, theme, buildDailyBarsOption),
     mountHistogram: (el, data, theme) =>
       mount(el, data, theme, (d, t) => buildHistogramOption(d, t, d.unit === 'breaks' ? t.success : t.primary)),

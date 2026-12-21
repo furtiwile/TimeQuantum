@@ -7,8 +7,9 @@ import {
   HostSnapshot,
   ViewTab,
 } from '../domain/types';
-import type { AnalyticsResult, ChartAdapter, ChartHandle, SpDataInput } from '../domain/interfaces';
+import type { ActivityLogEntry, AnalyticsResult, ChartAdapter, ChartHandle, GanttSegment, SpDataInput } from '../domain/interfaces';
 import { sanitizeHabitsMap } from '../domain/config';
+import { formatClockFromMinutes, formatClockTime, formatDisplayDate, formatDurationMinutes } from '../domain/time';
 import { computeAnalytics } from '../application/analyticsService';
 import { createEChartsAdapter, readThemeFromCss } from '../infrastructure/echartsAdapter';
 import { createBrowserDownloadAdapter } from '../infrastructure/browserDownload';
@@ -20,6 +21,7 @@ import { disposeCharts, renderCharts, structuralSignatureFromResult, updateMount
 import { renderActivityLog } from './ui/activityLogView';
 import { renderReportCard } from './ui/reportCardView';
 import { openCustomizeDialog, wireBackupDialog } from './ui/dialogs';
+import { openNotesDialog } from './ui/notesDialog';
 
 declare const PluginAPI: PluginAPIType;
 
@@ -85,6 +87,28 @@ function computeCurrentAnalytics(): AnalyticsResult | null {
   });
 }
 
+function resolveTaskNote(taskId: string): string {
+  const live = [...(spData?.tasks || []), ...(spData?.archivedTasks || [])].find((t) => t.id === taskId)?.notes;
+  if (typeof live === 'string' && live.length > 0) return live;
+  return snapshot?.store.taskNotes?.[taskId] || '';
+}
+
+function handleOpenActivityNotes(entry: ActivityLogEntry): void {
+  const noteText = resolveTaskNote(entry.taskId);
+  if (!noteText) return;
+  const endText = entry.kind === 'live' ? 'now' : formatClockTime(entry.endSec);
+  const meta = `${formatDisplayDate(entry.dayKey)} · ${formatClockTime(entry.startSec)}–${endText} (${formatDurationMinutes(entry.durationSec / 60)}) · ${entry.projectName}`;
+  openNotesDialog({ title: entry.title, parentTitle: entry.parentTitle, meta, noteText }, notify);
+}
+
+function handleGanttSegmentClick(seg: GanttSegment): void {
+  if (!seg.hasNotes || !seg.taskId) return;
+  const noteText = resolveTaskNote(seg.taskId);
+  if (!noteText) return;
+  const meta = `${formatDisplayDate(seg.dayKey)} · ${formatClockFromMinutes(seg.startMin)}–${formatClockFromMinutes(seg.endMin)} (${formatDurationMinutes(seg.durationSec / 60)})`;
+  openNotesDialog({ title: seg.label, parentTitle: seg.parentTitle, meta, noteText }, notify);
+}
+
 function notify(msg: string, type: 'SUCCESS' | 'WARNING' | 'ERROR'): void {
   PluginAPI.showSnack({ msg, type });
 }
@@ -137,8 +161,8 @@ function renderAll(): void {
   renderLiveBanner(snapshot, anchorDay, differ);
   renderKpis(snapshot, lastResult, toggles, differ);
   renderCallouts(snapshot, lastResult, toggles, differ);
-  renderCharts(snapshot, lastResult, toggles, chartAdapter, mountedChartMap, habitActions);
-  renderActivityLog(snapshot, lastResult, toggles, differ);
+  renderCharts(snapshot, lastResult, toggles, chartAdapter, mountedChartMap, habitActions, handleGanttSegmentClick);
+  renderActivityLog(snapshot, lastResult, toggles, differ, handleOpenActivityNotes);
   renderReportCard(snapshot, lastResult, toggles, differ, notify);
   lastStructuralSignature = structuralSignatureFromResult(snapshot, anchorDay, lastResult);
   syncLiveTimer();
@@ -193,7 +217,7 @@ async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
       renderKpis(snapshot, nextRes, toggles, differ);
       renderCallouts(snapshot, nextRes, toggles, differ);
       updateMountedChartsInPlace(mountedChartMap, nextRes);
-      renderActivityLog(snapshot, nextRes, toggles, differ);
+      renderActivityLog(snapshot, nextRes, toggles, differ, handleOpenActivityNotes);
       renderReportCard(snapshot, nextRes, toggles, differ, notify);
       syncLiveTimer();
       return;
@@ -301,7 +325,7 @@ function observeThemeChanges(): void {
     const key = themeKey();
     if (key !== lastKey && lastResult && snapshot) {
       lastKey = key;
-      renderCharts(snapshot, lastResult, snapshot.prefs.toggles, chartAdapter, mountedChartMap, habitActions);
+      renderCharts(snapshot, lastResult, snapshot.prefs.toggles, chartAdapter, mountedChartMap, habitActions, handleGanttSegmentClick);
       lastStructuralSignature = structuralSignatureFromResult(snapshot, anchorDay, lastResult);
     }
   });

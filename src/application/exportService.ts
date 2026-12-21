@@ -22,6 +22,8 @@ export function parseBackupJson(raw: string): BackupPayload {
     summaries: parsed.summaries && typeof parsed.summaries === 'object' ? parsed.summaries : {},
     taskTitles: sanitizeStringMap(parsed.taskTitles),
     projectTitles: sanitizeStringMap(parsed.projectTitles),
+    taskParents: sanitizeStringMap(parsed.taskParents),
+    taskNotes: sanitizeStringMap(parsed.taskNotes),
     habits: sanitizeHabitsMap(parsed.habits),
     deletedHabitIds: sanitizeStringArray(parsed.deletedHabitIds),
   };

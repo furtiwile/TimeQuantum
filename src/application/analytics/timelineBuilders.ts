@@ -24,6 +24,19 @@ import {
 
 const EVENING_SPILLOVER_MINUTE = 19 * 60;
 
+function resolveParentTitle(taskId: string, ctx: LookupContext): string | undefined {
+  const parentId = ctx.allById.get(taskId)?.parentId || ctx.store.taskParents?.[taskId];
+  if (!parentId) return undefined;
+  return ctx.allById.get(parentId)?.title || ctx.store.taskTitles[parentId] || undefined;
+}
+
+function taskHasNotes(taskId: string, ctx: LookupContext): boolean {
+  const live = ctx.allById.get(taskId)?.notes;
+  if (typeof live === 'string' && live.length > 0) return true;
+  const saved = ctx.store.taskNotes?.[taskId];
+  return typeof saved === 'string' && saved.length > 0;
+}
+
 export function buildGanttData(
   rangeDays: string[],
   filteredSessions: SessionTuple[],
@@ -54,6 +67,8 @@ export function buildGanttData(
     projectId: string,
     color: string,
     taskId: string,
+    parentTitle?: string,
+    hasNotes?: boolean,
   ) => {
     const startMin = Math.max(dayMinBound, Math.min(dayMaxBound, minuteOfDay(startMs, dayKey)));
     const endMin = Math.max(dayMinBound, Math.min(dayMaxBound, minuteOfDay(endMs, dayKey)));
@@ -68,6 +83,8 @@ export function buildGanttData(
       durationSec: Math.round((endMin - startMin) * 60),
       kind,
       label,
+      parentTitle,
+      hasNotes,
       projectId,
       color,
       taskId,
@@ -85,7 +102,19 @@ export function buildGanttData(
         ctx.query.groupBy === 'task'
           ? colorForKey(taskId || title)
           : colorForKey(projId || '__none__', ctx.projectById.get(projId)?.theme?.primary);
-      pushClamped(dKey, rowIdx, startSec * 1000, (startSec + durSec) * 1000, 'work', title, projId, color, taskId);
+      pushClamped(
+        dKey,
+        rowIdx,
+        startSec * 1000,
+        (startSec + durSec) * 1000,
+        'work',
+        title,
+        projId,
+        color,
+        taskId,
+        resolveParentTitle(taskId, ctx),
+        taskHasNotes(taskId, ctx),
+      );
     } else if (kind === SESSION_KIND.IDLE_DISCARDED) {
       pushClamped(dKey, rowIdx, startSec * 1000, (startSec + durSec) * 1000, 'idle', 'Idle (discarded)', projId, '#9ca3af', taskId);
     }
@@ -103,7 +132,19 @@ export function buildGanttData(
     if (rowIdx !== undefined) {
       const title = `${active.taskTitle || ctx.allById.get(active.taskId)?.title || 'Active task'} (live)`;
       const color = colorForKey(active.projectId || '__none__', ctx.projectById.get(active.projectId)?.theme?.primary);
-      pushClamped(ctx.query.anchorDay, rowIdx, active.startMs, ctx.query.nowMs, 'live', title, active.projectId, color, active.taskId);
+      pushClamped(
+        ctx.query.anchorDay,
+        rowIdx,
+        active.startMs,
+        ctx.query.nowMs,
+        'live',
+        title,
+        active.projectId,
+        color,
+        active.taskId,
+        resolveParentTitle(active.taskId, ctx),
+        taskHasNotes(active.taskId, ctx),
+      );
     }
   }
 
@@ -280,15 +321,49 @@ export function buildActivityLog(
       const proj = ctx.projectById.get(projId);
       const projectName = proj?.title || ctx.store.projectTitles[projId] || (projId ? 'Deleted Project' : '—');
       const projectColor = projId ? colorForKey(projId, proj?.theme?.primary) : '#94a3b8';
-      entries.push({ dayKey: formatDayKey(startSec * 1000, diffMs), startSec, endSec: startSec + durSec, durationSec: durSec, title, projectName, projectColor, kind: 'work' });
+      entries.push({
+        dayKey: formatDayKey(startSec * 1000, diffMs),
+        startSec,
+        endSec: startSec + durSec,
+        durationSec: durSec,
+        taskId,
+        title,
+        parentTitle: resolveParentTitle(taskId, ctx),
+        hasNotes: taskHasNotes(taskId, ctx),
+        projectName,
+        projectColor,
+        kind: 'work',
+      });
     } else if (kind === SESSION_KIND.IDLE_DISCARDED) {
       const title = ctx.allById.get(taskId)?.title || ctx.store.taskTitles[taskId] || 'Idle';
-      entries.push({ dayKey: formatDayKey(startSec * 1000, diffMs), startSec, endSec: startSec + durSec, durationSec: durSec, title: `${title} (idle discarded)`, projectName: '—', projectColor: '#9ca3af', kind: 'idle' });
+      entries.push({
+        dayKey: formatDayKey(startSec * 1000, diffMs),
+        startSec,
+        endSec: startSec + durSec,
+        durationSec: durSec,
+        taskId,
+        title: `${title} (idle discarded)`,
+        hasNotes: false,
+        projectName: '—',
+        projectColor: '#9ca3af',
+        kind: 'idle',
+      });
     }
   }
 
   for (const b of breaksInRange) {
-    entries.push({ dayKey: b.dayKey, startSec: b.startSec, endSec: b.startSec + b.durationSec, durationSec: b.durationSec, title: b.explicit ? 'Break' : 'Pause / Break', projectName: '—', projectColor: '#94a3b8', kind: 'break' });
+    entries.push({
+      dayKey: b.dayKey,
+      startSec: b.startSec,
+      endSec: b.startSec + b.durationSec,
+      durationSec: b.durationSec,
+      taskId: '',
+      title: b.explicit ? 'Break' : 'Pause / Break',
+      hasNotes: false,
+      projectName: '—',
+      projectColor: '#94a3b8',
+      kind: 'break',
+    });
   }
 
   const active = ctx.store.activeSession;
@@ -301,7 +376,10 @@ export function buildActivityLog(
       startSec,
       endSec,
       durationSec: Math.max(0, endSec - startSec),
+      taskId: active.taskId,
       title: active.taskTitle || ctx.allById.get(active.taskId)?.title || 'Active task',
+      parentTitle: resolveParentTitle(active.taskId, ctx),
+      hasNotes: taskHasNotes(active.taskId, ctx),
       projectName: proj?.title || ctx.store.projectTitles[active.projectId] || (active.projectId ? 'Project' : '—'),
       projectColor: active.projectId ? colorForKey(active.projectId, proj?.theme?.primary) : '#10b981',
       kind: 'live',

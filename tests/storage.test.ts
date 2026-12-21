@@ -204,6 +204,8 @@ test('backup merge is idempotent and getDueAutoBackupMonth respects toggle/marke
       summaries: { '2025-01': { month: '2025-01', workSec: 600, breakSec: 60, breakCount: 1, sessionCount: 1, deepWorkSec: 0, contextSwitches: 0, byProject: { p1: 600 }, sessionBuckets: [0, 1, 0, 0, 0, 0, 0], breakBuckets: [1, 0, 0, 0, 0, 0], hourTotalsSec: new Array(24).fill(0) } },
       taskTitles: { t1: 'Fix bug' },
       projectTitles: { p1: 'Core' },
+      taskParents: { t1: 'parent1' },
+      taskNotes: { t1: 'Saved note' },
       habits: { h1: { id: 'h1', title: 'Read', type: 'ClickCounter', countOnDay: { '2026-12-21': 2 } } },
       deletedHabitIds: ['hRemoved'],
       activeSession: null,
@@ -216,6 +218,7 @@ test('backup merge is idempotent and getDueAutoBackupMonth respects toggle/marke
   assert.equal(mergeBackupIntoBlob(blob, payload).addedSessions, 1);
   assert.equal(mergeBackupIntoBlob(blob, payload).addedSessions, 0);
   assert.equal(blob.summaries['2025-01'].workSec, 600);
+  assert.equal(blob.taskParents?.t1, 'parent1');
   assert.equal(blob.habits?.h1.countOnDay['2026-12-21'], 2);
   assert.deepEqual(blob.deletedHabitIds, ['hRemoved']);
 

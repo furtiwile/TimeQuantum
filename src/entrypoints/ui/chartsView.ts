@@ -1,5 +1,5 @@
 import { DEFAULT_PREFS, HostSnapshot, VisualToggles } from '../../domain/types';
-import type { AnalyticsResult, ChartAdapter, ChartHandle } from '../../domain/interfaces';
+import type { AnalyticsResult, ChartAdapter, ChartHandle, GanttSegment } from '../../domain/interfaces';
 import { readThemeFromCss } from '../../infrastructure/echartsAdapter';
 import { formatDisplayMonth } from '../../domain/time';
 import { $, el } from './dom';
@@ -74,6 +74,7 @@ export function renderCharts(
   chartAdapter: ChartAdapter,
   mountedChartMap: Map<string, ChartHandle<any>>,
   habitActions: HabitsViewActions,
+  onGanttSegmentClick: (seg: GanttSegment) => void,
 ): void {
   disposeCharts(mountedChartMap);
   const host = $('tiCharts');
@@ -119,7 +120,7 @@ export function renderCharts(
       box.style.height = 'auto';
       box.style.minHeight = '64px';
     } else {
-      mountedChartMap.set('gantt', chartAdapter.mountGantt(box, res.charts.gantt, theme));
+      mountedChartMap.set('gantt', chartAdapter.mountGantt(box, res.charts.gantt, theme, onGanttSegmentClick));
     }
   }
 

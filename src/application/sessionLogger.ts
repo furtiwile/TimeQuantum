@@ -10,6 +10,7 @@ import { formatDayKey } from '../domain/time';
 export interface MinimalTaskRef {
   id: string;
   title?: string;
+  parentId?: string | null;
   projectId?: string | null;
   timeSpent?: number;
 }
@@ -112,6 +113,10 @@ export function startActiveSession(
 
   blob.activeSession = checkpoint;
   if (taskTitle) blob.taskTitles[task.id] = taskTitle;
+  if (task.parentId) {
+    if (!blob.taskParents) blob.taskParents = {};
+    blob.taskParents[task.id] = task.parentId;
+  }
   if (projectId && projectTitle) blob.projectTitles[projectId] = projectTitle;
   blob.updatedAt = startMs;
   return checkpoint;
