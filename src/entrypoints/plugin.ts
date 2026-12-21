@@ -1,37 +1,17 @@
-/**
- * Host-side plugin entry point (`plugin.js`, bundled as an IIFE).
- *
- * Owns all writes to `persistDataSynced` (single-writer model), registers the
- * header button and lifecycle hooks synchronously, and handles iframe requests
- * via `onMessage`.
- */
 import type { PluginAPI as PluginAPIType } from '@super-productivity/plugin-api';
 import {
   DEFAULT_CONFIG,
   DEFAULT_PREFS,
+  DayContext,
   DeviceBlob,
   HostMessage,
   HostSnapshot,
   PluginConfig,
+  STORAGE_KEYS,
   UiPreferences,
-} from './types';
-import {
-  DEVICE_KEY_PREFIX,
-  LAST_AUTO_BACKUP_KEY,
-  PREFS_KEY,
-  applyRetentionRollup,
-  buildBackupPayload,
-  createEmptyDeviceBlob,
-  formatDayKey,
-  getDueAutoBackupMonth,
-  getOrCreateDeviceId,
-  loadMergedStore,
-  mergeBackupIntoBlob,
-  normalizeConfig,
-  normalizePrefs,
-  parseDeviceBlob,
-} from './storage';
-import { serializeBackupJson } from './export';
+} from '../domain/types';
+import { createEmptyDeviceBlob, normalizeConfig, normalizePrefs, parseDeviceBlob } from '../domain/config';
+import { formatDayKey } from '../domain/time';
 import {
   WATCHED_BREAK_ACTIONS,
   createLoggerState,
@@ -39,32 +19,48 @@ import {
   handleWatchedAction,
   recoverOrphanedSession,
   touchHeartbeat,
-} from './logger';
+} from '../application/sessionLogger';
+import {
+  applyRetentionRollup,
+  buildBackupPayload,
+  getDueAutoBackupMonth,
+  mergeBackupIntoBlob,
+} from '../application/retentionService';
+import { serializeBackupJson } from '../application/exportService';
+import {
+  getOrCreateDeviceId,
+  loadMergedStore,
+  readLocalMeta,
+  writeLocalMeta,
+} from '../infrastructure/syncedStorage';
+import { createPluginLogger } from '../infrastructure/pluginLogger';
 
 declare const PluginAPI: PluginAPIType;
 
-const HEARTBEAT_MS = 5 * 60 * 1000; // 5 minutes
+const HEARTBEAT_MS = 5 * 60 * 1000;
+const logger = createPluginLogger('TimeQuantum', PluginAPI.log?.warn?.bind(PluginAPI.log));
 
 let deviceId = '';
 let ownBlob: DeviceBlob = createEmptyDeviceBlob('init');
 let config: PluginConfig = { ...DEFAULT_CONFIG };
 let prefs: UiPreferences = { ...DEFAULT_PREFS };
-let dayContext = { todayStr: formatDayKey(Date.now(), 0), startOfNextDayDiffMs: 0 };
+let dayContext: DayContext = { todayStr: formatDayKey(Date.now(), 0), startOfNextDayDiffMs: 0 };
 let projectTitles: Record<string, string> = {};
 const loggerState = createLoggerState();
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let initialized = false;
 let initPromise: Promise<void> | null = null;
 let saveQueue: Promise<void> = Promise.resolve();
+let promptShownForMonth = '';
 
 function ownBlobKey(): string {
-  return `${DEVICE_KEY_PREFIX}${deviceId}`;
+  return `${STORAGE_KEYS.DEVICE_KEY_PREFIX}${deviceId}`;
 }
 
-/**
- * Starts the 5-minute crash-recovery heartbeat ONLY while a task timer is active.
- * When paused/idle, zero timers run in the background.
- */
+function deviceAutoBackupKey(): string {
+  return `${STORAGE_KEYS.LAST_AUTO_BACKUP_KEY}:${deviceId}`;
+}
+
 function syncHeartbeatTimer(): void {
   const shouldRun = initialized && Boolean(ownBlob.activeSession);
   if (shouldRun && heartbeatTimer === null) {
@@ -87,9 +83,7 @@ function enqueuePersistOwnBlob(): Promise<void> {
   const key = ownBlobKey();
   saveQueue = saveQueue
     .then(() => PluginAPI.persistDataSynced(snapshotStr, key))
-    .catch((err) => {
-      PluginAPI.log?.warn?.('[TimeQuantum] persist failed:', err);
-    });
+    .catch((err) => logger.warn('persist failed:', err));
   return saveQueue;
 }
 
@@ -113,8 +107,7 @@ async function refreshDayContext(): Promise<void> {
 
 async function refreshConfig(): Promise<void> {
   try {
-    const raw = await PluginAPI.getConfig();
-    config = normalizeConfig(raw);
+    config = normalizeConfig(await PluginAPI.getConfig());
   } catch {
     config = { ...DEFAULT_CONFIG };
   }
@@ -123,11 +116,7 @@ async function refreshConfig(): Promise<void> {
 async function refreshProjectTitles(): Promise<void> {
   try {
     const projects = await PluginAPI.getAllProjects();
-    const map: Record<string, string> = {};
-    for (const p of projects) {
-      map[p.id] = p.title;
-    }
-    projectTitles = map;
+    projectTitles = Object.fromEntries(projects.map((p) => [p.id, p.title]));
   } catch {
     // Keep existing map
   }
@@ -135,87 +124,38 @@ async function refreshProjectTitles(): Promise<void> {
 
 async function refreshPrefs(): Promise<void> {
   try {
-    const raw = await PluginAPI.loadSyncedData(PREFS_KEY);
+    const raw = await PluginAPI.loadSyncedData(STORAGE_KEYS.PREFS_KEY);
     prefs = normalizePrefs(raw ? JSON.parse(raw) : null);
   } catch {
     prefs = normalizePrefs(null);
   }
 }
 
-async function readLocalMeta(key: string): Promise<string | null> {
-  if (typeof PluginAPI.getSecret === 'function') {
-    try {
-      return await PluginAPI.getSecret(key);
-    } catch {
-      // Fallback below
-    }
-  }
-  try {
-    return typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage.getItem(key) : null;
-  } catch {
-    return null;
-  }
-}
-
-async function writeLocalMeta(key: string, value: string): Promise<void> {
-  if (typeof PluginAPI.setSecret === 'function') {
-    try {
-      await PluginAPI.setSecret(key, value);
-      return;
-    } catch {
-      // Fallback below
-    }
-  }
-  try {
-    if (typeof globalThis.localStorage !== 'undefined') {
-      globalThis.localStorage.setItem(key, value);
-    }
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-let promptShownForMonth = '';
-
-function deviceAutoBackupKey(): string {
-  return `${LAST_AUTO_BACKUP_KEY}:${deviceId}`;
-}
-
 async function performDeviceMonthlyBackup(dueMonth: string): Promise<void> {
   if (typeof PluginAPI.downloadFile !== 'function') return;
   try {
-    const store = await loadMergedStore(
-      PluginAPI,
-      deviceId,
-      ownBlob,
-      config,
-      Date.now(),
-      dayContext.startOfNextDayDiffMs,
-    );
-    const payload = buildBackupPayload(store, Date.now());
+    const store = await loadMergedStore(PluginAPI, deviceId, ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs);
     const filename = `time-quantum-backup-${deviceId}-${dueMonth}.json`;
-    await PluginAPI.downloadFile(filename, serializeBackupJson(payload));
-    await writeLocalMeta(deviceAutoBackupKey(), dueMonth);
+    await PluginAPI.downloadFile(filename, serializeBackupJson(buildBackupPayload(store, Date.now())));
+    await writeLocalMeta(PluginAPI, deviceAutoBackupKey(), dueMonth);
     promptShownForMonth = dueMonth;
     PluginAPI.showSnack({ msg: `Monthly backup downloaded: ${filename}`, type: 'SUCCESS' });
   } catch (err) {
-    PluginAPI.log?.warn?.('[TimeQuantum] monthly backup failed:', err);
+    logger.warn('monthly backup failed:', err);
     PluginAPI.showSnack({ msg: `Monthly backup failed: ${String(err)}`, type: 'ERROR' });
   }
 }
 
 async function maybePromptAutoMonthlyBackup(): Promise<void> {
   if (!config.autoMonthlyBackup || !deviceId) return;
-  const currentMonth = dayContext.todayStr.slice(0, 7);
-  const lastBackedUp = await readLocalMeta(deviceAutoBackupKey());
+  const lastBackedUp = await readLocalMeta(PluginAPI, deviceAutoBackupKey());
   const dueMonth = getDueAutoBackupMonth(
     config,
-    currentMonth,
+    dayContext.todayStr.slice(0, 7),
     lastBackedUp,
     ownBlob.sessions,
     dayContext.startOfNextDayDiffMs,
   );
-  // Already backed up on this device (or no sessions from previous month, or already prompted this session)
   if (!dueMonth || promptShownForMonth === dueMonth) return;
 
   promptShownForMonth = dueMonth;
@@ -223,34 +163,16 @@ async function maybePromptAutoMonthlyBackup(): Promise<void> {
     msg: `No backup from this device for ${dueMonth} yet.`,
     type: 'INFO',
     ico: 'download',
-    action: {
-      label: 'Backup',
-      onClick: () => {
-        void performDeviceMonthlyBackup(dueMonth);
-      },
-    },
+    action: { label: 'Backup', onClick: () => void performDeviceMonthlyBackup(dueMonth) },
   });
 }
 
 async function buildHostSnapshot(): Promise<HostSnapshot> {
   await Promise.all([refreshConfig(), refreshDayContext(), refreshPrefs()]);
-  const store = await loadMergedStore(
-    PluginAPI,
-    deviceId,
-    ownBlob,
-    config,
-    Date.now(),
-    dayContext.startOfNextDayDiffMs,
-  );
-  return {
-    config,
-    prefs,
-    dayContext,
-    store,
-  };
+  const store = await loadMergedStore(PluginAPI, deviceId, ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs);
+  return { config, prefs, dayContext, store };
 }
 
-// Synchronous registrations at script load (required by SP host; no id field on HeaderBtnCfg)
 PluginAPI.registerHeaderButton({
   label: 'TimeQuantum',
   icon: 'insights',
@@ -267,27 +189,20 @@ PluginAPI.registerHook(PluginAPI.Hooks.CURRENT_TASK_CHANGE, async ({ previous, c
     startOfNextDayDiffMs: dayContext.startOfNextDayDiffMs,
     projectTitles,
   });
-  if (dirty) {
-    void enqueuePersistOwnBlob();
-  }
+  if (dirty) void enqueuePersistOwnBlob();
   syncHeartbeatTimer();
 });
 
-// Fast synchronous filter for Hooks.ACTION so high-frequency ticks incur ~0 overhead
 PluginAPI.registerHook(PluginAPI.Hooks.ACTION, ({ action }) => {
   if (!initialized || !action || !WATCHED_BREAK_ACTIONS.has(action.type)) return;
   const { dirty } = handleWatchedAction(ownBlob, loggerState, action.type, Date.now(), config);
-  if (dirty) {
-    void enqueuePersistOwnBlob();
-  }
+  if (dirty) void enqueuePersistOwnBlob();
   syncHeartbeatTimer();
 });
 
 if (PluginAPI.Hooks.DAY_CHANGE) {
   PluginAPI.registerHook(PluginAPI.Hooks.DAY_CHANGE, async ({ todayStr }) => {
-    if (todayStr) {
-      dayContext = { ...dayContext, todayStr };
-    }
+    if (todayStr) dayContext = { ...dayContext, todayStr };
     await refreshDayContext();
     await maybePromptAutoMonthlyBackup();
   });
@@ -310,11 +225,10 @@ if (typeof PluginAPI.onMessage === 'function') {
       case 'getSnapshot':
         return buildHostSnapshot();
 
-      case 'savePrefs': {
+      case 'savePrefs':
         prefs = normalizePrefs(msg.prefs);
-        await PluginAPI.persistDataSynced(JSON.stringify(prefs), PREFS_KEY);
+        await PluginAPI.persistDataSynced(JSON.stringify(prefs), STORAGE_KEYS.PREFS_KEY);
         return { ok: true, prefs };
-      }
 
       case 'exportBackup': {
         const snap = await buildHostSnapshot();
@@ -325,17 +239,13 @@ if (typeof PluginAPI.onMessage === 'function') {
         const result = mergeBackupIntoBlob(ownBlob, msg.payload);
         applyRetentionRollup(ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs);
         await enqueuePersistOwnBlob();
-        const snap = await buildHostSnapshot();
-        return { ok: true, addedSessions: result.addedSessions, snapshot: snap };
+        return { ok: true, addedSessions: result.addedSessions, snapshot: await buildHostSnapshot() };
       }
 
       case 'pruneNow': {
         const rolledUp = applyRetentionRollup(ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs);
-        if (rolledUp > 0) {
-          await enqueuePersistOwnBlob();
-        }
-        const snap = await buildHostSnapshot();
-        return { ok: true, rolledUp, snapshot: snap };
+        if (rolledUp > 0) await enqueuePersistOwnBlob();
+        return { ok: true, rolledUp, snapshot: await buildHostSnapshot() };
       }
 
       default:
@@ -344,7 +254,6 @@ if (typeof PluginAPI.onMessage === 'function') {
   });
 }
 
-// Synchronous teardown per SP docs (returned promises are NOT awaited)
 PluginAPI.onUnload?.(() => {
   if (heartbeatTimer !== null) {
     clearInterval(heartbeatTimer);
@@ -356,38 +265,26 @@ PluginAPI.onUnload?.(() => {
   }
 });
 
-// Async startup inside onReady
 const init = async (): Promise<void> => {
   await Promise.all([refreshConfig(), refreshDayContext(), refreshProjectTitles(), refreshPrefs()]);
   deviceId = await getOrCreateDeviceId(PluginAPI);
-
-  const rawBlob = await PluginAPI.loadSyncedData(ownBlobKey());
-  ownBlob = parseDeviceBlob(rawBlob, deviceId);
+  ownBlob = parseDeviceBlob(await PluginAPI.loadSyncedData(ownBlobKey()), deviceId);
 
   let needsSave = false;
-
-  // Recover orphaned session if app closed mid-timer (include archived tasks for idle clamping)
   if (ownBlob.activeSession) {
     const [tasks, archived] = await Promise.all([
       PluginAPI.getTasks().catch(() => []),
       PluginAPI.getArchivedTasks().catch(() => []),
     ]);
     const byId = Object.fromEntries([...archived, ...tasks].map((t) => [t.id, t]));
-    if (recoverOrphanedSession(ownBlob, byId, config)) {
-      needsSave = true;
-    }
+    if (recoverOrphanedSession(ownBlob, byId, config)) needsSave = true;
   }
-
-  // Apply retention rollup on startup
-  const rolledUp = applyRetentionRollup(ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs);
-  if (rolledUp > 0) {
+  if (applyRetentionRollup(ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs) > 0) {
     needsSave = true;
   }
 
   initialized = true;
-  if (needsSave) {
-    await enqueuePersistOwnBlob();
-  }
+  if (needsSave) await enqueuePersistOwnBlob();
   syncHeartbeatTimer();
   await maybePromptAutoMonthlyBackup();
 };

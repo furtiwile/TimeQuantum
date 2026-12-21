@@ -1,0 +1,338 @@
+import type { ViewTab } from './types';
+
+// ---------------------------------------------------------------------------
+// Segregated infrastructure ports (Interface Segregation Principle)
+// ---------------------------------------------------------------------------
+
+export interface SyncedStoragePort {
+  persistDataSynced(dataStr: string, key?: string): Promise<void>;
+  loadSyncedData(key?: string): Promise<string | null>;
+}
+
+export interface KeyDiscoveryPort {
+  listSyncedDataKeys?(prefix?: string): Promise<string[]>;
+}
+
+export interface SecretStorePort {
+  getSecret?(key: string): Promise<string | null>;
+  setSecret?(key: string, value: string): Promise<void>;
+}
+
+export interface FileDownloadPort {
+  download(filename: string, content: string, mimeType: string): Promise<void>;
+}
+
+export interface LoggerPort {
+  warn(message: string, detail?: unknown): void;
+}
+
+export type DeviceStoragePort = SyncedStoragePort & KeyDiscoveryPort & SecretStorePort;
+
+// ---------------------------------------------------------------------------
+// Analytics input & output contracts
+// ---------------------------------------------------------------------------
+
+export interface TaskLike {
+  id: string;
+  title: string;
+  projectId?: string | null;
+  tagIds?: string[];
+  subTaskIds?: string[];
+  timeEstimate?: number;
+  timeSpent?: number;
+  timeSpentOnDay?: Record<string, number>;
+  isDone?: boolean;
+  doneOn?: number | null;
+}
+
+export interface ProjectLike {
+  id: string;
+  title: string;
+  theme?: { primary?: string };
+  workStart?: Record<string, number>;
+  workEnd?: Record<string, number>;
+  breakTime?: Record<string, number>;
+  breakNr?: Record<string, number>;
+}
+
+export interface TagLike {
+  id: string;
+  title: string;
+  color?: string | null;
+}
+
+export interface SpDataInput {
+  tasks: TaskLike[];
+  archivedTasks: TaskLike[];
+  projects: ProjectLike[];
+  tags: TagLike[];
+  workContextWorkStart?: Record<string, number>;
+  workContextWorkEnd?: Record<string, number>;
+  workContextBreakTime?: Record<string, number>;
+  workContextBreakNr?: Record<string, number>;
+}
+
+export interface AnalyticsQuery {
+  tab: ViewTab;
+  anchorDay: string;
+  groupBy: 'project' | 'tag' | 'task';
+  selectedProjectId: string;
+  selectedTagId: string;
+  startOfNextDayDiffMs: number;
+  nowMs: number;
+}
+
+export interface GanttSegment {
+  dayKey: string;
+  rowIndex: number;
+  startMin: number;
+  endMin: number;
+  durationSec: number;
+  kind: 'work' | 'break' | 'idle' | 'live';
+  label: string;
+  projectId: string;
+  color: string;
+  taskId: string;
+}
+
+export interface GanttData {
+  rows: string[];
+  segments: GanttSegment[];
+  minMinute: number;
+  maxMinute: number;
+  isLive: boolean;
+}
+
+export interface DailyBarSeries {
+  id: string;
+  name: string;
+  color: string;
+  valuesMin: number[];
+}
+
+export interface DailyBarsData {
+  days: string[];
+  series: DailyBarSeries[];
+  goalMinutes: number;
+  dailyOnlyDays: string[];
+}
+
+export interface HistogramData {
+  title: string;
+  labels: string[];
+  counts: number[];
+  unit: string;
+}
+
+export interface HourHeatmapData {
+  days: string[];
+  hours: number[];
+  cells: Array<[number, number, number]>;
+  maxMinutes: number;
+}
+
+export interface EstimateAccuracyItem {
+  id: string;
+  label: string;
+  estimatedMin: number;
+  actualMin: number;
+  variancePct: number;
+}
+
+export interface EstimateAccuracyData {
+  items: EstimateAccuracyItem[];
+  overallVariancePct: number;
+}
+
+export interface MonthCalendarData {
+  month: string;
+  cells: Array<[string, number]>;
+  maxMinutes: number;
+}
+
+export interface ActivityLogEntry {
+  dayKey: string;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  title: string;
+  projectName: string;
+  projectColor: string;
+  kind: 'work' | 'break' | 'idle' | 'live';
+}
+
+export interface FocusTrendData {
+  labels: string[];
+  deepWorkPct: number[];
+  avgSessionMin: number[];
+  switchesPerHr: number[];
+}
+
+export interface TopTaskItem {
+  id: string;
+  label: string;
+  color: string;
+  totalMin: number;
+  pctOfTotal: number;
+  sessionCount: number;
+  avgSessionMin: number;
+}
+
+export interface TopTasksData {
+  items: TopTaskItem[];
+  totalMin: number;
+}
+
+export interface FatigueCurveData {
+  hours: number[];
+  avgSessionMinByHour: Array<number | null>;
+  sessionCountByHour: number[];
+  avgBreakAfterDeepMin: number | null;
+  avgBreakAfterShallowMin: number | null;
+}
+
+export interface FocusRatioData {
+  deepWorkMin: number;
+  shallowWorkMin: number;
+  breakMin: number;
+  idleMin: number;
+}
+
+export interface WorkdayDriftData {
+  labels: string[];
+  startMin: number[];
+  endMin: number[];
+  spanMin: number[];
+}
+
+export interface YearOverviewData {
+  year: string;
+  months: string[];
+  monthTotalsMin: number[];
+  calendarCells: Array<[string, number]>;
+  maxDayMin: number;
+}
+
+export interface CalloutItem {
+  level: 'info' | 'success' | 'warning';
+  text: string;
+}
+
+export interface PeriodComparisonData {
+  currentWorkSec: number;
+  previousWorkSec: number;
+  workDeltaPct: number | null;
+  currentBreakSec: number;
+  previousBreakSec: number;
+  currentAvgDailyMin: number;
+  previousAvgDailyMin: number;
+  activeDays: number;
+  totalDays: number;
+  onlyActiveDaysUsed: boolean;
+  minActiveDayMinutes: number;
+}
+
+export interface WorkdaySpanData {
+  avgStartMin: number | null;
+  avgEndMin: number | null;
+  avgSpanMin: number | null;
+  startStdDevMin: number | null;
+  consistencyScore: number | null;
+  eveningSpilloverSec: number;
+  daysSampled: number;
+}
+
+export interface AnalyticsResult {
+  rangeDays: string[];
+  previousRangeDays: string[];
+  hasDailyOnlyDays: boolean;
+  dailyOnlyDayCount: number;
+  hasSessionData: boolean;
+  totals: {
+    workSec: number;
+    breakSec: number;
+    breakCount: number;
+    avgBreakSec: number;
+    sessionCount: number;
+    avgSessionSec: number;
+    avgDailyMin: number;
+    activeDays: number;
+    totalDays: number;
+  };
+  insights: {
+    taskSwitches: number;
+    projectSwitches: number;
+    switchesPerHour: number;
+    longestSessionSec: number;
+    deepWorkSec: number;
+    deepWorkPct: number;
+    callouts: CalloutItem[];
+    periodComparison: PeriodComparisonData;
+    workdaySpan: WorkdaySpanData;
+    completedTasksCount: number;
+    markdownReport: string;
+  };
+  charts: {
+    gantt: GanttData;
+    dailyBars: DailyBarsData;
+    sessionHistogram: HistogramData;
+    breakHistogram: HistogramData;
+    hourHeatmap: HourHeatmapData;
+    estimateAccuracy: EstimateAccuracyData;
+    monthCalendar: MonthCalendarData;
+    focusTrend: FocusTrendData;
+    topTasks: TopTasksData;
+    fatigueCurve: FatigueCurveData;
+    focusRatio: FocusRatioData;
+    workdayDrift: WorkdayDriftData;
+    yearOverview: YearOverviewData;
+  };
+  activityLog: ActivityLogEntry[];
+}
+
+export interface DerivedBreak {
+  startSec: number;
+  durationSec: number;
+  dayKey: string;
+  explicit: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Charting port (Dependency Inversion Principle)
+// ---------------------------------------------------------------------------
+
+export interface ChartTheme {
+  isDark: boolean;
+  bg: string;
+  cardBg: string;
+  text: string;
+  textMuted: string;
+  divider: string;
+  primary: string;
+  success: string;
+  warning: string;
+  danger: string;
+  fontFamily: string;
+}
+
+export interface ChartHandle<T = unknown> {
+  update(data: T, theme: ChartTheme): void;
+  resize(): void;
+  dispose(): void;
+}
+
+export interface ChartAdapter {
+  mountGantt(el: HTMLElement, data: GanttData, theme: ChartTheme): ChartHandle<GanttData>;
+  mountDailyBars(el: HTMLElement, data: DailyBarsData, theme: ChartTheme): ChartHandle<DailyBarsData>;
+  mountHistogram(el: HTMLElement, data: HistogramData, theme: ChartTheme): ChartHandle<HistogramData>;
+  mountHourHeatmap(el: HTMLElement, data: HourHeatmapData, theme: ChartTheme): ChartHandle<HourHeatmapData>;
+  mountEstimateAccuracy(el: HTMLElement, data: EstimateAccuracyData, theme: ChartTheme): ChartHandle<EstimateAccuracyData>;
+  mountMonthCalendar(el: HTMLElement, data: MonthCalendarData, theme: ChartTheme): ChartHandle<MonthCalendarData>;
+  mountFocusTrend(el: HTMLElement, data: FocusTrendData, theme: ChartTheme): ChartHandle<FocusTrendData>;
+  mountTopTasks(el: HTMLElement, data: TopTasksData, theme: ChartTheme): ChartHandle<TopTasksData>;
+  mountFatigueCurve(el: HTMLElement, data: FatigueCurveData, theme: ChartTheme): ChartHandle<FatigueCurveData>;
+  mountFocusRatio(el: HTMLElement, data: FocusRatioData, theme: ChartTheme): ChartHandle<FocusRatioData>;
+  mountWorkdayDrift(el: HTMLElement, data: WorkdayDriftData, theme: ChartTheme): ChartHandle<WorkdayDriftData>;
+  mountYearMonthlyBars(el: HTMLElement, data: YearOverviewData, theme: ChartTheme): ChartHandle<YearOverviewData>;
+  mountYearCalendar(el: HTMLElement, data: YearOverviewData, theme: ChartTheme): ChartHandle<YearOverviewData>;
+}

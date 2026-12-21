@@ -1,17 +1,11 @@
-/**
- * Pure session & break state machine for real-time tracking.
- *
- * Handles start/switch/pause transitions, midnight-safe idle clamping against
- * total `task.timeSpent`, micro-click filtering, best-effort explicit break
- * actions, and heartbeat crash recovery.
- */
 import {
   ActiveSessionCheckpoint,
   DeviceBlob,
   PluginConfig,
+  SESSION_KIND,
   SessionTuple,
-} from './types';
-import { formatDayKey } from './storage';
+} from '../domain/types';
+import { formatDayKey } from '../domain/time';
 
 export interface MinimalTaskRef {
   id: string;
@@ -28,10 +22,6 @@ export interface LoggerContext {
 
 const IDLE_TOLERANCE_SEC = 15;
 
-/**
- * Fast-path set of known SP action types for explicit Pomodoro / Take-a-Break events.
- * Treated as best-effort enrichment; implicit gap detection in analytics.ts is the reliable backbone.
- */
 export const WATCHED_BREAK_ACTIONS = new Set<string>([
   '[Pomodoro] Start Pomodoro',
   '[Pomodoro] Pause Pomodoro',
@@ -43,18 +33,15 @@ export const WATCHED_BREAK_ACTIONS = new Set<string>([
   '[Idle] Reset',
 ]);
 
-export interface ActiveBreakState {
-  startMs: number;
-}
-
 export interface LoggerState {
-  activeBreak: ActiveBreakState | null;
+  activeBreak: { startMs: number } | null;
 }
 
 export function createLoggerState(): LoggerState {
   return { activeBreak: null };
 }
 
+/** Closes the running session, clamping discarded idle time against total `task.timeSpent`. */
 export function closeActiveSession(
   blob: DeviceBlob,
   endMs: number,
@@ -71,7 +58,6 @@ export function closeActiveSession(
   let workSec = wallClockSec;
   let idleDiscardedSec = 0;
 
-  // Midnight-safe idle clamping: compare against total task.timeSpent delta
   if (closedTask && typeof closedTask.timeSpent === 'number' && Number.isFinite(closedTask.timeSpent)) {
     const spDeltaSec = Math.max(0, Math.round((closedTask.timeSpent - active.startTimeSpentMs) / 1000));
     if (wallClockSec > spDeltaSec + IDLE_TOLERANCE_SEC) {
@@ -84,7 +70,7 @@ export function closeActiveSession(
   const startSec = Math.floor(active.startMs / 1000);
 
   if (workSec >= config.minSessionSeconds && workSec > 0) {
-    const workTuple: SessionTuple = [startSec, workSec, active.taskId, active.projectId, 0];
+    const workTuple: SessionTuple = [startSec, workSec, active.taskId, active.projectId, SESSION_KIND.WORK];
     blob.sessions.push(workTuple);
     emitted.push(workTuple);
     if (active.taskTitle) blob.taskTitles[active.taskId] = active.taskTitle;
@@ -94,15 +80,12 @@ export function closeActiveSession(
   }
 
   if (idleDiscardedSec >= config.minSessionSeconds && idleDiscardedSec > 0) {
-    const idleStartSec = startSec + workSec;
-    const idleTuple: SessionTuple = [idleStartSec, idleDiscardedSec, active.taskId, active.projectId, 2];
+    const idleTuple: SessionTuple = [startSec + workSec, idleDiscardedSec, active.taskId, active.projectId, SESSION_KIND.IDLE_DISCARDED];
     blob.sessions.push(idleTuple);
     emitted.push(idleTuple);
   }
 
-  if (emitted.length > 0) {
-    blob.updatedAt = endMs;
-  }
+  if (emitted.length > 0) blob.updatedAt = endMs;
   return emitted;
 }
 
@@ -134,6 +117,26 @@ export function startActiveSession(
   return checkpoint;
 }
 
+function flushActiveBreak(
+  blob: DeviceBlob,
+  loggerState: LoggerState,
+  nowMs: number,
+  config: PluginConfig,
+): SessionTuple | null {
+  if (!loggerState.activeBreak) return null;
+  const breakSec = Math.round((nowMs - loggerState.activeBreak.startMs) / 1000);
+  const startSec = Math.floor(loggerState.activeBreak.startMs / 1000);
+  loggerState.activeBreak = null;
+
+  if (breakSec >= config.minSessionSeconds && breakSec <= config.maxBreakGapMinutes * 60) {
+    const tuple: SessionTuple = [startSec, breakSec, '', '', SESSION_KIND.BREAK];
+    blob.sessions.push(tuple);
+    blob.updatedAt = nowMs;
+    return tuple;
+  }
+  return null;
+}
+
 export function handleCurrentTaskChange(
   blob: DeviceBlob,
   loggerState: LoggerState,
@@ -145,30 +148,23 @@ export function handleCurrentTaskChange(
   const emitted: SessionTuple[] = [];
   let dirty = false;
 
-  // Close any open explicit break if a task starts
   if (current && loggerState.activeBreak) {
-    const breakSec = Math.round((nowMs - loggerState.activeBreak.startMs) / 1000);
-    if (breakSec >= ctx.config.minSessionSeconds && breakSec <= ctx.config.maxBreakGapMinutes * 60) {
-      const tuple: SessionTuple = [Math.floor(loggerState.activeBreak.startMs / 1000), breakSec, '', '', 1];
-      blob.sessions.push(tuple);
-      emitted.push(tuple);
+    const breakTuple = flushActiveBreak(blob, loggerState, nowMs, ctx.config);
+    if (breakTuple) {
+      emitted.push(breakTuple);
       dirty = true;
     }
-    loggerState.activeBreak = null;
   }
 
-  // Close existing active session if task changed or stopped
   if (blob.activeSession) {
     if (current && blob.activeSession.taskId === current.id) {
       blob.activeSession.lastHeartbeatMs = nowMs;
       return { dirty, emitted };
     }
-    const closed = closeActiveSession(blob, nowMs, previous, ctx.config);
-    emitted.push(...closed);
+    emitted.push(...closeActiveSession(blob, nowMs, previous, ctx.config));
     dirty = true;
   }
 
-  // Start new active session
   if (current) {
     startActiveSession(blob, current, nowMs, ctx);
     dirty = true;
@@ -184,28 +180,16 @@ export function handleWatchedAction(
   nowMs: number,
   config: PluginConfig,
 ): { dirty: boolean } {
-  if (!WATCHED_BREAK_ACTIONS.has(actionType)) {
-    return { dirty: false };
-  }
+  if (!WATCHED_BREAK_ACTIONS.has(actionType)) return { dirty: false };
 
   const lower = actionType.toLowerCase();
   if (lower.includes('start break') || lower.includes('finish pomodoro')) {
-    if (!loggerState.activeBreak) {
-      loggerState.activeBreak = { startMs: nowMs };
-    }
+    if (!loggerState.activeBreak) loggerState.activeBreak = { startMs: nowMs };
     return { dirty: false };
   }
 
   if (lower.includes('end break') || lower.includes('start pomodoro') || lower.includes('stop pomodoro')) {
-    if (loggerState.activeBreak) {
-      const breakSec = Math.round((nowMs - loggerState.activeBreak.startMs) / 1000);
-      loggerState.activeBreak = null;
-      if (breakSec >= config.minSessionSeconds && breakSec <= config.maxBreakGapMinutes * 60) {
-        blob.sessions.push([Math.floor(nowMs / 1000) - breakSec, breakSec, '', '', 1]);
-        blob.updatedAt = nowMs;
-        return { dirty: true };
-      }
-    }
+    return { dirty: flushActiveBreak(blob, loggerState, nowMs, config) !== null };
   }
 
   return { dirty: false };
@@ -219,8 +203,7 @@ export function recoverOrphanedSession(
   const active = blob.activeSession;
   if (!active) return false;
   const endMs = Math.max(active.startMs, active.lastHeartbeatMs || active.startMs);
-  const taskRef = currentTasksById[active.taskId] || null;
-  closeActiveSession(blob, endMs, taskRef, config);
+  closeActiveSession(blob, endMs, currentTasksById[active.taskId] || null, config);
   return true;
 }
 

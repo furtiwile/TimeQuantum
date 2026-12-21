@@ -1,10 +1,3 @@
-/**
- * Isolated Apache ECharts adapter.
- *
- * This is the ONLY file in the project that imports `echarts/*`.
- * Everything else speaks the library-agnostic `ChartAdapter` interface, so the
- * charting library can be swapped later without touching analytics or UI code.
- */
 import * as echarts from 'echarts/core';
 import { BarChart, CustomChart, HeatmapChart, LineChart, PieChart } from 'echarts/charts';
 import {
@@ -18,6 +11,9 @@ import {
 } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import type {
+  ChartAdapter,
+  ChartHandle,
+  ChartTheme,
   DailyBarsData,
   EstimateAccuracyData,
   FatigueCurveData,
@@ -31,8 +27,8 @@ import type {
   TopTasksData,
   WorkdayDriftData,
   YearOverviewData,
-} from './analytics';
-import { formatClockFromMinutes } from './analytics';
+} from '../domain/interfaces';
+import { formatClockFromMinutes, formatDurationMinutes } from '../domain/time';
 
 echarts.use([
   BarChart,
@@ -50,52 +46,13 @@ echarts.use([
   CanvasRenderer,
 ]);
 
-// ---------------------------------------------------------------------------
-// Public library-agnostic contract
-// ---------------------------------------------------------------------------
-
-export interface ChartTheme {
-  isDark: boolean;
-  bg: string;
-  cardBg: string;
-  text: string;
-  textMuted: string;
-  divider: string;
-  primary: string;
-  success: string;
-  warning: string;
-  danger: string;
-  fontFamily: string;
-}
-
-export interface ChartHandle<T = unknown> {
-  update(data: T, theme: ChartTheme): void;
-  resize(): void;
-  dispose(): void;
-}
-
-export interface ChartAdapter {
-  mountGantt(el: HTMLElement, data: GanttData, theme: ChartTheme): ChartHandle<GanttData>;
-  mountDailyBars(el: HTMLElement, data: DailyBarsData, theme: ChartTheme): ChartHandle<DailyBarsData>;
-  mountHistogram(el: HTMLElement, data: HistogramData, theme: ChartTheme): ChartHandle<HistogramData>;
-  mountHourHeatmap(el: HTMLElement, data: HourHeatmapData, theme: ChartTheme): ChartHandle<HourHeatmapData>;
-  mountEstimateAccuracy(el: HTMLElement, data: EstimateAccuracyData, theme: ChartTheme): ChartHandle<EstimateAccuracyData>;
-  mountMonthCalendar(el: HTMLElement, data: MonthCalendarData, theme: ChartTheme): ChartHandle<MonthCalendarData>;
-  mountFocusTrend(el: HTMLElement, data: FocusTrendData, theme: ChartTheme): ChartHandle<FocusTrendData>;
-  mountTopTasks(el: HTMLElement, data: TopTasksData, theme: ChartTheme): ChartHandle<TopTasksData>;
-  mountFatigueCurve(el: HTMLElement, data: FatigueCurveData, theme: ChartTheme): ChartHandle<FatigueCurveData>;
-  mountFocusRatio(el: HTMLElement, data: FocusRatioData, theme: ChartTheme): ChartHandle<FocusRatioData>;
-  mountWorkdayDrift(el: HTMLElement, data: WorkdayDriftData, theme: ChartTheme): ChartHandle<WorkdayDriftData>;
-  mountYearMonthlyBars(el: HTMLElement, data: YearOverviewData, theme: ChartTheme): ChartHandle<YearOverviewData>;
-  mountYearCalendar(el: HTMLElement, data: YearOverviewData, theme: ChartTheme): ChartHandle<YearOverviewData>;
-}
-
-/** Reads Super Productivity's live CSS custom properties on `:root`. */
 export function readThemeFromCss(): ChartTheme {
   const cs = getComputedStyle(document.documentElement);
   const pick = (name: string, fallback: string) => cs.getPropertyValue(name).trim() || fallback;
   const isDarkFlag = pick('--is-dark-theme', '');
-  const isDark = isDarkFlag === '1' || (isDarkFlag === '' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+  const isDark =
+    isDarkFlag === '1' ||
+    (isDarkFlag === '' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
   return {
     isDark,
     bg: pick('--bg', isDark ? '#141414' : '#f8f9fa'),
@@ -109,19 +66,6 @@ export function readThemeFromCss(): ChartTheme {
     danger: pick('--color-danger', '#ef4444'),
     fontFamily: pick('--font-primary-stack', 'system-ui, -apple-system, sans-serif'),
   };
-}
-
-// ---------------------------------------------------------------------------
-// Shared formatting & lifecycle helpers
-// ---------------------------------------------------------------------------
-
-function fmtMinutes(min: number): string {
-  const rounded = Math.round(min);
-  const h = Math.floor(rounded / 60);
-  const m = rounded % 60;
-  if (h <= 0) return `${m}m`;
-  if (m === 0) return `${h}h`;
-  return `${h}h ${m}m`;
 }
 
 function escapeHtml(text: string): string {
@@ -169,10 +113,6 @@ function createManagedChart<T>(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Chart option builders
-// ---------------------------------------------------------------------------
-
 const GANTT_KIND_LABELS: Record<GanttSegment['kind'], string> = {
   work: 'Work',
   live: 'Live',
@@ -200,9 +140,8 @@ function ganttItemStyle(seg: GanttSegment, theme: ChartTheme) {
 }
 
 function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EChartsCoreOption {
-  const rows = [...data.rows].reverse(); // newest / today at the top
+  const rows = [...data.rows].reverse();
   const rowCount = rows.length;
-
   const seriesData = data.segments.map((seg) => ({
     value: [rowCount - 1 - seg.rowIndex, seg.startMin, seg.endMin, seg.durationSec, seg.kind, seg.label],
     itemStyle: ganttItemStyle(seg, theme),
@@ -221,7 +160,7 @@ function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EChartsCo
         return (
           `<strong>${escapeHtml(String(v[5]))}</strong><br/>` +
           `${kindLabel} · ${formatClockFromMinutes(Number(v[1]))}–${formatClockFromMinutes(Number(v[2]))} ` +
-          `(${fmtMinutes(Number(v[3]) / 60)})`
+          `(${formatDurationMinutes(Number(v[3]) / 60)})`
         );
       },
     },
@@ -242,15 +181,7 @@ function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EChartsCo
     },
     dataZoom: [
       { type: 'inside', xAxisIndex: 0, filterMode: 'none' },
-      {
-        type: 'slider',
-        xAxisIndex: 0,
-        filterMode: 'none',
-        height: 18,
-        bottom: 8,
-        borderColor: theme.divider,
-        textStyle: { color: theme.textMuted },
-      },
+      { type: 'slider', xAxisIndex: 0, filterMode: 'none', height: 18, bottom: 8, borderColor: theme.divider, textStyle: { color: theme.textMuted } },
     ],
     series: [
       {
@@ -270,13 +201,7 @@ function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EChartsCo
           const barHeight = Math.min(34, Math.max(12, api.size([0, 1])[1] * 0.62));
           return {
             type: 'rect',
-            shape: {
-              x: start[0],
-              y: start[1] - barHeight / 2,
-              width: Math.max(2, end[0] - start[0]),
-              height: barHeight,
-              r: 3,
-            },
+            shape: { x: start[0], y: start[1] - barHeight / 2, width: Math.max(2, end[0] - start[0]), height: barHeight, r: 3 },
             style: api.style(),
           };
         },
@@ -299,22 +224,16 @@ function buildDailyBarsOption(data: DailyBarsData, theme: ChartTheme): echarts.E
   }));
 
   if (series.length === 0) {
-    series.push({
-      name: 'Tracked',
-      type: 'bar',
-      data: data.days.map(() => 0),
-      itemStyle: { color: theme.primary },
-    });
+    series.push({ name: 'Tracked', type: 'bar', data: data.days.map(() => 0), itemStyle: { color: theme.primary } });
   }
 
-  // Attach daily goal line to the first series
   series[0] = {
     ...series[0],
     markLine: {
       symbol: ['none', 'none'],
       silent: true,
       lineStyle: { color: theme.warning, type: 'dashed', width: 1.5 },
-      label: { color: theme.warning, formatter: `Goal ${fmtMinutes(data.goalMinutes)}`, position: 'insideEndTop' },
+      label: { color: theme.warning, formatter: `Goal ${formatDurationMinutes(data.goalMinutes)}`, position: 'insideEndTop' },
       data: [{ yAxis: data.goalMinutes }],
     },
   };
@@ -336,25 +255,16 @@ function buildDailyBarsOption(data: DailyBarsData, theme: ChartTheme): echarts.E
           .map(
             (p) =>
               `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p.color};margin-right:6px;"></span>` +
-              `${escapeHtml(p.seriesName || '')}: ${fmtMinutes(Number(p.value) || 0)}`,
+              `${escapeHtml(p.seriesName || '')}: ${formatDurationMinutes(Number(p.value) || 0)}`,
           );
         const dailyNote = data.dailyOnlyDays.includes(fullDay) ? '<br/><em style="opacity:0.75">Daily total only</em>' : '';
-        return `<strong>${fullDay}</strong> · ${fmtMinutes(total)}${lines.length ? '<br/>' + lines.join('<br/>') : ''}${dailyNote}`;
+        return `<strong>${fullDay}</strong> · ${formatDurationMinutes(total)}${lines.length ? '<br/>' + lines.join('<br/>') : ''}${dailyNote}`;
       },
     },
     legend: { type: 'scroll', top: 0, textStyle: { color: theme.textMuted } },
     grid: { top: 34, right: 20, bottom: showZoom ? 48 : 28, left: 48 },
-    xAxis: {
-      type: 'category',
-      data: data.days.map((d) => d.slice(5)),
-      axisLabel: { color: theme.textMuted },
-      axisLine: { lineStyle: { color: theme.divider } },
-    },
-    yAxis: {
-      type: 'value',
-      axisLabel: { color: theme.textMuted, formatter: (v: number) => fmtMinutes(v) },
-      splitLine: { lineStyle: { color: theme.divider } },
-    },
+    xAxis: { type: 'category', data: data.days.map((d) => d.slice(5)), axisLabel: { color: theme.textMuted }, axisLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'value', axisLabel: { color: theme.textMuted, formatter: (v: number) => formatDurationMinutes(v) }, splitLine: { lineStyle: { color: theme.divider } } },
     dataZoom: showZoom
       ? [
           { type: 'inside', xAxisIndex: 0 },
@@ -379,18 +289,8 @@ function buildHistogramOption(data: HistogramData, theme: ChartTheme, color: str
       },
     },
     grid: { top: 18, right: 16, bottom: 28, left: 38 },
-    xAxis: {
-      type: 'category',
-      data: data.labels,
-      axisLabel: { color: theme.textMuted, fontSize: 11 },
-      axisLine: { lineStyle: { color: theme.divider } },
-    },
-    yAxis: {
-      type: 'value',
-      minInterval: 1,
-      axisLabel: { color: theme.textMuted },
-      splitLine: { lineStyle: { color: theme.divider } },
-    },
+    xAxis: { type: 'category', data: data.labels, axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'value', minInterval: 1, axisLabel: { color: theme.textMuted }, splitLine: { lineStyle: { color: theme.divider } } },
     series: [{ type: 'bar', data: data.counts, itemStyle: { color, borderRadius: [4, 4, 0, 0] } }],
   };
 }
@@ -404,22 +304,12 @@ function buildHourHeatmapOption(data: HourHeatmapData, theme: ChartTheme): echar
       formatter: (params: { value?: [number, number, number] }) => {
         const v = params.value;
         if (!v) return '';
-        return `<strong>${escapeHtml(data.days[v[1]] || '')} ${String(v[0]).padStart(2, '0')}:00</strong><br/>${fmtMinutes(v[2])} focused`;
+        return `<strong>${escapeHtml(data.days[v[1]] || '')} ${String(v[0]).padStart(2, '0')}:00</strong><br/>${formatDurationMinutes(v[2])} focused`;
       },
     },
     grid: { top: 12, right: 16, bottom: 48, left: 64 },
-    xAxis: {
-      type: 'category',
-      data: data.hours.map((h) => String(h).padStart(2, '0')),
-      axisLabel: { color: theme.textMuted, fontSize: 10 },
-      axisLine: { lineStyle: { color: theme.divider } },
-    },
-    yAxis: {
-      type: 'category',
-      data: data.days.map((d) => (d.includes('-') ? d.slice(5) : d)),
-      axisLabel: { color: theme.textMuted, fontSize: 11 },
-      axisLine: { lineStyle: { color: theme.divider } },
-    },
+    xAxis: { type: 'category', data: data.hours.map((h) => String(h).padStart(2, '0')), axisLabel: { color: theme.textMuted, fontSize: 10 }, axisLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'category', data: data.days.map((d) => (d.includes('-') ? d.slice(5) : d)), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
     visualMap: {
       min: 0,
       max: data.maxMinutes,
@@ -429,19 +319,9 @@ function buildHourHeatmapOption(data: HourHeatmapData, theme: ChartTheme): echar
       itemWidth: 10,
       itemHeight: 120,
       textStyle: { color: theme.textMuted, fontSize: 10 },
-      inRange: {
-        color: theme.isDark
-          ? ['#1e293b', '#1d4ed8', '#3b82f6', '#60a5fa']
-          : ['#f1f5f9', '#bfdbfe', '#60a5fa', '#2563eb'],
-      },
+      inRange: { color: theme.isDark ? ['#1e293b', '#1d4ed8', '#3b82f6', '#60a5fa'] : ['#f1f5f9', '#bfdbfe', '#60a5fa', '#2563eb'] },
     },
-    series: [
-      {
-        type: 'heatmap',
-        data: data.cells,
-        itemStyle: { borderRadius: 2, borderColor: theme.cardBg, borderWidth: 2 },
-      },
-    ],
+    series: [{ type: 'heatmap', data: data.cells, itemStyle: { borderRadius: 2, borderColor: theme.cardBg, borderWidth: 2 } }],
   };
 }
 
@@ -458,45 +338,28 @@ function buildEstimateAccuracyOption(data: EstimateAccuracyData, theme: ChartThe
         const item = data.items[params[0]?.dataIndex ?? 0];
         if (!item) return '';
         const sign = item.variancePct > 0 ? '+' : '';
-        return (
-          `<strong>${escapeHtml(item.label)}</strong><br/>` +
-          `Estimated: ${fmtMinutes(item.estimatedMin)}<br/>` +
-          `Actual: ${fmtMinutes(item.actualMin)}<br/>` +
-          `Variance: ${sign}${item.variancePct}%`
-        );
+        return `<strong>${escapeHtml(item.label)}</strong><br/>Estimated: ${formatDurationMinutes(item.estimatedMin)}<br/>Actual: ${formatDurationMinutes(item.actualMin)}<br/>Variance: ${sign}${item.variancePct}%`;
       },
     },
     legend: { top: 0, textStyle: { color: theme.textMuted } },
     grid: { top: 32, right: 18, bottom: 32, left: 110 },
-    xAxis: {
-      type: 'value',
-      axisLabel: { color: theme.textMuted, formatter: (v: number) => fmtMinutes(v) },
-      splitLine: { lineStyle: { color: theme.divider } },
-    },
-    yAxis: {
-      type: 'category',
-      data: labels,
-      axisLabel: { color: theme.textMuted, fontSize: 11 },
-      axisLine: { lineStyle: { color: theme.divider } },
-    },
+    xAxis: { type: 'value', axisLabel: { color: theme.textMuted, formatter: (v: number) => formatDurationMinutes(v) }, splitLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'category', data: labels, axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
     series: [
-      {
-        name: 'Estimated',
-        type: 'bar',
-        data: data.items.map((x) => x.estimatedMin),
-        itemStyle: { color: theme.isDark ? '#64748b' : '#94a3b8', borderRadius: [0, 3, 3, 0] },
-      },
-      {
-        name: 'Actual',
-        type: 'bar',
-        data: data.items.map((x) => x.actualMin),
-        itemStyle: { color: theme.primary, borderRadius: [0, 3, 3, 0] },
-      },
+      { name: 'Estimated', type: 'bar', data: data.items.map((x) => x.estimatedMin), itemStyle: { color: theme.isDark ? '#64748b' : '#94a3b8', borderRadius: [0, 3, 3, 0] } },
+      { name: 'Actual', type: 'bar', data: data.items.map((x) => x.actualMin), itemStyle: { color: theme.primary, borderRadius: [0, 3, 3, 0] } },
     ],
   };
 }
 
-function buildMonthCalendarOption(data: MonthCalendarData, theme: ChartTheme): echarts.EChartsCoreOption {
+function buildCalendarHeatmapOption(
+  range: string,
+  cells: Array<[string, number]>,
+  maxMinutes: number,
+  cellHeight: number,
+  showMonthLabel: boolean,
+  theme: ChartTheme,
+): echarts.EChartsCoreOption {
   return {
     animationDuration: 200,
     textStyle: { fontFamily: theme.fontFamily, color: theme.text },
@@ -504,47 +367,34 @@ function buildMonthCalendarOption(data: MonthCalendarData, theme: ChartTheme): e
       ...baseTooltip(theme),
       formatter: (params: { value?: [string, number] }) => {
         const v = params.value;
-        return v ? `<strong>${v[0]}</strong><br/>${fmtMinutes(v[1])} tracked` : '';
+        return v ? `<strong>${v[0]}</strong><br/>${formatDurationMinutes(v[1])} tracked` : '';
       },
     },
     visualMap: {
       min: 0,
-      max: data.maxMinutes,
+      max: maxMinutes,
       orient: 'horizontal',
       left: 'center',
       bottom: 4,
       textStyle: { color: theme.textMuted, fontSize: 10 },
-      inRange: {
-        color: theme.isDark
-          ? ['#1e293b', '#065f46', '#10b981', '#34d399']
-          : ['#f1f5f9', '#bbf7d0', '#34d399', '#059669'],
-      },
+      inRange: { color: theme.isDark ? ['#1e293b', '#065f46', '#10b981', '#34d399'] : ['#f1f5f9', '#bbf7d0', '#34d399', '#059669'] },
     },
     calendar: {
-      top: 28,
-      left: 36,
-      right: 18,
-      bottom: 48,
-      orient: 'horizontal',
-      range: data.month,
-      cellSize: ['auto', 32],
+      top: 26,
+      left: 34,
+      right: 16,
+      bottom: 44,
+      range,
+      cellSize: ['auto', cellHeight],
       yearLabel: { show: false },
-      monthLabel: { show: false },
-      dayLabel: { color: theme.textMuted, firstDay: 1 },
+      monthLabel: { show: showMonthLabel, color: theme.textMuted, fontSize: 10 },
+      dayLabel: { color: theme.textMuted, firstDay: 1, fontSize: 10 },
       splitLine: { show: false },
-      itemStyle: {
-        borderColor: theme.cardBg,
-        borderWidth: 3,
-        color: theme.isDark ? '#1e293b' : '#f1f5f9',
-      },
+      itemStyle: { borderColor: theme.cardBg, borderWidth: showMonthLabel ? 2 : 3, color: theme.isDark ? '#1e293b' : '#f1f5f9' },
     },
-    series: [{ type: 'heatmap', coordinateSystem: 'calendar', data: data.cells }],
+    series: [{ type: 'heatmap', coordinateSystem: 'calendar', data: cells }],
   };
 }
-
-// ---------------------------------------------------------------------------
-// New productivity insight chart builders
-// ---------------------------------------------------------------------------
 
 function buildFocusTrendOption(data: FocusTrendData, theme: ChartTheme): echarts.EChartsCoreOption {
   return {
@@ -553,52 +403,15 @@ function buildFocusTrendOption(data: FocusTrendData, theme: ChartTheme): echarts
     tooltip: { ...baseTooltip(theme), trigger: 'axis' },
     legend: { top: 0, textStyle: { color: theme.textMuted } },
     grid: { top: 34, right: 48, bottom: 28, left: 48 },
-    xAxis: {
-      type: 'category',
-      data: data.labels,
-      axisLabel: { color: theme.textMuted },
-      axisLine: { lineStyle: { color: theme.divider } },
-    },
+    xAxis: { type: 'category', data: data.labels, axisLabel: { color: theme.textMuted }, axisLine: { lineStyle: { color: theme.divider } } },
     yAxis: [
-      {
-        type: 'value',
-        name: '% / min',
-        nameTextStyle: { color: theme.textMuted, fontSize: 10 },
-        axisLabel: { color: theme.textMuted },
-        splitLine: { lineStyle: { color: theme.divider } },
-      },
-      {
-        type: 'value',
-        name: 'sw/hr',
-        nameTextStyle: { color: theme.textMuted, fontSize: 10 },
-        axisLabel: { color: theme.textMuted },
-        splitLine: { show: false },
-      },
+      { type: 'value', name: '% / min', nameTextStyle: { color: theme.textMuted, fontSize: 10 }, axisLabel: { color: theme.textMuted }, splitLine: { lineStyle: { color: theme.divider } } },
+      { type: 'value', name: 'sw/hr', nameTextStyle: { color: theme.textMuted, fontSize: 10 }, axisLabel: { color: theme.textMuted }, splitLine: { show: false } },
     ],
     series: [
-      {
-        name: 'Deep Work %',
-        type: 'line',
-        smooth: true,
-        data: data.deepWorkPct,
-        itemStyle: { color: theme.success },
-      },
-      {
-        name: 'Avg Session (min)',
-        type: 'line',
-        smooth: true,
-        data: data.avgSessionMin,
-        itemStyle: { color: theme.primary },
-      },
-      {
-        name: 'Switches / hr',
-        type: 'line',
-        yAxisIndex: 1,
-        smooth: true,
-        lineStyle: { type: 'dashed' },
-        data: data.switchesPerHr,
-        itemStyle: { color: theme.warning },
-      },
+      { name: 'Deep Work %', type: 'line', smooth: true, data: data.deepWorkPct, itemStyle: { color: theme.success } },
+      { name: 'Avg Session (min)', type: 'line', smooth: true, data: data.avgSessionMin, itemStyle: { color: theme.primary } },
+      { name: 'Switches / hr', type: 'line', yAxisIndex: 1, smooth: true, lineStyle: { type: 'dashed' }, data: data.switchesPerHr, itemStyle: { color: theme.warning } },
     ],
   };
 }
@@ -617,37 +430,19 @@ function buildTopTasksOption(data: TopTasksData, theme: ChartTheme): echarts.ECh
         if (!item) return '';
         const sessNote =
           item.sessionCount > 0
-            ? `<br/>${item.sessionCount} session${item.sessionCount === 1 ? '' : 's'} (avg ${fmtMinutes(item.avgSessionMin)})`
+            ? `<br/>${item.sessionCount} session${item.sessionCount === 1 ? '' : 's'} (avg ${formatDurationMinutes(item.avgSessionMin)})`
             : '';
-        return `<strong>${escapeHtml(item.label)}</strong><br/>${fmtMinutes(item.totalMin)} (${item.pctOfTotal}%)${sessNote}`;
+        return `<strong>${escapeHtml(item.label)}</strong><br/>${formatDurationMinutes(item.totalMin)} (${item.pctOfTotal}%)${sessNote}`;
       },
     },
     grid: { top: 14, right: 32, bottom: 26, left: 130 },
-    xAxis: {
-      type: 'value',
-      axisLabel: { color: theme.textMuted, formatter: (v: number) => fmtMinutes(v) },
-      splitLine: { lineStyle: { color: theme.divider } },
-    },
-    yAxis: {
-      type: 'category',
-      data: reversed.map((x) => (x.label.length > 20 ? `${x.label.slice(0, 19)}…` : x.label)),
-      axisLabel: { color: theme.textMuted, fontSize: 11 },
-      axisLine: { lineStyle: { color: theme.divider } },
-    },
+    xAxis: { type: 'value', axisLabel: { color: theme.textMuted, formatter: (v: number) => formatDurationMinutes(v) }, splitLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'category', data: reversed.map((x) => (x.label.length > 20 ? `${x.label.slice(0, 19)}…` : x.label)), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
     series: [
       {
         type: 'bar',
-        data: reversed.map((x) => ({
-          value: x.totalMin,
-          itemStyle: { color: x.color, borderRadius: [0, 4, 4, 0] },
-        })),
-        label: {
-          show: true,
-          position: 'right',
-          color: theme.textMuted,
-          fontSize: 10,
-          formatter: (p: { dataIndex: number }) => `${reversed[p.dataIndex]?.pctOfTotal ?? 0}%`,
-        },
+        data: reversed.map((x) => ({ value: x.totalMin, itemStyle: { color: x.color, borderRadius: [0, 4, 4, 0] } })),
+        label: { show: true, position: 'right', color: theme.textMuted, fontSize: 10, formatter: (p: { dataIndex: number }) => `${reversed[p.dataIndex]?.pctOfTotal ?? 0}%` },
       },
     ],
   };
@@ -660,45 +455,14 @@ function buildFatigueCurveOption(data: FatigueCurveData, theme: ChartTheme): ech
     tooltip: { ...baseTooltip(theme), trigger: 'axis' },
     legend: { top: 0, textStyle: { color: theme.textMuted } },
     grid: { top: 34, right: 44, bottom: 28, left: 48 },
-    xAxis: {
-      type: 'category',
-      data: data.hours.map((h) => `${String(h).padStart(2, '0')}`),
-      axisLabel: { color: theme.textMuted, fontSize: 10 },
-      axisLine: { lineStyle: { color: theme.divider } },
-    },
+    xAxis: { type: 'category', data: data.hours.map((h) => String(h).padStart(2, '0')), axisLabel: { color: theme.textMuted, fontSize: 10 }, axisLine: { lineStyle: { color: theme.divider } } },
     yAxis: [
-      {
-        type: 'value',
-        name: 'avg min',
-        nameTextStyle: { color: theme.textMuted, fontSize: 10 },
-        axisLabel: { color: theme.textMuted },
-        splitLine: { lineStyle: { color: theme.divider } },
-      },
-      {
-        type: 'value',
-        name: 'sessions',
-        nameTextStyle: { color: theme.textMuted, fontSize: 10 },
-        minInterval: 1,
-        axisLabel: { color: theme.textMuted },
-        splitLine: { show: false },
-      },
+      { type: 'value', name: 'avg min', nameTextStyle: { color: theme.textMuted, fontSize: 10 }, axisLabel: { color: theme.textMuted }, splitLine: { lineStyle: { color: theme.divider } } },
+      { type: 'value', name: 'sessions', nameTextStyle: { color: theme.textMuted, fontSize: 10 }, minInterval: 1, axisLabel: { color: theme.textMuted }, splitLine: { show: false } },
     ],
     series: [
-      {
-        name: 'Sessions',
-        type: 'bar',
-        yAxisIndex: 1,
-        data: data.sessionCountByHour,
-        itemStyle: { color: theme.isDark ? 'rgba(148,163,184,0.28)' : 'rgba(148,163,184,0.35)', borderRadius: [3, 3, 0, 0] },
-      },
-      {
-        name: 'Avg Session (min)',
-        type: 'line',
-        smooth: true,
-        connectNulls: false,
-        data: data.avgSessionMinByHour,
-        itemStyle: { color: theme.primary },
-      },
+      { name: 'Sessions', type: 'bar', yAxisIndex: 1, data: data.sessionCountByHour, itemStyle: { color: theme.isDark ? 'rgba(148,163,184,0.28)' : 'rgba(148,163,184,0.35)', borderRadius: [3, 3, 0, 0] } },
+      { name: 'Avg Session (min)', type: 'line', smooth: true, connectNulls: false, data: data.avgSessionMinByHour, itemStyle: { color: theme.primary } },
     ],
   };
 }
@@ -719,7 +483,7 @@ function buildFocusRatioOption(data: FocusRatioData, theme: ChartTheme): echarts
       trigger: 'item',
       formatter: (p: { name?: string; value?: number; percent?: number }) => {
         if (!p.name || p.name === 'No data') return '';
-        return `<strong>${escapeHtml(p.name)}</strong><br/>${fmtMinutes(Number(p.value) || 0)} (${p.percent ?? 0}%)`;
+        return `<strong>${escapeHtml(p.name)}</strong><br/>${formatDurationMinutes(Number(p.value) || 0)} (${p.percent ?? 0}%)`;
       },
     },
     legend: { bottom: 0, textStyle: { color: theme.textMuted, fontSize: 11 } },
@@ -749,16 +513,11 @@ function buildWorkdayDriftOption(data: WorkdayDriftData, theme: ChartTheme): ech
         const label = data.labels[idx] || '';
         const s = data.startMin[idx] ?? 0;
         const e = data.endMin[idx] ?? 0;
-        return `<strong>${label}</strong><br/>${formatClockFromMinutes(s)} – ${formatClockFromMinutes(e)} (${fmtMinutes(e - s)})`;
+        return `<strong>${label}</strong><br/>${formatClockFromMinutes(s)} – ${formatClockFromMinutes(e)} (${formatDurationMinutes(e - s)})`;
       },
     },
     grid: { top: 20, right: 20, bottom: 28, left: 52 },
-    xAxis: {
-      type: 'category',
-      data: data.labels,
-      axisLabel: { color: theme.textMuted, fontSize: 11 },
-      axisLine: { lineStyle: { color: theme.divider } },
-    },
+    xAxis: { type: 'category', data: data.labels, axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
     yAxis: {
       type: 'value',
       min: Math.max(0, Math.floor((Math.min(...data.startMin, 8 * 60) - 60) / 60) * 60),
@@ -768,14 +527,7 @@ function buildWorkdayDriftOption(data: WorkdayDriftData, theme: ChartTheme): ech
       splitLine: { lineStyle: { color: theme.divider } },
     },
     series: [
-      {
-        name: 'Offset',
-        type: 'bar',
-        stack: 'span',
-        silent: true,
-        itemStyle: { color: 'transparent' },
-        data: data.startMin,
-      },
+      { name: 'Offset', type: 'bar', stack: 'span', silent: true, itemStyle: { color: 'transparent' }, data: data.startMin },
       {
         name: 'Workday Span',
         type: 'bar',
@@ -804,97 +556,33 @@ function buildYearMonthlyBarsOption(data: YearOverviewData, theme: ChartTheme): 
       axisPointer: { type: 'shadow' },
       formatter: (params: Array<{ name?: string; value?: number }>) => {
         const p = params[0];
-        return p ? `<strong>${p.name}</strong><br/>${fmtMinutes(Number(p.value) || 0)}` : '';
+        return p ? `<strong>${p.name}</strong><br/>${formatDurationMinutes(Number(p.value) || 0)}` : '';
       },
     },
     grid: { top: 20, right: 18, bottom: 28, left: 48 },
-    xAxis: {
-      type: 'category',
-      data: data.months.map((m) => m.slice(5)),
-      axisLabel: { color: theme.textMuted },
-      axisLine: { lineStyle: { color: theme.divider } },
-    },
-    yAxis: {
-      type: 'value',
-      axisLabel: { color: theme.textMuted, formatter: (v: number) => fmtMinutes(v) },
-      splitLine: { lineStyle: { color: theme.divider } },
-    },
-    series: [
-      {
-        type: 'bar',
-        data: data.monthTotalsMin,
-        itemStyle: { color: theme.primary, borderRadius: [4, 4, 0, 0] },
-      },
-    ],
+    xAxis: { type: 'category', data: data.months.map((m) => m.slice(5)), axisLabel: { color: theme.textMuted }, axisLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'value', axisLabel: { color: theme.textMuted, formatter: (v: number) => formatDurationMinutes(v) }, splitLine: { lineStyle: { color: theme.divider } } },
+    series: [{ type: 'bar', data: data.monthTotalsMin, itemStyle: { color: theme.primary, borderRadius: [4, 4, 0, 0] } }],
   };
 }
-
-function buildYearCalendarOption(data: YearOverviewData, theme: ChartTheme): echarts.EChartsCoreOption {
-  return {
-    animationDuration: 200,
-    textStyle: { fontFamily: theme.fontFamily, color: theme.text },
-    tooltip: {
-      ...baseTooltip(theme),
-      formatter: (params: { value?: [string, number] }) => {
-        const v = params.value;
-        return v ? `<strong>${v[0]}</strong><br/>${fmtMinutes(v[1])} tracked` : '';
-      },
-    },
-    visualMap: {
-      min: 0,
-      max: data.maxDayMin,
-      orient: 'horizontal',
-      left: 'center',
-      bottom: 4,
-      textStyle: { color: theme.textMuted, fontSize: 10 },
-      inRange: {
-        color: theme.isDark
-          ? ['#1e293b', '#065f46', '#10b981', '#34d399']
-          : ['#f1f5f9', '#bbf7d0', '#34d399', '#059669'],
-      },
-    },
-    calendar: {
-      top: 26,
-      left: 34,
-      right: 16,
-      bottom: 44,
-      range: data.year,
-      cellSize: ['auto', 16],
-      yearLabel: { show: false },
-      monthLabel: { color: theme.textMuted, fontSize: 10 },
-      dayLabel: { color: theme.textMuted, firstDay: 1, fontSize: 10 },
-      splitLine: { show: false },
-      itemStyle: {
-        borderColor: theme.cardBg,
-        borderWidth: 2,
-        color: theme.isDark ? '#1e293b' : '#f1f5f9',
-      },
-    },
-    series: [{ type: 'heatmap', coordinateSystem: 'calendar', data: data.calendarCells }],
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Adapter factory
-// ---------------------------------------------------------------------------
 
 export function createEChartsAdapter(): ChartAdapter {
   return {
     mountGantt: (el, data, theme) => createManagedChart(el, data, theme, buildGanttOption),
     mountDailyBars: (el, data, theme) => createManagedChart(el, data, theme, buildDailyBarsOption),
     mountHistogram: (el, data, theme) =>
-      createManagedChart(el, data, theme, (d, t) =>
-        buildHistogramOption(d, t, d.unit === 'breaks' ? t.success : t.primary),
-      ),
+      createManagedChart(el, data, theme, (d, t) => buildHistogramOption(d, t, d.unit === 'breaks' ? t.success : t.primary)),
     mountHourHeatmap: (el, data, theme) => createManagedChart(el, data, theme, buildHourHeatmapOption),
     mountEstimateAccuracy: (el, data, theme) => createManagedChart(el, data, theme, buildEstimateAccuracyOption),
-    mountMonthCalendar: (el, data, theme) => createManagedChart(el, data, theme, buildMonthCalendarOption),
+    mountMonthCalendar: (el, data, theme) =>
+      createManagedChart(el, data, theme, (d, t) => buildCalendarHeatmapOption(d.month, d.cells, d.maxMinutes, 32, false, t)),
     mountFocusTrend: (el, data, theme) => createManagedChart(el, data, theme, buildFocusTrendOption),
     mountTopTasks: (el, data, theme) => createManagedChart(el, data, theme, buildTopTasksOption),
     mountFatigueCurve: (el, data, theme) => createManagedChart(el, data, theme, buildFatigueCurveOption),
     mountFocusRatio: (el, data, theme) => createManagedChart(el, data, theme, buildFocusRatioOption),
     mountWorkdayDrift: (el, data, theme) => createManagedChart(el, data, theme, buildWorkdayDriftOption),
     mountYearMonthlyBars: (el, data, theme) => createManagedChart(el, data, theme, buildYearMonthlyBarsOption),
-    mountYearCalendar: (el, data, theme) => createManagedChart(el, data, theme, buildYearCalendarOption),
+    mountYearCalendar: (el, data, theme) =>
+      createManagedChart(el, data, theme, (d, t) => buildCalendarHeatmapOption(d.year, d.calendarCells, d.maxDayMin, 16, true, t)),
   };
 }
