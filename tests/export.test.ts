@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SessionTuple } from '../src/types';
-import {
-  buildSessionsCsv,
-  parseBackupJson,
-  serializeBackupJson,
-  triggerDownload,
-} from '../src/export';
+import { SessionTuple } from '../src/domain/types';
+import { buildSessionsCsv, parseBackupJson, serializeBackupJson } from '../src/application/exportService';
+import { createBrowserDownloadAdapter } from '../src/infrastructure/browserDownload';
 
 test('serializeBackupJson and parseBackupJson validate schema & sessions', () => {
   const valid = serializeBackupJson({
@@ -18,9 +14,7 @@ test('serializeBackupJson and parseBackupJson validate schema & sessions', () =>
     taskTitles: { t1: 'One' },
     projectTitles: { p1: 'Alpha' },
   });
-  const parsed = parseBackupJson(valid);
-  assert.equal(parsed.sessions.length, 1);
-
+  assert.equal(parseBackupJson(valid).sessions.length, 1);
   assert.throws(() => parseBackupJson('{"schema":2,"sessions":[]}'), /Invalid backup format/);
   assert.throws(() => parseBackupJson('{"schema":1}'), /missing sessions array/);
 });
@@ -38,14 +32,14 @@ test('buildSessionsCsv escapes commas/quotes and labels work, break, and idle ro
   assert.ok(csv.includes(',idle_discarded'));
 });
 
-test('triggerDownload prefers downloadApi and falls back to anchor click', async () => {
+test('browser download adapter prefers downloadApi and falls back to anchor click', async () => {
   let apiCalled = '';
-  await triggerDownload('test.json', '{}', 'application/json', async (name, data) => {
+  const apiAdapter = createBrowserDownloadAdapter(async (name, data) => {
     apiCalled = `${name}:${data}`;
   });
+  await apiAdapter.download('test.json', '{}', 'application/json');
   assert.equal(apiCalled, 'test.json:{}');
 
-  // Fallback path when downloadApi rejects
   let clicked = false;
   const origDoc = globalThis.document;
   const origCreateObj = URL.createObjectURL;
@@ -56,24 +50,16 @@ test('triggerDownload prefers downloadApi and falls back to anchor click', async
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     value: {
-      createElement: () => ({
-        href: '',
-        download: '',
-        click: () => {
-          clicked = true;
-        },
-        remove: () => {},
-      }),
-      body: {
-        appendChild: () => {},
-      },
+      createElement: () => ({ href: '', download: '', click: () => { clicked = true; }, remove: () => {} }),
+      body: { appendChild: () => {} },
     },
   });
 
   try {
-    await triggerDownload('fallback.csv', 'a,b', 'text/csv', async () => {
+    const fallbackAdapter = createBrowserDownloadAdapter(async () => {
       throw new Error('api unavailable');
     });
+    await fallbackAdapter.download('fallback.csv', 'a,b', 'text/csv');
     assert.equal(clicked, true);
   } finally {
     Object.defineProperty(globalThis, 'document', { configurable: true, value: origDoc });

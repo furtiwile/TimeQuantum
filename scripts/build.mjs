@@ -20,7 +20,7 @@ fs.mkdirSync(dist, { recursive: true });
 // 2. Bundle plugin.ts -> dist/plugin.js (IIFE, no import/export, no top-level await)
 console.log('Bundling src/plugin.ts...');
 await esbuild.build({
-  entryPoints: [path.join(root, 'src', 'plugin.ts')],
+  entryPoints: [path.join(root, 'src', 'entrypoints', 'plugin.ts')],
   outfile: path.join(dist, 'plugin.js'),
   bundle: true,
   format: 'iife',
@@ -32,7 +32,7 @@ await esbuild.build({
 // 3. Bundle ui.ts -> in-memory JS string (includes tree-shaken Apache ECharts)
 console.log('Bundling src/ui.ts...');
 const uiResult = await esbuild.build({
-  entryPoints: [path.join(root, 'src', 'ui.ts')],
+  entryPoints: [path.join(root, 'src', 'entrypoints', 'ui.ts')],
   bundle: true,
   write: false,
   format: 'iife',
@@ -44,7 +44,7 @@ const uiJs = uiResult.outputFiles[0].text;
 
 // 4. Safely inline into template.html (callback avoids $& / $$ replacement corruption, escape </script)
 const safeUiJs = uiJs.replace(/<\/script/gi, '<\\/script');
-const template = fs.readFileSync(path.join(root, 'src', 'template.html'), 'utf8');
+const template = fs.readFileSync(path.join(root, 'src', 'entrypoints', 'template.html'), 'utf8');
 if (!template.includes('/*INLINE_APP*/')) {
   throw new Error('src/template.html is missing /*INLINE_APP*/ placeholder');
 }

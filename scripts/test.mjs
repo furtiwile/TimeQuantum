@@ -6,29 +6,40 @@ import esbuild from 'esbuild';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
+const srcDir = path.join(root, 'src');
 const testsDir = path.join(root, 'tests');
 const outDir = path.join(root, '.tmp-tests');
 
 const wantsCoverage = process.argv.includes('--coverage');
 
+function walkTs(dir) {
+  const results = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) results.push(...walkTs(full));
+    else if (entry.name.endsWith('.ts')) results.push(full);
+  }
+  return results;
+}
+
+function appendJsExtension(code) {
+  return code.replace(/(from\s+['"]\.\.?\/[^'"]+)(['"])/g, (_, spec, quote) =>
+    spec.endsWith('.js') ? `${spec}${quote}` : `${spec}.js${quote}`,
+  );
+}
+
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
 try {
-  const srcDir = path.join(root, 'src');
   const tmpSrcDir = path.join(outDir, 'src');
   const tmpTestsDir = path.join(outDir, 'tests');
-  fs.mkdirSync(tmpSrcDir, { recursive: true });
   fs.mkdirSync(tmpTestsDir, { recursive: true });
 
-  // Transpile pure src modules individually so Node reports accurate per-file coverage.
-  const srcFiles = fs
-    .readdirSync(srcDir)
-    .filter((f) => f.endsWith('.ts'))
-    .map((f) => path.join(srcDir, f));
-
-  for (const file of srcFiles) {
-    const out = path.join(tmpSrcDir, path.basename(file, '.ts') + '.js');
+  for (const file of walkTs(srcDir)) {
+    const rel = path.relative(srcDir, file).replace(/\.ts$/, '.js');
+    const out = path.join(tmpSrcDir, rel);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
     await esbuild.build({
       entryPoints: [file],
       outfile: out,
@@ -38,25 +49,14 @@ try {
       target: 'node20',
       sourcemap: wantsCoverage ? 'inline' : false,
     });
+    fs.writeFileSync(out, appendJsExtension(fs.readFileSync(out, 'utf8')), 'utf8');
   }
-
-  // Rewrite relative imports inside transpiled src/ files to include `.js`
-  for (const file of fs.readdirSync(tmpSrcDir).filter((f) => f.endsWith('.js'))) {
-    const full = path.join(tmpSrcDir, file);
-    const code = fs.readFileSync(full, 'utf8').replace(/(from\s+['"]\.\/[^'"]+)(['"])/g, '$1.js$2');
-    fs.writeFileSync(full, code, 'utf8');
-  }
-
-  const testFiles = fs
-    .readdirSync(testsDir)
-    .filter((f) => f.endsWith('.test.ts'))
-    .map((f) => path.join(testsDir, f));
 
   const outFiles = [];
-  for (const file of testFiles) {
+  for (const file of fs.readdirSync(testsDir).filter((f) => f.endsWith('.test.ts'))) {
     const out = path.join(tmpTestsDir, path.basename(file, '.ts') + '.mjs');
     await esbuild.build({
-      entryPoints: [file],
+      entryPoints: [path.join(testsDir, file)],
       outfile: out,
       bundle: false,
       platform: 'node',
@@ -64,19 +64,13 @@ try {
       target: 'node20',
       sourcemap: wantsCoverage ? 'inline' : false,
     });
-    const code = fs
-      .readFileSync(out, 'utf8')
-      .replace(/(from\s+['"]\.\.\/src\/[^'"]+)(['"])/g, '$1.js$2');
-    fs.writeFileSync(out, code, 'utf8');
+    fs.writeFileSync(out, appendJsExtension(fs.readFileSync(out, 'utf8')), 'utf8');
     outFiles.push(out);
   }
 
   const nodeArgs = ['--test'];
   if (wantsCoverage) {
-    nodeArgs.push(
-      '--experimental-test-coverage',
-      '--test-coverage-exclude=**/*.test.mjs',
-    );
+    nodeArgs.push('--experimental-test-coverage', '--test-coverage-exclude=**/*.test.mjs');
   }
   nodeArgs.push(...outFiles);
 

@@ -1,13 +1,11 @@
-export type SessionKind = 0 | 1 | 2; // 0 = work, 1 = explicit_break, 2 = idle_discarded
+export type SessionKind = 0 | 1 | 2;
 
-/** Named values for `SessionTuple[SESSION_IDX.KIND]`. */
 export const SESSION_KIND = {
   WORK: 0 as SessionKind,
   BREAK: 1 as SessionKind,
   IDLE_DISCARDED: 2 as SessionKind,
 } as const;
 
-/** Named indices for `SessionTuple` elements so callers avoid magic numbers. */
 export const SESSION_IDX = {
   START_SEC: 0,
   DURATION_SEC: 1,
@@ -16,10 +14,7 @@ export const SESSION_IDX = {
   KIND: 4,
 } as const;
 
-/**
- * Compact persisted session tuple:
- * [startEpochSec, durationSec, taskId, projectId, kind]
- */
+/** Compact persisted tuple: [startEpochSec, durationSec, taskId, projectId, kind]. */
 export type SessionTuple = [number, number, string, string, SessionKind];
 
 export interface ActiveSessionCheckpoint {
@@ -34,7 +29,7 @@ export interface ActiveSessionCheckpoint {
 }
 
 export interface MonthlySummary {
-  month: string; // 'YYYY-MM'
+  month: string;
   workSec: number;
   breakSec: number;
   breakCount: number;
@@ -44,7 +39,7 @@ export interface MonthlySummary {
   byProject: Record<string, number>;
   sessionBuckets: number[];
   breakBuckets: number[];
-  hourTotalsSec: number[]; // length 24
+  hourTotalsSec: number[];
 }
 
 export interface DeviceBlob {
@@ -131,8 +126,8 @@ export interface UiPreferences {
   schema: 1;
   activeTab: ViewTab;
   groupBy: GroupByMode;
-  selectedProjectId: string; // 'all' or projectId
-  selectedTagId: string; // 'all' or tagId
+  selectedProjectId: string;
+  selectedTagId: string;
   toggles: VisualToggles;
 }
 
@@ -166,13 +161,15 @@ export interface BackupPayload {
   projectTitles: Record<string, string>;
 }
 
+export interface DayContext {
+  todayStr: string;
+  startOfNextDayDiffMs: number;
+}
+
 export interface HostSnapshot {
   config: PluginConfig;
   prefs: UiPreferences;
-  dayContext: {
-    todayStr: string;
-    startOfNextDayDiffMs: number;
-  };
+  dayContext: DayContext;
   store: MergedStoreData;
 }
 
@@ -182,3 +179,15 @@ export type HostMessage =
   | { type: 'importBackup'; payload: BackupPayload }
   | { type: 'pruneNow' }
   | { type: 'exportBackup' };
+
+export const STORAGE_KEYS = {
+  DEVICE_KEY_PREFIX: 'ti:dev:',
+  DEVICES_FALLBACK_KEY: 'ti:devices',
+  PREFS_KEY: 'ti:prefs',
+  DEVICE_SECRET_KEY: 'ti_device_id_v1',
+  LAST_AUTO_BACKUP_KEY: 'ti_last_auto_backup_month_v1',
+} as const;
+
+export const PLUGIN_VERSION = '0.1.0';
+export const SESSION_BUCKET_EDGES_SEC = [300, 900, 1500, 2700, 3600, 5400];
+export const BREAK_BUCKET_EDGES_SEC = [120, 300, 900, 1800, 3600];

@@ -1,344 +1,49 @@
-/**
- * Pure analytics engine for TimeQuantum.
- *
- * Combines real-time logged session tuples with Super Productivity's built-in
- * daily totals (`timeSpentOnDay`, `breakTime`, `breakNr`, `workStart`, `workEnd`).
- * Every function here is deterministic and side-effect-free for easy unit testing.
- */
 import {
-  GroupByMode,
+  BREAK_BUCKET_EDGES_SEC,
   MergedStoreData,
   PluginConfig,
+  SESSION_BUCKET_EDGES_SEC,
   SESSION_IDX,
   SESSION_KIND,
   SessionTuple,
   ViewTab,
-} from './types';
-import {
-  BREAK_BUCKET_EDGES_SEC,
-  SESSION_BUCKET_EDGES_SEC,
-  bucketIndex,
-  formatDayKey,
-} from './storage';
-
-// ---------------------------------------------------------------------------
-// Input & output types
-// ---------------------------------------------------------------------------
-
-export interface TaskLike {
-  id: string;
-  title: string;
-  projectId?: string | null;
-  tagIds?: string[];
-  subTaskIds?: string[];
-  timeEstimate?: number;
-  timeSpent?: number;
-  timeSpentOnDay?: Record<string, number>;
-  isDone?: boolean;
-  doneOn?: number | null;
-}
-
-export interface ProjectLike {
-  id: string;
-  title: string;
-  theme?: { primary?: string };
-  workStart?: Record<string, number>;
-  workEnd?: Record<string, number>;
-  breakTime?: Record<string, number>;
-  breakNr?: Record<string, number>;
-}
-
-export interface TagLike {
-  id: string;
-  title: string;
-  color?: string | null;
-}
-
-export interface SpDataInput {
-  tasks: TaskLike[];
-  archivedTasks: TaskLike[];
-  projects: ProjectLike[];
-  tags: TagLike[];
-  workContextWorkStart?: Record<string, number>;
-  workContextWorkEnd?: Record<string, number>;
-  workContextBreakTime?: Record<string, number>;
-  workContextBreakNr?: Record<string, number>;
-}
-
-export interface AnalyticsQuery {
-  tab: ViewTab;
-  anchorDay: string; // 'YYYY-MM-DD'
-  groupBy: GroupByMode;
-  selectedProjectId: string;
-  selectedTagId: string;
-  startOfNextDayDiffMs: number;
-  nowMs: number;
-}
-
-export interface GanttSegment {
-  dayKey: string;
-  rowIndex: number;
-  startMin: number; // minutes from logical day start (0..1440)
-  endMin: number;
-  durationSec: number;
-  kind: 'work' | 'break' | 'idle' | 'live';
-  label: string;
-  projectId: string;
-  color: string;
-  taskId: string;
-}
-
-export interface GanttData {
-  rows: string[];
-  segments: GanttSegment[];
-  minMinute: number;
-  maxMinute: number;
-  isLive: boolean;
-}
-
-export interface DailyBarSeries {
-  id: string;
-  name: string;
-  color: string;
-  valuesMin: number[];
-}
-
-export interface DailyBarsData {
-  days: string[];
-  series: DailyBarSeries[];
-  goalMinutes: number;
-  dailyOnlyDays: string[];
-}
-
-export interface HistogramData {
-  title: string;
-  labels: string[];
-  counts: number[];
-  unit: string;
-}
-
-export interface HourHeatmapData {
-  days: string[];
-  hours: number[];
-  cells: Array<[number, number, number]>; // [hourIdx, dayIdx, minutes]
-  maxMinutes: number;
-}
-
-export interface EstimateAccuracyItem {
-  id: string;
-  label: string;
-  estimatedMin: number;
-  actualMin: number;
-  variancePct: number;
-}
-
-export interface EstimateAccuracyData {
-  items: EstimateAccuracyItem[];
-  overallVariancePct: number;
-}
-
-export interface MonthCalendarData {
-  month: string; // 'YYYY-MM'
-  cells: Array<[string, number]>; // [YYYY-MM-DD, minutes]
-  maxMinutes: number;
-}
-
-export interface ActivityLogEntry {
-  dayKey: string;
-  startSec: number;
-  endSec: number;
-  durationSec: number;
-  title: string;
-  projectName: string;
-  projectColor: string;
-  kind: 'work' | 'break' | 'idle' | 'live';
-}
-
-export interface FocusTrendData {
-  labels: string[];
-  deepWorkPct: number[];
-  avgSessionMin: number[];
-  switchesPerHr: number[];
-}
-
-export interface TopTaskItem {
-  id: string;
-  label: string;
-  color: string;
-  totalMin: number;
-  pctOfTotal: number;
-  sessionCount: number;
-  avgSessionMin: number;
-}
-
-export interface TopTasksData {
-  items: TopTaskItem[];
-  totalMin: number;
-}
-
-export interface FatigueCurveData {
-  hours: number[];
-  avgSessionMinByHour: Array<number | null>;
-  sessionCountByHour: number[];
-  avgBreakAfterDeepMin: number | null;
-  avgBreakAfterShallowMin: number | null;
-}
-
-export interface FocusRatioData {
-  deepWorkMin: number;
-  shallowWorkMin: number;
-  breakMin: number;
-  idleMin: number;
-}
-
-export interface WorkdayDriftData {
-  labels: string[];
-  startMin: number[];
-  endMin: number[];
-  spanMin: number[];
-}
-
-export interface YearOverviewData {
-  year: string;
-  months: string[];
-  monthTotalsMin: number[];
-  calendarCells: Array<[string, number]>;
-  maxDayMin: number;
-}
-
-export interface CalloutItem {
-  level: 'info' | 'success' | 'warning';
-  text: string;
-}
-
-export interface PeriodComparisonData {
-  currentWorkSec: number;
-  previousWorkSec: number;
-  workDeltaPct: number | null;
-  currentBreakSec: number;
-  previousBreakSec: number;
-  currentAvgDailyMin: number;
-  previousAvgDailyMin: number;
-  activeDays: number;
-  totalDays: number;
-  onlyActiveDaysUsed: boolean;
-  minActiveDayMinutes: number;
-}
-
-export interface WorkdaySpanData {
-  avgStartMin: number | null;
-  avgEndMin: number | null;
-  avgSpanMin: number | null;
-  startStdDevMin: number | null;
-  consistencyScore: number | null; // 0..100
-  eveningSpilloverSec: number;
-  daysSampled: number;
-}
-
-export interface AnalyticsResult {
-  rangeDays: string[];
-  previousRangeDays: string[];
-  hasDailyOnlyDays: boolean;
-  dailyOnlyDayCount: number;
-  hasSessionData: boolean;
-  totals: {
-    workSec: number;
-    breakSec: number;
-    breakCount: number;
-    avgBreakSec: number;
-    sessionCount: number;
-    avgSessionSec: number;
-    avgDailyMin: number;
-    activeDays: number;
-    totalDays: number;
-  };
-  insights: {
-    taskSwitches: number;
-    projectSwitches: number;
-    switchesPerHour: number;
-    longestSessionSec: number;
-    deepWorkSec: number;
-    deepWorkPct: number;
-    callouts: CalloutItem[];
-    periodComparison: PeriodComparisonData;
-    workdaySpan: WorkdaySpanData;
-    completedTasksCount: number;
-    markdownReport: string;
-  };
-  charts: {
-    gantt: GanttData;
-    dailyBars: DailyBarsData;
-    sessionHistogram: HistogramData;
-    breakHistogram: HistogramData;
-    hourHeatmap: HourHeatmapData;
-    estimateAccuracy: EstimateAccuracyData;
-    monthCalendar: MonthCalendarData;
-    focusTrend: FocusTrendData;
-    topTasks: TopTasksData;
-    fatigueCurve: FatigueCurveData;
-    focusRatio: FocusRatioData;
-    workdayDrift: WorkdayDriftData;
-    yearOverview: YearOverviewData;
-  };
-  activityLog: ActivityLogEntry[];
-}
-
-export interface DerivedBreak {
-  startSec: number;
-  durationSec: number;
-  dayKey: string;
-  explicit: boolean;
-}
-
-// ---------------------------------------------------------------------------
-// Constants & small date/color helpers
-// ---------------------------------------------------------------------------
+} from '../domain/types';
+import type {
+  ActivityLogEntry,
+  AnalyticsQuery,
+  AnalyticsResult,
+  CalloutItem,
+  DailyBarSeries,
+  DailyBarsData,
+  DerivedBreak,
+  EstimateAccuracyData,
+  EstimateAccuracyItem,
+  FatigueCurveData,
+  FocusRatioData,
+  FocusTrendData,
+  GanttData,
+  GanttSegment,
+  HourHeatmapData,
+  ProjectLike,
+  SpDataInput,
+  TagLike,
+  TaskLike,
+  TopTaskItem,
+  TopTasksData,
+  WorkdayDriftData,
+  WorkdaySpanData,
+  YearOverviewData,
+} from '../domain/interfaces';
+import { bucketIndex, colorForKey } from '../domain/config';
+import { formatDayKey, formatDurationMinutes, getRangeDays, minuteOfDay } from '../domain/time';
 
 export const SESSION_BUCKET_LABELS = ['<5m', '5–15m', '15–25m', '25–45m', '45–60m', '60–90m', '90m+'];
 export const BREAK_BUCKET_LABELS = ['<2m', '2–5m', '5–15m', '15–30m', '30–60m', '60m+'];
 
-const EVENING_SPILLOVER_MINUTE = 19 * 60; // 19:00 local logical time
+const EVENING_SPILLOVER_MINUTE = 19 * 60;
 const FRAGMENTED_SESSION_SEC = 15 * 60;
 const LONG_STRETCH_SEC = 120 * 60;
 const PEAK_WINDOW_MIN_SEC = 30 * 60;
-
-const FALLBACK_PALETTE = [
-  '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899',
-  '#06b6d4', '#f97316', '#84cc16', '#6366f1', '#14b8a6',
-];
-
-function colorForKey(key: string, explicit?: string | null): string {
-  if (explicit && /^#[0-9a-f]{3,8}$/i.test(explicit)) return explicit;
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) {
-    hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0;
-  }
-  return FALLBACK_PALETTE[Math.abs(hash) % FALLBACK_PALETTE.length];
-}
-
-export function parseDayKey(dayKey: string): Date {
-  const [y, m, d] = dayKey.split('-').map(Number);
-  return new Date(y, m - 1, d, 0, 0, 0, 0);
-}
-
-export function addDays(dayKey: string, delta: number): string {
-  const d = parseDayKey(dayKey);
-  d.setDate(d.getDate() + delta);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-export function formatClockFromMinutes(min: number): string {
-  const wrapped = ((Math.round(min) % 1440) + 1440) % 1440;
-  const h = Math.floor(wrapped / 60);
-  const m = wrapped % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
-
-function minuteOfLogicalDay(epochMs: number, dayKey: string): number {
-  const midnightMs = parseDayKey(dayKey).getTime();
-  return (epochMs - midnightMs) / 60000;
-}
 
 function average(values: number[]): number | null {
   return values.length > 0 ? values.reduce((sum, v) => sum + v, 0) / values.length : null;
@@ -347,56 +52,10 @@ function average(values: number[]): number | null {
 function stdDev(values: number[]): number {
   const mean = average(values);
   if (mean === null || values.length < 2) return 0;
-  const variance = values.reduce((acc, v) => acc + (v - mean) ** 2, 0) / values.length;
-  return Math.sqrt(variance);
+  return Math.sqrt(values.reduce((acc, v) => acc + (v - mean) ** 2, 0) / values.length);
 }
 
-export function getRangeDays(tab: ViewTab, anchorDay: string): { current: string[]; previous: string[] } {
-  if (tab === 'today') {
-    return { current: [anchorDay], previous: [addDays(anchorDay, -1)] };
-  }
-  if (tab === 'week') {
-    const current: string[] = [];
-    const previous: string[] = [];
-    for (let i = 6; i >= 0; i--) current.push(addDays(anchorDay, -i));
-    for (let i = 13; i >= 7; i--) previous.push(addDays(anchorDay, -i));
-    return { current, previous };
-  }
-
-  const [y, m] = anchorDay.split('-').map(Number);
-  const monthDays = (year: number, month1Based: number): string[] => {
-    const count = new Date(year, month1Based, 0).getDate();
-    const out: string[] = [];
-    for (let d = 1; d <= count; d++) {
-      out.push(`${year}-${String(month1Based).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
-    }
-    return out;
-  };
-  if (tab === 'year') {
-    const yearDays = (year: number): string[] => {
-      const out: string[] = [];
-      for (let mo = 1; mo <= 12; mo++) {
-        out.push(...monthDays(year, mo));
-      }
-      return out;
-    };
-    return { current: yearDays(y), previous: yearDays(y - 1) };
-  }
-  const prev = new Date(y, m - 2, 1);
-  return {
-    current: monthDays(y, m),
-    previous: monthDays(prev.getFullYear(), prev.getMonth() + 1),
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Task deduplication, filtering & hybrid break derivation
-// ---------------------------------------------------------------------------
-
-/**
- * Deduplicates tasks across active + archived lists and returns leaf tasks only
- * so parent tasks that aggregate subtask times are never double-counted.
- */
+/** Returns leaf tasks only so parent tasks aggregating subtask durations are not double-counted. */
 export function getLeafTasks(tasks: TaskLike[], archivedTasks: TaskLike[]): {
   allById: Map<string, TaskLike>;
   leafTasks: TaskLike[];
@@ -404,18 +63,11 @@ export function getLeafTasks(tasks: TaskLike[], archivedTasks: TaskLike[]): {
   const allById = new Map<string, TaskLike>();
   for (const t of archivedTasks) allById.set(t.id, t);
   for (const t of tasks) allById.set(t.id, t);
-
-  const leafTasks = Array.from(allById.values()).filter(
-    (t) => !t.subTaskIds || t.subTaskIds.length === 0,
-  );
+  const leafTasks = Array.from(allById.values()).filter((t) => !t.subTaskIds?.length);
   return { allById, leafTasks };
 }
 
-/**
- * Combines explicit break tuples (kind=1) with implicit gaps between consecutive
- * work sessions on the same logical workday (<= maxBreakGapMinutes), avoiding
- * double-counting any gap that overlaps an explicit break.
- */
+/** Combines explicit breaks with non-overlapping implicit gaps up to `maxBreakGapMinutes`. */
 export function deriveHybridBreaks(
   sessions: SessionTuple[],
   maxBreakGapMinutes: number,
@@ -478,15 +130,10 @@ function matchesFilters(taskId: string, projectId: string, ctx: LookupContext): 
     if (effectiveProject !== ctx.query.selectedProjectId) return false;
   }
   if (ctx.query.selectedTagId !== 'all') {
-    const task = ctx.allById.get(taskId);
-    if (!task?.tagIds?.includes(ctx.query.selectedTagId)) return false;
+    if (!ctx.allById.get(taskId)?.tagIds?.includes(ctx.query.selectedTagId)) return false;
   }
   return true;
 }
-
-// ---------------------------------------------------------------------------
-// Focused computation helpers
-// ---------------------------------------------------------------------------
 
 function collectSpDailyMeta(sp: SpDataInput, daysSet: Set<string>) {
   const breakSecByDay: Record<string, number> = {};
@@ -607,6 +254,32 @@ function computeSessionMetrics(sortedWork: SessionTuple[], config: PluginConfig,
   };
 }
 
+/** Resolves display buckets for project, task, or tag grouping (DRY across bar & top-task charts). */
+function resolveGroupBuckets(
+  taskId: string,
+  projectId: string,
+  ctx: LookupContext,
+): Array<{ id: string; label: string; color: string; weight: number }> {
+  if (ctx.query.groupBy === 'project') {
+    const pid = projectId || '__none__';
+    const proj = ctx.projectById.get(pid);
+    const label = proj?.title || ctx.store.projectTitles[pid] || (pid === '__none__' ? 'No Project' : 'Deleted Project');
+    return [{ id: pid, label, color: colorForKey(pid, proj?.theme?.primary), weight: 1 }];
+  }
+  if (ctx.query.groupBy === 'task') {
+    const label = ctx.allById.get(taskId)?.title || ctx.store.taskTitles[taskId] || '(Deleted task)';
+    return [{ id: taskId || label, label, color: colorForKey(taskId || label), weight: 1 }];
+  }
+  const tagIds = ctx.allById.get(taskId)?.tagIds;
+  const keys = tagIds?.length ? tagIds : ['__untagged__'];
+  const weight = 1 / keys.length;
+  return keys.map((tid) => {
+    const tag = ctx.tagById.get(tid);
+    const label = tag?.title || (tid === '__untagged__' ? 'Untagged' : 'Deleted Tag');
+    return { id: tid, label, color: colorForKey(tid, tag?.color), weight };
+  });
+}
+
 function buildGanttData(
   rangeDays: string[],
   filteredSessions: SessionTuple[],
@@ -638,8 +311,8 @@ function buildGanttData(
     color: string,
     taskId: string,
   ) => {
-    const startMin = Math.max(dayMinBound, Math.min(dayMaxBound, minuteOfLogicalDay(startMs, dayKey)));
-    const endMin = Math.max(dayMinBound, Math.min(dayMaxBound, minuteOfLogicalDay(endMs, dayKey)));
+    const startMin = Math.max(dayMinBound, Math.min(dayMaxBound, minuteOfDay(startMs, dayKey)));
+    const endMin = Math.max(dayMinBound, Math.min(dayMaxBound, minuteOfDay(endMs, dayKey)));
     if (endMin <= startMin) return;
     minMinute = Math.min(minMinute, startMin);
     maxMinute = Math.max(maxMinute, endMin);
@@ -657,8 +330,7 @@ function buildGanttData(
     });
   };
 
-  for (const s of filteredSessions) {
-    const [startSec, durSec, taskId, projId, kind] = s;
+  for (const [startSec, durSec, taskId, projId, kind] of filteredSessions) {
     const dKey = formatDayKey(startSec * 1000, diffMs);
     const rowIdx = rowByDay.get(dKey);
     if (rowIdx === undefined) continue;
@@ -678,17 +350,7 @@ function buildGanttData(
   for (const b of breaksInRange) {
     const rowIdx = rowByDay.get(b.dayKey);
     if (rowIdx === undefined) continue;
-    pushClamped(
-      b.dayKey,
-      rowIdx,
-      b.startSec * 1000,
-      (b.startSec + b.durationSec) * 1000,
-      'break',
-      b.explicit ? 'Break' : 'Pause / Break',
-      '',
-      '#94a3b8',
-      '',
-    );
+    pushClamped(b.dayKey, rowIdx, b.startSec * 1000, (b.startSec + b.durationSec) * 1000, 'break', b.explicit ? 'Break' : 'Pause / Break', '', '#94a3b8', '');
   }
 
   const active = ctx.store.activeSession;
@@ -722,36 +384,13 @@ function buildDailyBars(
   const seriesMap = new Map<string, DailyBarSeries>();
 
   const addMinutes = (dayIdx: number, taskId: string, projectId: string, minutes: number) => {
-    const ensure = (id: string, name: string, color: string): DailyBarSeries => {
-      let s = seriesMap.get(id);
+    for (const b of resolveGroupBuckets(taskId, projectId, ctx)) {
+      let s = seriesMap.get(b.id);
       if (!s) {
-        s = { id, name, color, valuesMin: new Array(rangeDays.length).fill(0) };
-        seriesMap.set(id, s);
+        s = { id: b.id, name: b.label, color: b.color, valuesMin: new Array(rangeDays.length).fill(0) };
+        seriesMap.set(b.id, s);
       }
-      return s;
-    };
-
-    if (ctx.query.groupBy === 'project') {
-      const pid = projectId || '__none__';
-      const proj = ctx.projectById.get(pid);
-      const name = proj?.title || ctx.store.projectTitles[pid] || (pid === '__none__' ? 'No Project' : 'Deleted Project');
-      ensure(pid, name, colorForKey(pid, proj?.theme?.primary)).valuesMin[dayIdx] += minutes;
-      return;
-    }
-
-    if (ctx.query.groupBy === 'task') {
-      const name = ctx.allById.get(taskId)?.title || ctx.store.taskTitles[taskId] || '(Deleted task)';
-      ensure(taskId || name, name, colorForKey(taskId || name)).valuesMin[dayIdx] += minutes;
-      return;
-    }
-
-    const tagIds = ctx.allById.get(taskId)?.tagIds;
-    const keys = tagIds?.length ? tagIds : ['__untagged__'];
-    const share = minutes / keys.length;
-    for (const tid of keys) {
-      const tag = ctx.tagById.get(tid);
-      const name = tag?.title || (tid === '__untagged__' ? 'Untagged' : 'Deleted Tag');
-      ensure(tid, name, colorForKey(tid, tag?.color)).valuesMin[dayIdx] += share;
+      s.valuesMin[dayIdx] += minutes * b.weight;
     }
   };
 
@@ -763,7 +402,6 @@ function buildDailyBars(
       }
       return;
     }
-
     for (const t of ctx.leafTasks) {
       const ms = t.timeSpentOnDay?.[day];
       if (!ms || ms <= 0 || !matchesFilters(t.id, t.projectId || '', ctx)) continue;
@@ -789,7 +427,7 @@ function buildHourHeatmap(rangeDays: string[], sortedWork: SessionTuple[], ctx: 
     const dt = new Date(s[SESSION_IDX.START_SEC] * 1000);
     const hour = dt.getHours();
     const rowKey = isGroupedByDow
-      ? String((dt.getDay() + 6) % 7) // Mon=0..Sun=6
+      ? String((dt.getDay() + 6) % 7)
       : formatDayKey(s[SESSION_IDX.START_SEC] * 1000, ctx.query.startOfNextDayDiffMs);
     const k = `${rowKey}|${hour}`;
     const next = (buckets.get(k) || 0) + s[SESSION_IDX.DURATION_SEC] / 60;
@@ -845,10 +483,28 @@ function buildEstimateAccuracy(rangeDays: string[], ctx: LookupContext): Estimat
 
   const sumEst = items.reduce((a, x) => a + x.estimatedMin, 0);
   const sumAct = items.reduce((a, x) => a + x.actualMin, 0);
-  return {
-    items,
-    overallVariancePct: sumEst > 0 ? Math.round(((sumAct - sumEst) / sumEst) * 100) : 0,
-  };
+  return { items, overallVariancePct: sumEst > 0 ? Math.round(((sumAct - sumEst) / sumEst) * 100) : 0 };
+}
+
+function resolveDaySpan(
+  dayKey: string,
+  sortedWork: SessionTuple[],
+  spMeta: ReturnType<typeof collectSpDailyMeta>,
+  diffMs: number,
+): { sMin: number; eMin: number; daySessions: SessionTuple[] } | null {
+  const daySessions = sortedWork.filter((s) => formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs) === dayKey);
+  if (daySessions.length > 0) {
+    const sMin = minuteOfDay(daySessions[0][SESSION_IDX.START_SEC] * 1000, dayKey);
+    const last = daySessions[daySessions.length - 1];
+    const eMin = minuteOfDay((last[SESSION_IDX.START_SEC] + last[SESSION_IDX.DURATION_SEC]) * 1000, dayKey);
+    return eMin >= sMin ? { sMin, eMin, daySessions } : null;
+  }
+  if (spMeta.workStartByDay[dayKey] && spMeta.workEndByDay[dayKey]) {
+    const sMin = minuteOfDay(spMeta.workStartByDay[dayKey], dayKey);
+    const eMin = minuteOfDay(spMeta.workEndByDay[dayKey], dayKey);
+    return eMin >= sMin ? { sMin, eMin, daySessions } : null;
+  }
+  return null;
 }
 
 function buildWorkdaySpan(
@@ -867,32 +523,18 @@ function buildWorkdaySpan(
 
   for (const d of rangeDays) {
     if (ctx.config.onlyActiveDaysInAverages && (workSecByDay.get(d) || 0) < minActiveSec) continue;
+    const span = resolveDaySpan(d, sortedWork, spMeta, diffMs);
+    if (!span) continue;
 
-    const daySessions = sortedWork.filter((s) => formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs) === d);
-    let sMin: number | null = null;
-    let eMin: number | null = null;
-
-    if (daySessions.length > 0) {
-      sMin = minuteOfLogicalDay(daySessions[0][SESSION_IDX.START_SEC] * 1000, d);
-      const last = daySessions[daySessions.length - 1];
-      eMin = minuteOfLogicalDay((last[SESSION_IDX.START_SEC] + last[SESSION_IDX.DURATION_SEC]) * 1000, d);
-
-      for (const s of daySessions) {
-        const sStart = minuteOfLogicalDay(s[SESSION_IDX.START_SEC] * 1000, d);
-        const sEnd = minuteOfLogicalDay((s[SESSION_IDX.START_SEC] + s[SESSION_IDX.DURATION_SEC]) * 1000, d);
-        if (sEnd > EVENING_SPILLOVER_MINUTE) {
-          eveningSpilloverSec += Math.round((sEnd - Math.max(sStart, EVENING_SPILLOVER_MINUTE)) * 60);
-        }
+    startMins.push(span.sMin);
+    endMins.push(span.eMin);
+    spanMins.push(span.eMin - span.sMin);
+    for (const s of span.daySessions) {
+      const sStart = minuteOfDay(s[SESSION_IDX.START_SEC] * 1000, d);
+      const sEnd = minuteOfDay((s[SESSION_IDX.START_SEC] + s[SESSION_IDX.DURATION_SEC]) * 1000, d);
+      if (sEnd > EVENING_SPILLOVER_MINUTE) {
+        eveningSpilloverSec += Math.round((sEnd - Math.max(sStart, EVENING_SPILLOVER_MINUTE)) * 60);
       }
-    } else if (spMeta.workStartByDay[d] && spMeta.workEndByDay[d]) {
-      sMin = minuteOfLogicalDay(spMeta.workStartByDay[d], d);
-      eMin = minuteOfLogicalDay(spMeta.workEndByDay[d], d);
-    }
-
-    if (sMin !== null && eMin !== null && eMin >= sMin) {
-      startMins.push(sMin);
-      endMins.push(eMin);
-      spanMins.push(eMin - sMin);
     }
   }
 
@@ -908,73 +550,30 @@ function buildWorkdaySpan(
   };
 }
 
-function buildCallouts(
+function buildWorkdayDrift(
+  rangeDays: string[],
   sortedWork: SessionTuple[],
-  metrics: ReturnType<typeof computeSessionMetrics>,
-  dailyOnlyCount: number,
-  config: PluginConfig,
-): CalloutItem[] {
-  const callouts: CalloutItem[] = [];
+  spMeta: ReturnType<typeof collectSpDailyMeta>,
+  diffMs: number,
+): WorkdayDriftData {
+  const labels: string[] = [];
+  const startMin: number[] = [];
+  const endMin: number[] = [];
+  const spanMin: number[] = [];
+  const offsetMin = Math.round(diffMs / 60000);
 
-  if (sortedWork.length >= 4) {
-    const shortCount = sortedWork.filter((s) => s[SESSION_IDX.DURATION_SEC] < FRAGMENTED_SESSION_SEC).length;
-    const fragPct = Math.round((shortCount / sortedWork.length) * 100);
-    if (fragPct >= 50) {
-      callouts.push({
-        level: 'warning',
-        text: `Fragmented focus: ${fragPct}% of logged sessions were under 15 minutes. Try batching small tasks.`,
-      });
-    } else if (metrics.deepWorkPct >= 60) {
-      callouts.push({
-        level: 'success',
-        text: `Strong deep work: ${metrics.deepWorkPct}% of your tracked time was in sessions of ${config.deepWorkThresholdMinutes}m+.`,
-      });
-    }
+  for (const d of rangeDays.length > 31 ? rangeDays.slice(-31) : rangeDays) {
+    const span = resolveDaySpan(d, sortedWork, spMeta, diffMs);
+    if (!span) continue;
+    const clampedStart = Math.max(offsetMin, Math.min(1440 + offsetMin, Math.round(span.sMin)));
+    const clampedEnd = Math.max(clampedStart, Math.min(1440 + offsetMin, Math.round(span.eMin)));
+    labels.push(d.slice(5));
+    startMin.push(clampedStart);
+    endMin.push(clampedEnd);
+    spanMin.push(clampedEnd - clampedStart);
   }
 
-  if (metrics.longestSessionSec >= LONG_STRETCH_SEC) {
-    callouts.push({
-      level: 'warning',
-      text: `Long stretch without a break: your longest uninterrupted session hit ${Math.round(metrics.longestSessionSec / 60)} min.`,
-    });
-  }
-
-  if (metrics.switchesPerHour >= 4 && sortedWork.length >= 4) {
-    callouts.push({
-      level: 'warning',
-      text: `High context switching: ${metrics.switchesPerHour} task switches/hour.`,
-    });
-  }
-
-  // Find the highest-output 3-hour window
-  const hourAgg = new Array(24).fill(0);
-  for (const s of sortedWork) {
-    hourAgg[new Date(s[SESSION_IDX.START_SEC] * 1000).getHours()] += s[SESSION_IDX.DURATION_SEC];
-  }
-  let bestStart = -1;
-  let bestSum = 0;
-  for (let h = 0; h <= 21; h++) {
-    const sum3 = hourAgg[h] + hourAgg[h + 1] + hourAgg[h + 2];
-    if (sum3 > bestSum) {
-      bestSum = sum3;
-      bestStart = h;
-    }
-  }
-  if (bestStart >= 0 && bestSum >= PEAK_WINDOW_MIN_SEC) {
-    callouts.push({
-      level: 'info',
-      text: `Peak focus window: ${String(bestStart).padStart(2, '0')}:00–${String(bestStart + 3).padStart(2, '0')}:00 (${Math.round(bestSum / 60)} min logged).`,
-    });
-  }
-
-  if (callouts.length === 0 && dailyOnlyCount > 0 && sortedWork.length === 0) {
-    callouts.push({
-      level: 'info',
-      text: 'Showing retroactive daily totals from Super Productivity. Session-level insights appear as you track tasks with this plugin enabled.',
-    });
-  }
-
-  return callouts;
+  return { labels, startMin, endMin, spanMin };
 }
 
 function buildActivityLog(
@@ -992,55 +591,27 @@ function buildActivityLog(
       const proj = ctx.projectById.get(projId);
       const projectName = proj?.title || ctx.store.projectTitles[projId] || (projId ? 'Deleted Project' : '—');
       const projectColor = projId ? colorForKey(projId, proj?.theme?.primary) : '#94a3b8';
-      entries.push({
-        dayKey: formatDayKey(startSec * 1000, diffMs),
-        startSec,
-        endSec: startSec + durSec,
-        durationSec: durSec,
-        title,
-        projectName,
-        projectColor,
-        kind: 'work',
-      });
+      entries.push({ dayKey: formatDayKey(startSec * 1000, diffMs), startSec, endSec: startSec + durSec, durationSec: durSec, title, projectName, projectColor, kind: 'work' });
     } else if (kind === SESSION_KIND.IDLE_DISCARDED) {
       const title = ctx.allById.get(taskId)?.title || ctx.store.taskTitles[taskId] || 'Idle';
-      entries.push({
-        dayKey: formatDayKey(startSec * 1000, diffMs),
-        startSec,
-        endSec: startSec + durSec,
-        durationSec: durSec,
-        title: `${title} (idle discarded)`,
-        projectName: '—',
-        projectColor: '#9ca3af',
-        kind: 'idle',
-      });
+      entries.push({ dayKey: formatDayKey(startSec * 1000, diffMs), startSec, endSec: startSec + durSec, durationSec: durSec, title: `${title} (idle discarded)`, projectName: '—', projectColor: '#9ca3af', kind: 'idle' });
     }
   }
 
   for (const b of breaksInRange) {
-    entries.push({
-      dayKey: b.dayKey,
-      startSec: b.startSec,
-      endSec: b.startSec + b.durationSec,
-      durationSec: b.durationSec,
-      title: b.explicit ? 'Break' : 'Pause / Break',
-      projectName: '—',
-      projectColor: '#94a3b8',
-      kind: 'break',
-    });
+    entries.push({ dayKey: b.dayKey, startSec: b.startSec, endSec: b.startSec + b.durationSec, durationSec: b.durationSec, title: b.explicit ? 'Break' : 'Pause / Break', projectName: '—', projectColor: '#94a3b8', kind: 'break' });
   }
 
   const active = ctx.store.activeSession;
   if (active && activeMatches) {
     const startSec = Math.floor(active.startMs / 1000);
     const endSec = Math.floor(ctx.query.nowMs / 1000);
-    const durSec = Math.max(0, endSec - startSec);
     const proj = ctx.projectById.get(active.projectId);
     entries.push({
       dayKey: ctx.query.anchorDay,
       startSec,
       endSec,
-      durationSec: durSec,
+      durationSec: Math.max(0, endSec - startSec),
       title: active.taskTitle || ctx.allById.get(active.taskId)?.title || 'Active task',
       projectName: proj?.title || ctx.store.projectTitles[active.projectId] || (active.projectId ? 'Project' : '—'),
       projectColor: active.projectId ? colorForKey(active.projectId, proj?.theme?.primary) : '#10b981',
@@ -1048,7 +619,6 @@ function buildActivityLog(
     });
   }
 
-  // Newest first, matching the chronological activity breakdown layout
   return entries.sort((a, b) => b.startSec - a.startSec);
 }
 
@@ -1059,12 +629,10 @@ function buildFocusTrend(
   diffMs: number,
   isYear: boolean,
 ): FocusTrendData {
-  const bucketKeys = isYear
-    ? Array.from(new Set(rangeDays.map((d) => d.slice(0, 7))))
-    : rangeDays;
+  const bucketKeys = isYear ? Array.from(new Set(rangeDays.map((d) => d.slice(0, 7)))) : rangeDays;
   const labels = bucketKeys.map((k) => k.slice(5));
-
   const grouped = new Map<string, SessionTuple[]>();
+
   for (const s of sortedWork) {
     const dKey = formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs);
     const key = isYear ? dKey.slice(0, 7) : dKey;
@@ -1103,35 +671,12 @@ function buildTopTasks(
   const agg = new Map<string, { id: string; label: string; color: string; totalSec: number; sessionCount: number }>();
 
   const addEntry = (taskId: string, projectId: string, sec: number, count: number) => {
-    const addTo = (id: string, label: string, color: string, s: number, c: number) => {
-      const cur = agg.get(id) || { id, label, color, totalSec: 0, sessionCount: 0 };
-      cur.totalSec += s;
-      cur.sessionCount += c;
-      agg.set(id, cur);
-    };
-
-    if (ctx.query.groupBy === 'project') {
-      const pid = projectId || '__none__';
-      const proj = ctx.projectById.get(pid);
-      const name = proj?.title || ctx.store.projectTitles[pid] || (pid === '__none__' ? 'No Project' : 'Deleted Project');
-      addTo(pid, name, colorForKey(pid, proj?.theme?.primary), sec, count);
-      return;
+    for (const b of resolveGroupBuckets(taskId, projectId, ctx)) {
+      const cur = agg.get(b.id) || { id: b.id, label: b.label, color: b.color, totalSec: 0, sessionCount: 0 };
+      cur.totalSec += sec * b.weight;
+      cur.sessionCount += count;
+      agg.set(b.id, cur);
     }
-
-    if (ctx.query.groupBy === 'tag') {
-      const tagIds = ctx.allById.get(taskId)?.tagIds;
-      const keys = tagIds?.length ? tagIds : ['__untagged__'];
-      const shareSec = sec / keys.length;
-      for (const tid of keys) {
-        const tag = ctx.tagById.get(tid);
-        const name = tag?.title || (tid === '__untagged__' ? 'Untagged' : 'Deleted Tag');
-        addTo(tid, name, colorForKey(tid, tag?.color), shareSec, count);
-      }
-      return;
-    }
-
-    const name = ctx.allById.get(taskId)?.title || ctx.store.taskTitles[taskId] || '(Deleted task)';
-    addTo(taskId || name, name, colorForKey(taskId || name), sec, count);
   };
 
   for (const day of rangeDays) {
@@ -1184,14 +729,10 @@ function buildFatigueCurve(
     counts[h] > 0 ? Math.round(sec / 60 / counts[h]) : null,
   );
 
-  // Compare break duration immediately following deep vs. shallow sessions
   const breaksAfterDeep: number[] = [];
   const breaksAfterShallow: number[] = [];
   for (const b of breaksInRange) {
-    const prevWork = sortedWork.find((s) => {
-      const endSec = s[SESSION_IDX.START_SEC] + s[SESSION_IDX.DURATION_SEC];
-      return Math.abs(endSec - b.startSec) <= 5;
-    });
+    const prevWork = sortedWork.find((s) => Math.abs(s[SESSION_IDX.START_SEC] + s[SESSION_IDX.DURATION_SEC] - b.startSec) <= 5);
     if (!prevWork) continue;
     const min = b.durationSec / 60;
     if (prevWork[SESSION_IDX.DURATION_SEC] >= deepThresholdSec) breaksAfterDeep.push(min);
@@ -1234,46 +775,6 @@ function buildFocusRatio(
   };
 }
 
-function buildWorkdayDrift(
-  rangeDays: string[],
-  sortedWork: SessionTuple[],
-  spMeta: ReturnType<typeof collectSpDailyMeta>,
-  diffMs: number,
-): WorkdayDriftData {
-  const labels: string[] = [];
-  const startMin: number[] = [];
-  const endMin: number[] = [];
-  const spanMin: number[] = [];
-
-  const targetDays = rangeDays.length > 31 ? rangeDays.slice(-31) : rangeDays;
-  for (const d of targetDays) {
-    const daySessions = sortedWork.filter((s) => formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs) === d);
-    let sMin: number | null = null;
-    let eMin: number | null = null;
-
-    if (daySessions.length > 0) {
-      sMin = minuteOfLogicalDay(daySessions[0][SESSION_IDX.START_SEC] * 1000, d);
-      const last = daySessions[daySessions.length - 1];
-      eMin = minuteOfLogicalDay((last[SESSION_IDX.START_SEC] + last[SESSION_IDX.DURATION_SEC]) * 1000, d);
-    } else if (spMeta.workStartByDay[d] && spMeta.workEndByDay[d]) {
-      sMin = minuteOfLogicalDay(spMeta.workStartByDay[d], d);
-      eMin = minuteOfLogicalDay(spMeta.workEndByDay[d], d);
-    }
-
-    if (sMin !== null && eMin !== null && eMin >= sMin) {
-      const offsetMin = Math.round(diffMs / 60000);
-      const clampedStart = Math.max(offsetMin, Math.min(1440 + offsetMin, Math.round(sMin)));
-      const clampedEnd = Math.max(clampedStart, Math.min(1440 + offsetMin, Math.round(eMin)));
-      labels.push(d.slice(5));
-      startMin.push(clampedStart);
-      endMin.push(clampedEnd);
-      spanMin.push(clampedEnd - clampedStart);
-    }
-  }
-
-  return { labels, startMin, endMin, spanMin };
-}
-
 function buildYearOverview(
   year: string,
   store: MergedStoreData,
@@ -1298,13 +799,67 @@ function buildYearOverview(
   const monthTotalsMin: number[] = [];
   for (let m = 1; m <= 12; m++) {
     const key = `${year}-${String(m).padStart(2, '0')}`;
-    const fromDaily = monthMap.get(key) || 0;
-    const fromSummary = Math.round((store.summaries[key]?.workSec || 0) / 60);
     months.push(key);
-    monthTotalsMin.push(Math.max(fromDaily, fromSummary));
+    monthTotalsMin.push(Math.max(monthMap.get(key) || 0, Math.round((store.summaries[key]?.workSec || 0) / 60)));
   }
 
   return { year, months, monthTotalsMin, calendarCells, maxDayMin };
+}
+
+function buildCallouts(
+  sortedWork: SessionTuple[],
+  metrics: ReturnType<typeof computeSessionMetrics>,
+  dailyOnlyCount: number,
+  config: PluginConfig,
+): CalloutItem[] {
+  const callouts: CalloutItem[] = [];
+
+  if (sortedWork.length >= 4) {
+    const shortCount = sortedWork.filter((s) => s[SESSION_IDX.DURATION_SEC] < FRAGMENTED_SESSION_SEC).length;
+    const fragPct = Math.round((shortCount / sortedWork.length) * 100);
+    if (fragPct >= 50) {
+      callouts.push({ level: 'warning', text: `Fragmented focus: ${fragPct}% of logged sessions were under 15 minutes. Try batching small tasks.` });
+    } else if (metrics.deepWorkPct >= 60) {
+      callouts.push({ level: 'success', text: `Strong deep work: ${metrics.deepWorkPct}% of your tracked time was in sessions of ${config.deepWorkThresholdMinutes}m+.` });
+    }
+  }
+
+  if (metrics.longestSessionSec >= LONG_STRETCH_SEC) {
+    callouts.push({ level: 'warning', text: `Long stretch without a break: your longest uninterrupted session hit ${Math.round(metrics.longestSessionSec / 60)} min.` });
+  }
+
+  if (metrics.switchesPerHour >= 4 && sortedWork.length >= 4) {
+    callouts.push({ level: 'warning', text: `High context switching: ${metrics.switchesPerHour} task switches/hour.` });
+  }
+
+  const hourAgg = new Array(24).fill(0);
+  for (const s of sortedWork) {
+    hourAgg[new Date(s[SESSION_IDX.START_SEC] * 1000).getHours()] += s[SESSION_IDX.DURATION_SEC];
+  }
+  let bestStart = -1;
+  let bestSum = 0;
+  for (let h = 0; h <= 21; h++) {
+    const sum3 = hourAgg[h] + hourAgg[h + 1] + hourAgg[h + 2];
+    if (sum3 > bestSum) {
+      bestSum = sum3;
+      bestStart = h;
+    }
+  }
+  if (bestStart >= 0 && bestSum >= PEAK_WINDOW_MIN_SEC) {
+    callouts.push({
+      level: 'info',
+      text: `Peak focus window: ${String(bestStart).padStart(2, '0')}:00–${String(bestStart + 3).padStart(2, '0')}:00 (${Math.round(bestSum / 60)} min logged).`,
+    });
+  }
+
+  if (callouts.length === 0 && dailyOnlyCount > 0 && sortedWork.length === 0) {
+    callouts.push({
+      level: 'info',
+      text: 'Showing retroactive daily totals from Super Productivity. Session-level insights appear as you track tasks with this plugin enabled.',
+    });
+  }
+
+  return callouts;
 }
 
 function buildMarkdownReport(params: {
@@ -1322,12 +877,6 @@ function buildMarkdownReport(params: {
   completedTasksCount: number;
   topItems: TopTaskItem[];
 }): string {
-  const fmt = (min: number) => {
-    const r = Math.round(min);
-    const h = Math.floor(r / 60);
-    const m = r % 60;
-    return h <= 0 ? `${m}m` : m === 0 ? `${h}h` : `${h}h ${m}m`;
-  };
   const label =
     params.tab === 'today'
       ? params.rangeDays[0]
@@ -1340,9 +889,9 @@ function buildMarkdownReport(params: {
   const lines = [
     `## TimeQuantum Report — ${label}`,
     '',
-    `- **Total Focus:** ${fmt(params.totalWorkSec / 60)}`,
-    `- **Avg Daily Focus:** ${fmt(params.avgDailyMin)} (${params.activeDays} active day${params.activeDays === 1 ? '' : 's'})`,
-    `- **Breaks:** ${fmt(params.totalBreakSec / 60)} across ${params.breakCount} break${params.breakCount === 1 ? '' : 's'}`,
+    `- **Total Focus:** ${formatDurationMinutes(params.totalWorkSec / 60)}`,
+    `- **Avg Daily Focus:** ${formatDurationMinutes(params.avgDailyMin)} (${params.activeDays} active day${params.activeDays === 1 ? '' : 's'})`,
+    `- **Breaks:** ${formatDurationMinutes(params.totalBreakSec / 60)} across ${params.breakCount} break${params.breakCount === 1 ? '' : 's'}`,
     `- **Deep Work:** ${params.deepWorkPct}%`,
     `- **Context Switches:** ${params.taskSwitches}`,
     `- **Tasks Completed:** ${params.completedTasksCount}`,
@@ -1356,16 +905,12 @@ function buildMarkdownReport(params: {
   if (params.topItems.length > 0) {
     lines.push('', '### Top Breakdown');
     for (const item of params.topItems.slice(0, 5)) {
-      lines.push(`- ${item.label}: **${fmt(item.totalMin)}** (${item.pctOfTotal}%)`);
+      lines.push(`- ${item.label}: **${formatDurationMinutes(item.totalMin)}** (${item.pctOfTotal}%)`);
     }
   }
 
   return lines.join('\n');
 }
-
-// ---------------------------------------------------------------------------
-// Public entry point
-// ---------------------------------------------------------------------------
 
 export function computeAnalytics(
   store: MergedStoreData,
@@ -1404,16 +949,13 @@ export function computeAnalytics(
   for (const s of filteredSessions) {
     if (s[SESSION_IDX.KIND] !== SESSION_KIND.WORK) continue;
     const d = formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs);
-    if (allDaysSet.has(d)) {
-      sessionWorkByDay.set(d, (sessionWorkByDay.get(d) || 0) + s[SESSION_IDX.DURATION_SEC]);
-    }
+    if (allDaysSet.has(d)) sessionWorkByDay.set(d, (sessionWorkByDay.get(d) || 0) + s[SESSION_IDX.DURATION_SEC]);
   }
 
   const curPeriod = sumPeriodWorkSec(rangeDays, sessionWorkByDay, ctx);
   const prevPeriod = sumPeriodWorkSec(previousRangeDays, sessionWorkByDay, ctx);
   const spMeta = collectSpDailyMeta(sp, allDaysSet);
 
-  // Breaks: derived hybrid breaks + SP breakTime fallback on daily-only days
   const breaksInRange = deriveHybridBreaks(sessionsInRange, config.maxBreakGapMinutes, diffMs);
   const breaksInPrev = deriveHybridBreaks(sessionsInPrev, config.maxBreakGapMinutes, diffMs);
   const breakBuckets = new Array(BREAK_BUCKET_EDGES_SEC.length + 1).fill(0);
@@ -1436,7 +978,6 @@ export function computeAnalytics(
     breaksInPrev.reduce((sum, b) => sum + b.durationSec, 0) +
     prevPeriod.dailyOnlyDays.reduce((sum, d) => sum + Math.round((spMeta.breakSecByDay[d] || 0) / 1000), 0);
 
-  // Session metrics (+ rolled-up monthly summary fallback when no raw sessions exist)
   const metrics = computeSessionMetrics(sortedWork, config, diffMs);
   const monthKey = query.anchorDay.slice(0, 7);
   if (query.tab === 'month' && sortedWork.length === 0 && store.summaries[monthKey]) {
@@ -1453,9 +994,9 @@ export function computeAnalytics(
   const active = store.activeSession;
   const activeMatches = Boolean(
     active &&
-    query.anchorDay === formatDayKey(query.nowMs, diffMs) &&
-    rangeSet.has(query.anchorDay) &&
-    matchesFilters(active.taskId, active.projectId, ctx),
+      query.anchorDay === formatDayKey(query.nowMs, diffMs) &&
+      rangeSet.has(query.anchorDay) &&
+      matchesFilters(active.taskId, active.projectId, ctx),
   );
   const liveElapsedSec = activeMatches && active ? Math.max(0, Math.round((query.nowMs - active.startMs) / 1000)) : 0;
 
@@ -1535,18 +1076,8 @@ export function computeAnalytics(
     charts: {
       gantt: buildGanttData(rangeDays, filteredSessions, breaksInRange, activeMatches, ctx),
       dailyBars: buildDailyBars(rangeDays, curPeriod.dailyOnlyDays, sortedWork, sessionWorkByDay, ctx),
-      sessionHistogram: {
-        title: 'Session Length Distribution',
-        labels: SESSION_BUCKET_LABELS,
-        counts: metrics.buckets,
-        unit: 'sessions',
-      },
-      breakHistogram: {
-        title: 'Break Length Distribution',
-        labels: BREAK_BUCKET_LABELS,
-        counts: breakBuckets,
-        unit: 'breaks',
-      },
+      sessionHistogram: { title: 'Session Length Distribution', labels: SESSION_BUCKET_LABELS, counts: metrics.buckets, unit: 'sessions' },
+      breakHistogram: { title: 'Break Length Distribution', labels: BREAK_BUCKET_LABELS, counts: breakBuckets, unit: 'breaks' },
       hourHeatmap: buildHourHeatmap(rangeDays, sortedWork, ctx),
       estimateAccuracy,
       monthCalendar: { month: monthKey, cells: calCells, maxMinutes: calMaxMin },
