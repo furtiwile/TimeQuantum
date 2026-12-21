@@ -66,11 +66,14 @@ test('normalizePrefs handles invalid input, year tab, task grouping, and partial
   assert.deepEqual(normalizePrefs(null), DEFAULT_PREFS);
   assert.deepEqual(normalizePrefs('bad'), DEFAULT_PREFS);
 
-  const p = normalizePrefs({ activeTab: 'habits', groupBy: 'task', selectedProjectId: 'p1', selectedTagId: 't1', toggles: { showChartGantt: false } });
+  const p = normalizePrefs({ activeTab: 'habits', groupBy: 'task', selectedProjectId: 'p1', selectedTagId: 't1', hoverIdleRefreshSeconds: 90.4, toggles: { showChartGantt: false } });
   assert.equal(p.activeTab, 'habits');
   assert.equal(p.groupBy, 'task');
+  assert.equal(p.hoverIdleRefreshSeconds, 90);
   assert.equal(p.toggles.showChartGantt, false);
   assert.equal(p.toggles.showChartDailyBars, true);
+  assert.equal(normalizePrefs({ activeTab: 'year', hoverIdleRefreshSeconds: -5 }).hoverIdleRefreshSeconds, 0);
+  assert.equal(normalizePrefs({ hoverIdleRefreshSeconds: 99999 }).hoverIdleRefreshSeconds, 3600);
   assert.equal(normalizePrefs({ activeTab: 'year' }).activeTab, 'year');
 
   const fb = normalizePrefs({ activeTab: 'bad', groupBy: 'bad', selectedProjectId: 123, selectedTagId: null });

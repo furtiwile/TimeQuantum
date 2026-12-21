@@ -58,12 +58,18 @@ export function normalizePrefs(raw: unknown): UiPreferences {
       }
     }
   }
+  const rawIdle = r.hoverIdleRefreshSeconds;
+  const hoverIdleRefreshSeconds =
+    typeof rawIdle === 'number' && Number.isFinite(rawIdle)
+      ? Math.min(3600, Math.max(0, Math.round(rawIdle)))
+      : DEFAULT_PREFS.hoverIdleRefreshSeconds;
   return {
     schema: 1,
     activeTab,
     groupBy,
     selectedProjectId: typeof r.selectedProjectId === 'string' ? r.selectedProjectId : 'all',
     selectedTagId: typeof r.selectedTagId === 'string' ? r.selectedTagId : 'all',
+    hoverIdleRefreshSeconds,
     toggles,
   };
 }

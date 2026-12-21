@@ -140,6 +140,7 @@ export interface UiPreferences {
   groupBy: GroupByMode;
   selectedProjectId: string;
   selectedTagId: string;
+  hoverIdleRefreshSeconds: number;
   toggles: VisualToggles;
 }
 
@@ -149,6 +150,7 @@ export const DEFAULT_PREFS: UiPreferences = {
   groupBy: 'project',
   selectedProjectId: 'all',
   selectedTagId: 'all',
+  hoverIdleRefreshSeconds: 180,
   toggles: { ...DEFAULT_TOGGLES },
 };
 

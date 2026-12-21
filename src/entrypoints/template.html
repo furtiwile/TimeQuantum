@@ -291,6 +291,14 @@
             <legend>Insights & KPIs</legend>
             <div id="tiInsightToggles" class="ti-toggle-grid"></div>
           </fieldset>
+          <fieldset>
+            <legend>Live Chart Refresh</legend>
+            <div class="field">
+              <label for="tiHoverIdleSeconds">Force-refresh hovered chart after idle (seconds)</label>
+              <input id="tiHoverIdleSeconds" type="number" min="0" max="3600" step="10" />
+              <p class="field-hint">0 = wait until your mouse leaves the chart.</p>
+            </div>
+          </fieldset>
           <div class="actions">
             <button type="submit" class="btn-primary">Done</button>
           </div>
