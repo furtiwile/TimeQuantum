@@ -21,6 +21,7 @@ import type {
   FocusTrendData,
   GanttData,
   GanttSegment,
+  HabitAnalyticsData,
   HistogramData,
   HourHeatmapData,
   MonthCalendarData,
@@ -566,6 +567,33 @@ function buildYearMonthlyBarsOption(data: YearOverviewData, theme: ChartTheme): 
   };
 }
 
+function buildHabitsOption(data: HabitAnalyticsData, theme: ChartTheme): echarts.EChartsCoreOption {
+  const showZoom = data.days.length > 10;
+  const series = data.items.slice(0, 8).map((item) => ({
+    name: item.isStopwatch ? `${item.title} (min)` : item.title,
+    type: 'bar',
+    data: item.values,
+    emphasis: { focus: 'series' },
+  }));
+
+  return {
+    animationDuration: 200,
+    textStyle: { fontFamily: theme.fontFamily, color: theme.text },
+    tooltip: { ...baseTooltip(theme), trigger: 'axis', axisPointer: { type: 'shadow' } },
+    legend: { type: 'scroll', top: 0, textStyle: { color: theme.textMuted } },
+    grid: { top: 34, right: 20, bottom: showZoom ? 48 : 28, left: 44 },
+    xAxis: { type: 'category', data: data.days.map((d) => d.slice(5)), axisLabel: { color: theme.textMuted }, axisLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'value', minInterval: 1, axisLabel: { color: theme.textMuted }, splitLine: { lineStyle: { color: theme.divider } } },
+    dataZoom: showZoom
+      ? [
+          { type: 'inside', xAxisIndex: 0 },
+          { type: 'slider', xAxisIndex: 0, height: 18, bottom: 8, borderColor: theme.divider, textStyle: { color: theme.textMuted } },
+        ]
+      : undefined,
+    series,
+  };
+}
+
 export function createEChartsAdapter(): ChartAdapter {
   return {
     mountGantt: (el, data, theme) => createManagedChart(el, data, theme, buildGanttOption),
@@ -584,5 +612,6 @@ export function createEChartsAdapter(): ChartAdapter {
     mountYearMonthlyBars: (el, data, theme) => createManagedChart(el, data, theme, buildYearMonthlyBarsOption),
     mountYearCalendar: (el, data, theme) =>
       createManagedChart(el, data, theme, (d, t) => buildCalendarHeatmapOption(d.year, d.calendarCells, d.maxDayMin, 16, true, t)),
+    mountHabits: (el, data, theme) => createManagedChart(el, data, theme, buildHabitsOption),
   };
 }

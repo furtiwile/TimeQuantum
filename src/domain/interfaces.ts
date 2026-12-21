@@ -1,4 +1,4 @@
-import type { ViewTab } from './types';
+import type { HabitRecord, ViewTab } from './types';
 
 // ---------------------------------------------------------------------------
 // Segregated infrastructure ports (Interface Segregation Principle)
@@ -66,6 +66,7 @@ export interface SpDataInput {
   archivedTasks: TaskLike[];
   projects: ProjectLike[];
   tags: TagLike[];
+  simpleCounters?: Record<string, HabitRecord>;
   workContextWorkStart?: Record<string, number>;
   workContextWorkEnd?: Record<string, number>;
   workContextBreakTime?: Record<string, number>;
@@ -213,6 +214,27 @@ export interface YearOverviewData {
   maxDayMin: number;
 }
 
+export interface HabitAnalyticsItem {
+  id: string;
+  title: string;
+  type: string;
+  isStopwatch: boolean;
+  isEnabled: boolean;
+  activeDays: number;
+  totalValue: number;
+  currentStreak: number;
+  bestStreak: number;
+  avgFocusOnActiveMin: number | null;
+  avgFocusOnInactiveMin: number | null;
+  focusDeltaMin: number | null;
+  values: number[];
+}
+
+export interface HabitAnalyticsData {
+  days: string[];
+  items: HabitAnalyticsItem[];
+}
+
 export interface CalloutItem {
   level: 'info' | 'success' | 'warning';
   text: string;
@@ -286,6 +308,7 @@ export interface AnalyticsResult {
     focusRatio: FocusRatioData;
     workdayDrift: WorkdayDriftData;
     yearOverview: YearOverviewData;
+    habits: HabitAnalyticsData;
   };
   activityLog: ActivityLogEntry[];
 }
@@ -335,4 +358,5 @@ export interface ChartAdapter {
   mountWorkdayDrift(el: HTMLElement, data: WorkdayDriftData, theme: ChartTheme): ChartHandle<WorkdayDriftData>;
   mountYearMonthlyBars(el: HTMLElement, data: YearOverviewData, theme: ChartTheme): ChartHandle<YearOverviewData>;
   mountYearCalendar(el: HTMLElement, data: YearOverviewData, theme: ChartTheme): ChartHandle<YearOverviewData>;
+  mountHabits(el: HTMLElement, data: HabitAnalyticsData, theme: ChartTheme): ChartHandle<HabitAnalyticsData>;
 }

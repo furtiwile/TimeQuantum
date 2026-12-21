@@ -42,6 +42,14 @@ export interface MonthlySummary {
   hourTotalsSec: number[];
 }
 
+export interface HabitRecord {
+  id: string;
+  title: string;
+  type: string;
+  isEnabled?: boolean;
+  countOnDay: Record<string, number>;
+}
+
 export interface DeviceBlob {
   schema: 1;
   deviceId: string;
@@ -50,6 +58,8 @@ export interface DeviceBlob {
   summaries: Record<string, MonthlySummary>;
   taskTitles: Record<string, string>;
   projectTitles: Record<string, string>;
+  habits?: Record<string, HabitRecord>;
+  deletedHabitIds?: string[];
   activeSession?: ActiveSessionCheckpoint | null;
 }
 
@@ -89,6 +99,7 @@ export interface VisualToggles {
   showChartFocusRatio: boolean;
   showChartWorkdayDrift: boolean;
   showChartYearOverview: boolean;
+  showChartHabits: boolean;
   showInsightContextSwitches: boolean;
   showInsightDeepWork: boolean;
   showInsightCallouts: boolean;
@@ -111,6 +122,7 @@ export const DEFAULT_TOGGLES: VisualToggles = {
   showChartFocusRatio: true,
   showChartWorkdayDrift: true,
   showChartYearOverview: true,
+  showChartHabits: true,
   showInsightContextSwitches: true,
   showInsightDeepWork: true,
   showInsightCallouts: true,
@@ -119,7 +131,7 @@ export const DEFAULT_TOGGLES: VisualToggles = {
   showInsightMarkdownReport: true,
 };
 
-export type ViewTab = 'today' | 'week' | 'month' | 'year';
+export type ViewTab = 'today' | 'week' | 'month' | 'year' | 'habits';
 export type GroupByMode = 'project' | 'tag' | 'task';
 
 export interface UiPreferences {
@@ -145,6 +157,8 @@ export interface MergedStoreData {
   summaries: Record<string, MonthlySummary>;
   taskTitles: Record<string, string>;
   projectTitles: Record<string, string>;
+  habits: Record<string, HabitRecord>;
+  deletedHabitIds: string[];
   activeSession: ActiveSessionCheckpoint | null;
   deviceCount: number;
   pendingRollupCount: number;
@@ -159,6 +173,8 @@ export interface BackupPayload {
   summaries: Record<string, MonthlySummary>;
   taskTitles: Record<string, string>;
   projectTitles: Record<string, string>;
+  habits?: Record<string, HabitRecord>;
+  deletedHabitIds?: string[];
 }
 
 export interface DayContext {
@@ -178,7 +194,10 @@ export type HostMessage =
   | { type: 'savePrefs'; prefs: UiPreferences }
   | { type: 'importBackup'; payload: BackupPayload }
   | { type: 'pruneNow' }
-  | { type: 'exportBackup' };
+  | { type: 'exportBackup' }
+  | { type: 'deleteHabit'; habitId: string }
+  | { type: 'restoreHabit'; habitId: string }
+  | { type: 'deleteDisabledHabits' };
 
 export const STORAGE_KEYS = {
   DEVICE_KEY_PREFIX: 'ti:dev:',

@@ -10,7 +10,7 @@ import {
   STORAGE_KEYS,
   UiPreferences,
 } from '../domain/types';
-import { createEmptyDeviceBlob, normalizeConfig, normalizePrefs, parseDeviceBlob } from '../domain/config';
+import { createEmptyDeviceBlob, normalizeConfig, normalizePrefs, parseDeviceBlob, sanitizeHabitsMap } from '../domain/config';
 import { formatDayKey } from '../domain/time';
 import {
   WATCHED_BREAK_ACTIONS,
@@ -23,8 +23,12 @@ import {
 import {
   applyRetentionRollup,
   buildBackupPayload,
+  deleteDisabledHabitsFromBlob,
+  deleteHabitFromBlob,
   getDueAutoBackupMonth,
   mergeBackupIntoBlob,
+  mergeHabits,
+  restoreHabitInBlob,
 } from '../application/retentionService';
 import { serializeBackupJson } from '../application/exportService';
 import {
@@ -167,8 +171,28 @@ async function maybePromptAutoMonthlyBackup(): Promise<void> {
   });
 }
 
+async function syncHabitsSnapshot(): Promise<boolean> {
+  if (typeof PluginAPI.getAppState !== 'function') return false;
+  try {
+    const state = await PluginAPI.getAppState();
+    const incoming = sanitizeHabitsMap(state?.simpleCounters);
+    if (Object.keys(incoming).length === 0) return false;
+    const { merged, changed } = mergeHabits(ownBlob.habits || {}, incoming, new Set(ownBlob.deletedHabitIds || []));
+    if (changed) {
+      ownBlob.habits = merged;
+      ownBlob.updatedAt = Date.now();
+    }
+    return changed;
+  } catch {
+    return false;
+  }
+}
+
 async function buildHostSnapshot(): Promise<HostSnapshot> {
   await Promise.all([refreshConfig(), refreshDayContext(), refreshPrefs()]);
+  if (await syncHabitsSnapshot()) {
+    await enqueuePersistOwnBlob();
+  }
   const store = await loadMergedStore(PluginAPI, deviceId, ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs);
   return { config, prefs, dayContext, store };
 }
@@ -204,6 +228,7 @@ if (PluginAPI.Hooks.DAY_CHANGE) {
   PluginAPI.registerHook(PluginAPI.Hooks.DAY_CHANGE, async ({ todayStr }) => {
     if (todayStr) dayContext = { ...dayContext, todayStr };
     await refreshDayContext();
+    if (await syncHabitsSnapshot()) await enqueuePersistOwnBlob();
     await maybePromptAutoMonthlyBackup();
   });
 }
@@ -248,6 +273,25 @@ if (typeof PluginAPI.onMessage === 'function') {
         return { ok: true, rolledUp, snapshot: await buildHostSnapshot() };
       }
 
+      case 'deleteHabit': {
+        deleteHabitFromBlob(ownBlob, msg.habitId);
+        await enqueuePersistOwnBlob();
+        return { ok: true, snapshot: await buildHostSnapshot() };
+      }
+
+      case 'restoreHabit': {
+        restoreHabitInBlob(ownBlob, msg.habitId);
+        await syncHabitsSnapshot();
+        await enqueuePersistOwnBlob();
+        return { ok: true, snapshot: await buildHostSnapshot() };
+      }
+
+      case 'deleteDisabledHabits': {
+        const removed = deleteDisabledHabitsFromBlob(ownBlob);
+        if (removed > 0) await enqueuePersistOwnBlob();
+        return { ok: true, removed, snapshot: await buildHostSnapshot() };
+      }
+
       default:
         return { ok: false, error: 'Unknown message type' };
     }
@@ -280,6 +324,9 @@ const init = async (): Promise<void> => {
     if (recoverOrphanedSession(ownBlob, byId, config)) needsSave = true;
   }
   if (applyRetentionRollup(ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs) > 0) {
+    needsSave = true;
+  }
+  if (await syncHabitsSnapshot()) {
     needsSave = true;
   }
 

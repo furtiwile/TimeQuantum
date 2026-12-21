@@ -10,6 +10,7 @@ import {
   VisualToggles,
 } from '../domain/types';
 import type { AnalyticsResult, ChartAdapter, ChartHandle, SpDataInput } from '../domain/interfaces';
+import { sanitizeHabitsMap } from '../domain/config';
 import {
   addDays,
   formatClockFromMinutes,
@@ -43,6 +44,7 @@ const CHART_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> = [
   ['showChartEstimateAccuracy', 'Estimate vs. actual accuracy'],
   ['showChartMonthCalendar', 'Monthly calendar heatmap (Month tab)'],
   ['showChartYearOverview', 'Year overview (Year tab)'],
+  ['showChartHabits', 'Habits & focus correlation'],
 ];
 
 const INSIGHT_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> = [
@@ -174,6 +176,7 @@ async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
     archivedTasks,
     projects: projects as SpDataInput['projects'],
     tags,
+    simpleCounters: sanitizeHabitsMap(appState?.simpleCounters),
     workContextWorkStart: workCtx?.workStart,
     workContextWorkEnd: workCtx?.workEnd,
     workContextBreakTime: workCtx?.breakTime,
@@ -222,6 +225,9 @@ function structuralSignatureFromResult(res: AnalyticsResult): string {
     ganttRows: res.charts.gantt.rows.length,
     ganttLive: res.charts.gantt.isLive,
     hasTopTasks: res.charts.topTasks.items.length > 0,
+    hasHabits: res.charts.habits.items.length > 0,
+    disabledHabitCount: res.charts.habits.items.filter((h) => !h.isEnabled).length,
+    deletedHabitCount: snapshot.store.deletedHabitIds.length,
     hasDrift: res.charts.workdayDrift.labels.length > 0,
     hasEst: res.charts.estimateAccuracy.items.length > 0,
     hasDeepBadge: res.charts.fatigueCurve.avgBreakAfterDeepMin !== null,
@@ -248,6 +254,7 @@ function updateMountedChartsInPlace(res: AnalyticsResult): void {
     fatigueCurve: res.charts.fatigueCurve,
     workdayDrift: res.charts.workdayDrift,
     estimateAccuracy: res.charts.estimateAccuracy,
+    habits: res.charts.habits,
   };
   for (const [key, handle] of mountedChartMap.entries()) {
     if (key in dataByKey) handle.update(dataByKey[key], theme);
@@ -283,7 +290,7 @@ function syncToolbarUi(): void {
     label.textContent = anchorDay === snapshot.dayContext.todayStr ? `Today (${anchorDay.slice(5)})` : anchorDay;
   } else if (tab === 'week') {
     label.textContent = `${addDays(anchorDay, -6).slice(5)} – ${anchorDay.slice(5)}`;
-  } else if (tab === 'month') {
+  } else if (tab === 'month' || tab === 'habits') {
     label.textContent = anchorDay.slice(0, 7);
   } else {
     label.textContent = anchorDay.slice(0, 4);
@@ -298,6 +305,19 @@ function renderKpis(res: AnalyticsResult, toggles: VisualToggles): void {
     card.append(el('div', 'text-muted text-sm', label), el('div', 'ti-kpi-value', value), el('div', 'ti-kpi-sub', sub));
     host.append(card);
   };
+
+  if (snapshot?.prefs.activeTab === 'habits') {
+    const items = res.charts.habits.items;
+    const enabledCount = items.filter((h) => h.isEnabled).length;
+    const disabledCount = items.length - enabledCount;
+    const bestStreak = items.reduce((max, h) => Math.max(max, h.bestStreak), 0);
+    const activeEntries = items.reduce((sum, h) => sum + h.activeDays, 0);
+    addCard('Total Habits', String(items.length), `${snapshot.store.deletedHabitIds.length} deleted / ignored`);
+    addCard('Active', String(enabledCount), `${activeEntries} active day-entries this month`);
+    addCard('Disabled', String(disabledCount), disabledCount > 0 ? 'Safe to remove below' : 'None disabled');
+    addCard('Best Streak', `${bestStreak}d`, 'Across tracked habits');
+    return;
+  }
 
   const t = res.totals;
   const cmp = res.insights.periodComparison;
@@ -364,7 +384,7 @@ function renderLiveBanner(): void {
 function renderCallouts(res: AnalyticsResult, toggles: VisualToggles): void {
   const host = $('tiCallouts');
   host.replaceChildren();
-  if (!toggles.showInsightCallouts) return;
+  if (!toggles.showInsightCallouts || snapshot?.prefs.activeTab === 'habits') return;
   for (const c of res.insights.callouts) {
     const cls = c.level === 'warning' ? 'callout callout--warning' : c.level === 'success' ? 'callout callout--success' : 'callout';
     const box = el('div', cls);
@@ -375,11 +395,149 @@ function renderCallouts(res: AnalyticsResult, toggles: VisualToggles): void {
   }
 }
 
+async function handleHabitAction(msg: HostMessage, successMsg: string): Promise<void> {
+  try {
+    const res = await sendHostMessage<{ ok: boolean; snapshot: HostSnapshot }>(msg);
+    snapshot = res.snapshot;
+    renderAll();
+    PluginAPI.showSnack({ msg: successMsg, type: 'SUCCESS' });
+  } catch (err) {
+    PluginAPI.showSnack({ msg: `Habit action failed: ${String(err)}`, type: 'ERROR' });
+  }
+}
+
+function buildHabitsTable(items: AnalyticsResult['charts']['habits']['items']): HTMLElement {
+  const wrap = el('div', 'ti-table-scroll');
+  const table = el('table', 'ti-table');
+  const hr = el('tr');
+  for (const lbl of ['Habit', 'Status', 'Active Days', 'Total', 'Streak / Best', 'Avg Focus (On / Off)', 'Delta', '']) {
+    hr.append(el('th', '', lbl));
+  }
+  const thead = el('thead');
+  thead.append(hr);
+  const tbody = el('tbody');
+  for (const h of items) {
+    const tr = el('tr');
+    const totalLabel = h.isStopwatch ? formatDurationSeconds(h.totalValue * 60) : String(h.totalValue);
+    const onLabel = h.avgFocusOnActiveMin !== null ? formatDurationSeconds(h.avgFocusOnActiveMin * 60) : '—';
+    const offLabel = h.avgFocusOnInactiveMin !== null ? formatDurationSeconds(h.avgFocusOnInactiveMin * 60) : '—';
+    const deltaLabel = h.focusDeltaMin !== null ? `${h.focusDeltaMin > 0 ? '+' : ''}${h.focusDeltaMin}m` : '—';
+
+    const statusTd = el('td');
+    statusTd.append(el('span', 'chip text-sm', h.isEnabled ? 'Active' : 'Disabled'));
+
+    const actionTd = el('td');
+    const delBtn = el('button', 'btn-icon btn-danger');
+    delBtn.type = 'button';
+    delBtn.title = `Delete "${h.title}"`;
+    delBtn.setAttribute('aria-label', `Delete ${h.title}`);
+    const icon = el('span', 'material-icons', 'delete');
+    icon.setAttribute('aria-hidden', 'true');
+    delBtn.append(icon);
+    delBtn.addEventListener('click', () => {
+      void handleHabitAction({ type: 'deleteHabit', habitId: h.id }, `Deleted habit "${h.title}".`);
+    });
+    actionTd.append(delBtn);
+
+    tr.append(
+      el('td', '', h.title),
+      statusTd,
+      el('td', '', String(h.activeDays)),
+      el('td', '', totalLabel),
+      el('td', '', `${h.currentStreak} / ${h.bestStreak}`),
+      el('td', '', `${onLabel} / ${offLabel}`),
+      el('td', '', deltaLabel),
+      actionTd,
+    );
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  wrap.append(table);
+  return wrap;
+}
+
+function renderHabitsCard(
+  host: HTMLElement,
+  res: AnalyticsResult,
+  theme: ReturnType<typeof readThemeFromCss>,
+  isDedicatedTab: boolean,
+): void {
+  const items = res.charts.habits.items;
+  const disabledCount = items.filter((h) => !h.isEnabled).length;
+  const card = el('div', 'card ti-span-12');
+  const head = el('div', 'ti-card-head');
+  const titleGroup = el('div', 'row');
+  titleGroup.append(
+    el('h2', '', 'Habits & Focus Correlation'),
+    el('span', 'chip text-sm', `${items.length} habit${items.length === 1 ? '' : 's'}`),
+  );
+  const actions = el('div', 'row');
+  if (disabledCount > 0) {
+    const rmBtn = el('button', 'btn-outline', `Remove disabled (${disabledCount})`);
+    rmBtn.type = 'button';
+    rmBtn.addEventListener('click', () => {
+      void handleHabitAction({ type: 'deleteDisabledHabits' }, `Removed ${disabledCount} disabled habit${disabledCount === 1 ? '' : 's'}.`);
+    });
+    actions.append(rmBtn);
+  }
+  if (!isDedicatedTab) {
+    const manageBtn = el('button', 'btn-text', 'Open Habits tab');
+    manageBtn.type = 'button';
+    manageBtn.addEventListener('click', () => {
+      if (!snapshot) return;
+      snapshot.prefs.activeTab = 'habits';
+      renderAll();
+      void savePrefs();
+    });
+    actions.append(manageBtn);
+  }
+  head.append(titleGroup, actions);
+  card.append(head);
+
+  if (items.length === 0) {
+    card.append(el('p', 'text-muted text-sm', 'No Simple Counters / Habits logged yet. Track habits in Super Productivity to save them long-term and compare them with your focus time.'));
+  } else {
+    const box = el('div', isDedicatedTab ? 'ti-chart-box ti-chart-box--tall' : 'ti-chart-box');
+    card.append(box);
+    mountedChartMap.set('habits', chartAdapter.mountHabits(box, res.charts.habits, theme));
+    card.append(buildHabitsTable(items));
+  }
+  host.append(card);
+
+  if (isDedicatedTab && snapshot && snapshot.store.deletedHabitIds.length > 0) {
+    const deletedCard = el('div', 'card ti-span-12');
+    const delHead = el('div', 'ti-card-head');
+    delHead.append(
+      el('h2', '', 'Deleted / Ignored Habits'),
+      el('span', 'chip text-sm', String(snapshot.store.deletedHabitIds.length)),
+    );
+    const list = el('ul', 'list');
+    for (const id of snapshot.store.deletedHabitIds) {
+      const li = el('li', 'list-item');
+      li.append(el('span', 'grow text-sm', id));
+      const restoreBtn = el('button', 'btn-outline', 'Restore');
+      restoreBtn.type = 'button';
+      restoreBtn.addEventListener('click', () => {
+        void handleHabitAction({ type: 'restoreHabit', habitId: id }, `Restored habit "${id}".`);
+      });
+      li.append(restoreBtn);
+      list.append(li);
+    }
+    deletedCard.append(delHead, el('p', 'text-muted text-sm', 'Deleted habits are suppressed across syncs and devices. Restore one to resume tracking it.'), list);
+    host.append(deletedCard);
+  }
+}
+
 function renderCharts(res: AnalyticsResult, toggles: VisualToggles): void {
   disposeCharts();
   const host = $('tiCharts');
   host.replaceChildren();
   const theme = readThemeFromCss();
+
+  if (snapshot?.prefs.activeTab === 'habits') {
+    renderHabitsCard(host, res, theme, true);
+    return;
+  }
 
   const makeChartCard = (title: string, spanCls: string, boxCls: string, badge?: string): HTMLElement => {
     const card = el('div', `card ${spanCls}`);
@@ -467,6 +625,10 @@ function renderCharts(res: AnalyticsResult, toggles: VisualToggles): void {
     }
   }
 
+  if (toggles.showChartHabits) {
+    renderHabitsCard(host, res, theme, false);
+  }
+
   if (toggles.showChartEstimateAccuracy) {
     const badge = res.charts.estimateAccuracy.items.length > 0 ? `Avg ${res.charts.estimateAccuracy.overallVariancePct > 0 ? '+' : ''}${res.charts.estimateAccuracy.overallVariancePct}%` : 'No estimates';
     const card = el('div', 'card ti-span-12');
@@ -486,7 +648,7 @@ function renderCharts(res: AnalyticsResult, toggles: VisualToggles): void {
 
 function renderActivityLog(res: AnalyticsResult, toggles: VisualToggles): void {
   const host = $('tiActivityLog');
-  if (!toggles.showChartActivityLog) {
+  if (!toggles.showChartActivityLog || snapshot?.prefs.activeTab === 'habits') {
     host.classList.add('hidden');
     host.replaceChildren();
     return;
@@ -546,7 +708,7 @@ function renderActivityLog(res: AnalyticsResult, toggles: VisualToggles): void {
 
 function renderReportCard(res: AnalyticsResult, toggles: VisualToggles): void {
   const host = $('tiReportCard');
-  if (!toggles.showInsightMarkdownReport) {
+  if (!toggles.showInsightMarkdownReport || snapshot?.prefs.activeTab === 'habits') {
     host.classList.add('hidden');
     host.replaceChildren();
     return;

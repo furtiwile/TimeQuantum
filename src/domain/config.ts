@@ -3,6 +3,7 @@ import {
   DEFAULT_PREFS,
   DEFAULT_TOGGLES,
   DeviceBlob,
+  HabitRecord,
   PluginConfig,
   SESSION_KIND,
   SessionTuple,
@@ -42,7 +43,7 @@ export function normalizePrefs(raw: unknown): UiPreferences {
   }
   const r = raw as Partial<UiPreferences>;
   const activeTab =
-    r.activeTab === 'today' || r.activeTab === 'week' || r.activeTab === 'month' || r.activeTab === 'year'
+    r.activeTab === 'today' || r.activeTab === 'week' || r.activeTab === 'month' || r.activeTab === 'year' || r.activeTab === 'habits'
       ? r.activeTab
       : DEFAULT_PREFS.activeTab;
   const groupBy =
@@ -76,6 +77,8 @@ export function createEmptyDeviceBlob(deviceId: string): DeviceBlob {
     summaries: {},
     taskTitles: {},
     projectTitles: {},
+    habits: {},
+    deletedHabitIds: [],
     activeSession: null,
   };
 }
@@ -104,6 +107,36 @@ export function sanitizeStringMap(raw: unknown): Record<string, string> {
   return out;
 }
 
+export function sanitizeStringArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return Array.from(new Set(raw.filter((v): v is string => typeof v === 'string' && v.length > 0)));
+}
+
+export function sanitizeHabitsMap(raw: unknown): Record<string, HabitRecord> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, HabitRecord> = {};
+  for (const [id, item] of Object.entries(raw as Record<string, unknown>)) {
+    if (!item || typeof item !== 'object') continue;
+    const h = item as Partial<HabitRecord>;
+    const countOnDay: Record<string, number> = {};
+    if (h.countOnDay && typeof h.countOnDay === 'object') {
+      for (const [d, v] of Object.entries(h.countOnDay as Record<string, unknown>)) {
+        if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+          countOnDay[d] = v;
+        }
+      }
+    }
+    out[id] = {
+      id: typeof h.id === 'string' && h.id ? h.id : id,
+      title: typeof h.title === 'string' && h.title ? h.title : id,
+      type: typeof h.type === 'string' && h.type ? h.type : 'ClickCounter',
+      isEnabled: typeof h.isEnabled === 'boolean' ? h.isEnabled : true,
+      countOnDay,
+    };
+  }
+  return out;
+}
+
 export function parseDeviceBlob(raw: string | null, fallbackDeviceId: string): DeviceBlob {
   if (!raw) return createEmptyDeviceBlob(fallbackDeviceId);
   try {
@@ -118,6 +151,8 @@ export function parseDeviceBlob(raw: string | null, fallbackDeviceId: string): D
       summaries: parsed.summaries && typeof parsed.summaries === 'object' ? parsed.summaries : {},
       taskTitles: sanitizeStringMap(parsed.taskTitles),
       projectTitles: sanitizeStringMap(parsed.projectTitles),
+      habits: sanitizeHabitsMap(parsed.habits),
+      deletedHabitIds: sanitizeStringArray(parsed.deletedHabitIds),
       activeSession: parsed.activeSession ?? null,
     };
   } catch {
