@@ -7,7 +7,6 @@ import { sendHostMessage } from './hostClient';
 
 export const CHART_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> = [
   ['showChartGantt', 'Daily / 7-day Gantt timeline'],
-  ['showChartActivityLog', 'Detailed activity log table'],
   ['showChartDailyBars', 'Stacked daily bar chart (with goal line)'],
   ['showChartFocusRatio', 'Focus ratio donut (deep / shallow / break / idle)'],
   ['showChartTopTasks', 'Top tasks / time sinks leaderboard'],

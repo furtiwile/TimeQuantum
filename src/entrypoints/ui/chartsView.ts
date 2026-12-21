@@ -79,6 +79,11 @@ export function renderCharts(
   disposeCharts(mountedChartMap);
   const host = $('tiCharts');
   host.replaceChildren();
+  if (snapshot.prefs.activeTab === 'activity') {
+    host.classList.add('hidden');
+    return;
+  }
+  host.classList.remove('hidden');
   const theme = readThemeFromCss();
 
   if (snapshot.prefs.activeTab === 'habits') {

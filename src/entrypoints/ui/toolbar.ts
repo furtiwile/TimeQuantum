@@ -37,7 +37,7 @@ export function syncToolbarUi(snapshot: HostSnapshot, anchorDay: string): void {
         : formatDisplayDate(anchorDay);
   } else if (tab === 'week') {
     label.textContent = `${formatDisplayDate(addDays(anchorDay, -6))} – ${formatDisplayDate(anchorDay)}`;
-  } else if (tab === 'month' || tab === 'habits') {
+  } else if (tab === 'month' || tab === 'activity' || tab === 'habits') {
     label.textContent = formatDisplayMonth(anchorDay.slice(0, 7));
   } else {
     label.textContent = anchorDay.slice(0, 4);
