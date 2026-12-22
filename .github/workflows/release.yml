@@ -1,0 +1,116 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Check manifest version
+        id: check
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./manifest.json').version")
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version format in manifest.json: '$VERSION' (expected numeric X.Y.Z)"
+            exit 1
+          fi
+
+          if [ "$VERSION" != "$PKG_VERSION" ]; then
+            echo "Version mismatch: manifest.json ($VERSION) != package.json ($PKG_VERSION)"
+            exit 1
+          fi
+
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "Release tag ${TAG} already exists; skipping release."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "New version detected: ${TAG}"
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build plugin ZIP
+        run: npm run build
+
+      - name: Compute SHA-256 & write summary
+        id: meta
+        if: steps.check.outputs.should_release == 'true'
+        shell: bash
+        run: |
+          VERSION="${{ steps.check.outputs.version }}"
+          ZIP="dist/time-quantum-v${VERSION}.zip"
+          SHA256=$(sha256sum "$ZIP" | awk '{print $1}')
+          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "$SHA256  time-quantum-v${VERSION}.zip" > "${ZIP}.sha256"
+
+          {
+            echo "### Release v${VERSION}"
+            echo ""
+            echo "**SHA-256:** \`${SHA256}\`"
+            echo ""
+            echo "\`\`\`json"
+            echo "{"
+            echo "  \"name\": \"TimeQuantum\","
+            echo "  \"shortDescription\": \"Real-time session, break, habit, and compressed task-note tracking with Today, 7-Day, Month, Year, Activity, and Habits analytics powered by local ECharts.\","
+            echo "  \"url\": \"https://github.com/furtiwile/TimeQuantum\","
+            echo "  \"author\": \"furtiwile\","
+            echo "  \"authorUrl\": \"https://github.com/furtiwile\","
+            echo "  \"id\": \"time-quantum\","
+            echo "  \"release\": {"
+            echo "    \"version\": \"${VERSION}\","
+            echo "    \"downloadUrl\": \"https://github.com/furtiwile/TimeQuantum/releases/download/v${VERSION}/time-quantum-v${VERSION}.zip\","
+            echo "    \"sha256\": \"${SHA256}\""
+            echo "  }"
+            echo "}"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish GitHub Release
+        if: steps.check.outputs.should_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.check.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          files: |
+            ${{ steps.meta.outputs.zip }}
+            ${{ steps.meta.outputs.zip }}.sha256
+          body: |
+            Install in Super Productivity: **Settings → Plugins → Community → Install from file**
+
+            **SHA-256:** `${{ steps.meta.outputs.sha256 }}`
+          generate_release_notes: true

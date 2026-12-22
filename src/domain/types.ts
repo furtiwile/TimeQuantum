@@ -215,6 +215,9 @@ export const STORAGE_KEYS = {
   LAST_AUTO_BACKUP_KEY: 'ti_last_auto_backup_month_v1',
 } as const;
 
-export const PLUGIN_VERSION = '0.1.0';
+declare const __PLUGIN_VERSION__: string | undefined;
+
+export const PLUGIN_VERSION =
+  typeof __PLUGIN_VERSION__ === 'string' ? __PLUGIN_VERSION__ : '0.0.0-dev';
 export const SESSION_BUCKET_EDGES_SEC = [300, 900, 1500, 2700, 3600, 5400];
 export const BREAK_BUCKET_EDGES_SEC = [120, 300, 900, 1800, 3600];

@@ -229,3 +229,12 @@ TimeQuantum/
 - **Synchronous `onUnload`:** Super Productivity does not await promises returned from `onUnload`, so `plugin.ts` clears the heartbeat timer and fires the final `persistDataSynced` synchronously.
 - **Single-writer persistence:** Only `plugin.js` writes to `persistDataSynced`. `ui.ts` sends mutations via `onMessage` to avoid host/iframe write races.
 - **Version bumps:** Keep `version` in sync between `package.json` and `manifest.json`.
+
+---
+
+## License
+
+Copyright (C) 2026 **furtiwile**
+
+This program is free software: you can redistribute it and/or modify it under the terms of the **GNU Affero General Public License** as published by the Free Software Foundation, version 3 (`AGPL-3.0-only`). See [LICENSE](LICENSE) for the full text.
+
