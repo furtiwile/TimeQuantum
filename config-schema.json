@@ -70,6 +70,14 @@
       "description": "Reference lines drawn on the Workday Start / End Drift chart.",
       "enum": ["avg", "median", "earliest_latest", "p25_p75", "none"],
       "default": "avg"
+    },
+    "ganttPaddingMinutes": {
+      "type": "integer",
+      "title": "Gantt edge padding threshold (minutes)",
+      "description": "Adds 30m breathing room on the Gantt X-axis when the first or last activity is closer than this many minutes to the rounded hour. Set to 0 for exact hour floor/ceil.",
+      "minimum": 0,
+      "maximum": 60,
+      "default": 15
     }
   },
   "required": []

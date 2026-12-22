@@ -130,6 +130,12 @@ export function updateMountedChartsInPlace(
     habits: res.charts.habits,
     habitsYear: res.charts.habits,
     habitsTrend: res.charts.habits,
+    velocity: res.charts.velocity,
+    tagTrend: res.charts.tagTrend,
+    reschedule: res.charts.reschedule,
+    goalHistory: res.charts.goalHistory,
+    deviceBreakdown: res.charts.deviceBreakdown,
+    planAdherence: res.charts.planAdherence,
   };
   for (const [key, handle] of mountedChartMap.entries()) {
     if (key in dataByKey) handle.update(dataByKey[key], theme);
@@ -513,5 +519,63 @@ export function renderCharts(
       card.append(el('p', 'text-muted text-sm', 'Add time estimates to tasks in this period to compare estimated vs. actual time.'));
     }
     host.append(card);
+  }
+
+  if (toggles.showChartVelocity) {
+    const v = res.charts.velocity;
+    const sub = `${v.totalCompleted} completed${v.avgCycleHours !== null ? ` · avg cycle ${v.avgCycleHours}h` : ''}`;
+    mountedChartMap.set(
+      'velocity',
+      chartAdapter.mountVelocity(makeChartCard('Task Completion & Velocity', 'ti-span-6', 'ti-chart-box--compact', undefined, sub), v, theme),
+    );
+  }
+
+  if (toggles.showChartGoalHistory) {
+    const g = res.charts.goalHistory;
+    const sub = `${g.hitCount}/${g.days.length} days hit · streak ${g.currentStreak}d (best ${g.bestStreak}d)`;
+    mountedChartMap.set(
+      'goalHistory',
+      chartAdapter.mountGoalHistory(makeChartCard('Daily Goal History', 'ti-span-6', 'ti-chart-box--compact', undefined, sub), g, theme),
+    );
+  }
+
+  if (toggles.showChartReschedule) {
+    const r = res.charts.reschedule;
+    const sub = `${r.totalReschedules} rescheduled · ${r.doneCount} done · ${r.skippedCount} skipped · ${r.missedCount} missed`;
+    mountedChartMap.set(
+      'reschedule',
+      chartAdapter.mountReschedule(makeChartCard('Reschedules & Recurring Tasks', 'ti-span-6', 'ti-chart-box--compact', undefined, sub), r, theme),
+    );
+  }
+
+  if (toggles.showChartPlanAdherence) {
+    const p = res.charts.planAdherence;
+    const sub = p.adherencePct !== null ? `${p.adherencePct}% plan adherence` : 'Captures planned tasks at start of each day';
+    mountedChartMap.set(
+      'planAdherence',
+      chartAdapter.mountPlanAdherence(makeChartCard('Plan Adherence', 'ti-span-6', 'ti-chart-box--compact', undefined, sub), p, theme),
+    );
+  }
+
+  if (toggles.showChartTagTrend) {
+    const tt = res.charts.tagTrend;
+    const box = makeChartCard('Historical Tag Breakdown', 'ti-span-6', 'ti-chart-box--compact', undefined, 'Uses frozen tag snapshots');
+    if (tt.series.length === 0) {
+      box.replaceChildren(el('p', 'text-muted text-sm', 'No tagged sessions in this period yet.'));
+      box.style.height = 'auto';
+    } else {
+      mountedChartMap.set('tagTrend', chartAdapter.mountTagTrend(box, tt, theme));
+    }
+  }
+
+  if (toggles.showChartDeviceBreakdown) {
+    const db = res.charts.deviceBreakdown;
+    const box = makeChartCard('Per-Device Breakdown', 'ti-span-6', 'ti-chart-box--compact', undefined, 'Set friendly labels in Customize Dashboard');
+    if (db.items.length === 0) {
+      box.replaceChildren(el('p', 'text-muted text-sm', 'No device-tracked work in this period yet.'));
+      box.style.height = 'auto';
+    } else {
+      mountedChartMap.set('deviceBreakdown', chartAdapter.mountDeviceBreakdown(box, db, theme));
+    }
   }
 }

@@ -50,15 +50,56 @@ export interface HabitRecord {
   countOnDay: Record<string, number>;
 }
 
+/** [completedEpochSec, taskId, projectId, timeEstimateMs, timeSpentMs, createdEpochSec]. */
+export type CompletionTuple = [number, string, string, number, number, number];
+
+/** [atEpochSec, taskId, projectId, fromDay, toDay]. */
+export type RescheduleTuple = [number, string, string, string, string];
+
+/** 0 = done, 1 = skipped ("won't do"), 2 = missed (auto-replaced/overdue). */
+export type RecurringOutcome = 0 | 1 | 2;
+
+export const RECURRING_OUTCOME = {
+  DONE: 0 as RecurringOutcome,
+  SKIPPED: 1 as RecurringOutcome,
+  MISSED: 2 as RecurringOutcome,
+} as const;
+
+/** [dayKey, repeatCfgId, outcome]. */
+export type RecurringEventTuple = [string, string, RecurringOutcome];
+
+export interface PendingRecurringEntry {
+  taskId: string;
+  repeatCfgId: string;
+  dueDay: string;
+  title: string;
+}
+
+export interface DeviceSessionBucket {
+  deviceId: string;
+  label: string;
+  sessions: SessionTuple[];
+}
+
 export interface DeviceBlob {
   schema: 1;
   deviceId: string;
+  deviceLabel?: string;
   updatedAt: number;
   sessions: SessionTuple[];
   summaries: Record<string, MonthlySummary>;
   taskTitles: Record<string, string>;
   projectTitles: Record<string, string>;
   taskParents?: Record<string, string>;
+  taskTags?: Record<string, string[]>;
+  tagTitles?: Record<string, string>;
+  dailyGoals?: Record<string, number>;
+  completions?: CompletionTuple[];
+  reschedules?: RescheduleTuple[];
+  recurringEvents?: RecurringEventTuple[];
+  recurringTitles?: Record<string, string>;
+  pendingRecurring?: Record<string, PendingRecurringEntry>;
+  planSnapshots?: Record<string, string[]>;
   habits?: Record<string, HabitRecord>;
   deletedHabitIds?: string[];
   deletedSessionKeys?: string[];
@@ -77,6 +118,7 @@ export interface PluginConfig {
   minActiveDayMinutes: number;
   autoMonthlyBackup: boolean;
   workdayDriftLines: WorkdayDriftLineMode;
+  ganttPaddingMinutes: number;
 }
 
 export const DEFAULT_CONFIG: PluginConfig = {
@@ -89,6 +131,7 @@ export const DEFAULT_CONFIG: PluginConfig = {
   minActiveDayMinutes: 15,
   autoMonthlyBackup: false,
   workdayDriftLines: 'avg',
+  ganttPaddingMinutes: 15,
 };
 
 export interface VisualToggles {
@@ -107,6 +150,12 @@ export interface VisualToggles {
   showChartYearOverview: boolean;
   showChartWeeklyTrend: boolean;
   showChartHabits: boolean;
+  showChartVelocity: boolean;
+  showChartTagTrend: boolean;
+  showChartReschedule: boolean;
+  showChartGoalHistory: boolean;
+  showChartDeviceBreakdown: boolean;
+  showChartPlanAdherence: boolean;
   showInsightContextSwitches: boolean;
   showInsightDeepWork: boolean;
   showInsightCallouts: boolean;
@@ -131,6 +180,12 @@ export const DEFAULT_TOGGLES: VisualToggles = {
   showChartYearOverview: true,
   showChartWeeklyTrend: true,
   showChartHabits: true,
+  showChartVelocity: true,
+  showChartTagTrend: true,
+  showChartReschedule: true,
+  showChartGoalHistory: true,
+  showChartDeviceBreakdown: true,
+  showChartPlanAdherence: true,
   showInsightContextSwitches: true,
   showInsightDeepWork: true,
   showInsightCallouts: true,
@@ -210,6 +265,17 @@ export interface MergedStoreData {
   taskTitles: Record<string, string>;
   projectTitles: Record<string, string>;
   taskParents: Record<string, string>;
+  taskTags: Record<string, string[]>;
+  tagTitles: Record<string, string>;
+  dailyGoals: Record<string, number>;
+  completions: CompletionTuple[];
+  reschedules: RescheduleTuple[];
+  recurringEvents: RecurringEventTuple[];
+  recurringTitles: Record<string, string>;
+  planSnapshots: Record<string, string[]>;
+  deviceBuckets: DeviceSessionBucket[];
+  ownDeviceId: string;
+  ownDeviceLabel: string;
   taskNotes: Record<string, string>;
   notesStorage?: NotesStorageInfo;
   habits: Record<string, HabitRecord>;
@@ -272,7 +338,8 @@ export type HostMessage =
   | { type: 'deleteSession'; key: string }
   | { type: 'editHabit'; habitId: string; title?: string; dayKey: string; value: number }
   | { type: 'estimateNotesStorage' }
-  | { type: 'applyNotesCompression'; mode: NotesCompressionMode; days: number };
+  | { type: 'applyNotesCompression'; mode: NotesCompressionMode; days: number }
+  | { type: 'setDeviceLabel'; label: string };
 
 export const STORAGE_KEYS = {
   DEVICE_KEY_PREFIX: 'ti:dev:',

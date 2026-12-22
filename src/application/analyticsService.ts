@@ -40,6 +40,14 @@ import {
   buildYearOverview,
 } from './analytics/insightBuilders';
 import { buildHabitAnalytics } from './analytics/habitsAnalytics';
+import {
+  buildDeviceBreakdownData,
+  buildGoalHistoryData,
+  buildPlanAdherenceData,
+  buildRescheduleRecurringData,
+  buildTagTrendData,
+  buildVelocityData,
+} from './analytics/telemetryAnalytics';
 
 export { BREAK_BUCKET_LABELS, SESSION_BUCKET_LABELS, deriveHybridBreaks, getLeafTasks };
 
@@ -282,6 +290,30 @@ export function computeAnalytics(
         ? buildWeeklyTrend(query.anchorDay, filteredSessions, ctx)
         : { weeks: [], avgWeeklyMin: 0, weeklyGoalMin: config.dailyGoalMinutes * 5 },
       habits,
+      velocity:
+        !isActivityTab && !isHabitsTab && show('showChartVelocity')
+          ? buildVelocityData(store, rangeDays, diffMs)
+          : { days: rangeDays, completedCounts: [], accuracyPctByDay: [], totalCompleted: 0, avgCycleHours: null },
+      tagTrend:
+        !isActivityTab && !isHabitsTab && show('showChartTagTrend')
+          ? buildTagTrendData(store, sp, rangeDays, sortedWork, diffMs)
+          : { days: rangeDays, series: [] },
+      reschedule:
+        !isActivityTab && !isHabitsTab && show('showChartReschedule')
+          ? buildRescheduleRecurringData(store, rangeDays, diffMs)
+          : { totalReschedules: 0, doneCount: 0, skippedCount: 0, missedCount: 0, recurringItems: [], rescheduleByDay: { days: rangeDays, counts: [] } },
+      goalHistory:
+        !isActivityTab && !isHabitsTab && show('showChartGoalHistory')
+          ? buildGoalHistoryData(store, rangeDays, curPeriod.workSecByDay, config.dailyGoalMinutes)
+          : { days: rangeDays, actualMin: [], goalMin: [], hitCount: 0, currentStreak: 0, bestStreak: 0 },
+      deviceBreakdown:
+        !isActivityTab && !isHabitsTab && show('showChartDeviceBreakdown')
+          ? buildDeviceBreakdownData(store, rangeDays, diffMs)
+          : { items: [], totalMin: 0 },
+      planAdherence:
+        !isActivityTab && !isHabitsTab && show('showChartPlanAdherence')
+          ? buildPlanAdherenceData(store, rangeDays, diffMs)
+          : { days: rangeDays, plannedCounts: [], completedPlannedCounts: [], unplannedCompletedCounts: [], adherencePct: null },
     },
     activityLog: isActivityTab ? buildActivityLog(sessionsInRange, breaksInRange, activeMatches, ctx) : [],
   };

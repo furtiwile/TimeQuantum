@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createEmptyDeviceBlob } from '../src/domain/config';
+import { RECURRING_OUTCOME, SESSION_KIND } from '../src/domain/types';
+import {
+  reconcilePendingRecurring,
+  recordDailyGoalSnapshot,
+  recordRecurringOutcome,
+  recordRescheduleIfLater,
+  recordTaskCompletion,
+  snapshotDailyPlan,
+  snapshotTaskTags,
+} from '../src/application/telemetryTracker';
+import {
+  buildDeviceBreakdownData,
+  buildGoalHistoryData,
+  buildPlanAdherenceData,
+  buildRescheduleRecurringData,
+  buildTagTrendData,
+  buildVelocityData,
+} from '../src/application/analytics/telemetryAnalytics';
+
+test('telemetryTracker records goals, tags, completions, reschedules, recurring outcomes, and plans', () => {
+  const blob = createEmptyDeviceBlob('dev1');
+  const nowMs = Date.UTC(2026, 11, 22, 12, 0, 0);
+
+  assert.equal(recordDailyGoalSnapshot(blob, '2026-12-22', 360), true);
+  assert.equal(recordDailyGoalSnapshot(blob, '2026-12-22', 360), false);
+
+  assert.equal(
+    snapshotTaskTags(blob, [{ id: 't1', tagIds: ['tagA'] }], [{ id: 'tagA', title: 'Focus' }], new Set(['t1'])),
+    true,
+  );
+  assert.deepEqual(blob.taskTags?.t1, ['tagA']);
+  assert.equal(blob.tagTitles?.tagA, 'Focus');
+
+  assert.equal(
+    recordTaskCompletion(
+      blob,
+      { id: 't1', title: 'Task 1', projectId: 'p1', timeEstimate: 3600_000, timeSpent: 3000_000, created: nowMs - 7200_000 },
+      nowMs,
+      '2026-12-22',
+    ),
+    true,
+  );
+  assert.equal(recordTaskCompletion(blob, { id: 't1' }, nowMs, '2026-12-22'), false);
+
+  assert.equal(recordRescheduleIfLater(blob, 't2', 'p1', '2026-12-22', '2026-12-21', nowMs), false);
+  assert.equal(recordRescheduleIfLater(blob, 't2', 'p1', '2026-12-22', '2026-12-23', nowMs), true);
+  assert.equal(recordRescheduleIfLater(blob, 't2', 'p1', '2026-12-22', '2026-12-23', nowMs), false);
+
+  assert.equal(recordRecurringOutcome(blob, '2026-12-20', 'r1', 'Daily Review', RECURRING_OUTCOME.MISSED), true);
+  assert.equal(recordRecurringOutcome(blob, '2026-12-20', 'r1', 'Daily Review', RECURRING_OUTCOME.SKIPPED), true);
+  assert.equal(recordRecurringOutcome(blob, '2026-12-20', 'r1', 'Daily Review', RECURRING_OUTCOME.DONE), true);
+  assert.equal(recordRecurringOutcome(blob, '2026-12-20', 'r1', 'Daily Review', RECURRING_OUTCOME.MISSED), false);
+
+  blob.pendingRecurring = {
+    oldRec: { taskId: 'oldRec', repeatCfgId: 'r2', dueDay: '2026-12-21', title: 'Standup' },
+  };
+  assert.equal(reconcilePendingRecurring(blob, [], [], { r2: { id: 'r2', title: 'Standup' } }, '2026-12-22'), true);
+  assert.ok(blob.recurringEvents?.some((e) => e[0] === '2026-12-21' && e[1] === 'r2' && e[2] === RECURRING_OUTCOME.MISSED));
+
+  assert.equal(snapshotDailyPlan(blob, [{ id: 't1', dueDay: '2026-12-22', isDone: false }], '2026-12-22'), true);
+  assert.equal(snapshotDailyPlan(blob, [{ id: 't2', dueDay: '2026-12-22', isDone: false }], '2026-12-22'), false);
+});
+
+test('telemetryAnalytics computes all 6 views accurately', () => {
+  const sec = Math.floor(Date.UTC(2026, 11, 22, 10, 0, 0) / 1000);
+  const store = {
+    sessions: [[sec, 3600, 't1', 'p1', SESSION_KIND.WORK]] as Array<[number, number, string, string, 0]>,
+    summaries: {},
+    taskTitles: { t1: 'Task 1' },
+    projectTitles: { p1: 'Proj' },
+    taskParents: {},
+    taskTags: { t1: ['tagA'] },
+    tagTitles: { tagA: 'Deep' },
+    dailyGoals: { '2026-12-22': 50 },
+    completions: [[sec + 3600, 't1', 'p1', 3600_000, 3600_000, sec]] as Array<[number, string, string, number, number, number]>,
+    reschedules: [[sec, 't2', 'p1', '2026-12-22', '2026-12-23']] as Array<[number, string, string, string, string]>,
+    recurringEvents: [['2026-12-22', 'r1', RECURRING_OUTCOME.SKIPPED]] as Array<[string, string, 0 | 1 | 2]>,
+    recurringTitles: { r1: 'Journal' },
+    planSnapshots: { '2026-12-22': ['t1', 't2'] },
+    deviceBuckets: [{ deviceId: 'dev1', label: 'Laptop', sessions: [[sec, 3600, 't1', 'p1', SESSION_KIND.WORK]] as Array<[number, number, string, string, 0]> }],
+    ownDeviceId: 'dev1',
+    ownDeviceLabel: 'Laptop',
+    taskNotes: {},
+    habits: {},
+    deletedHabitIds: [],
+    deletedSessionKeys: [],
+    activeSession: null,
+    deviceCount: 1,
+    pendingRollupCount: 0,
+    oldestSessionMonth: '2026-12',
+  };
+  const sp = { tasks: [], archivedTasks: [], projects: [], tags: [] };
+  const days = ['2026-12-22'];
+
+  const vel = buildVelocityData(store, days, 0);
+  assert.equal(vel.totalCompleted, 1);
+  assert.equal(vel.accuracyPctByDay[0], 100);
+
+  const tags = buildTagTrendData(store, sp, days, store.sessions, 0);
+  assert.equal(tags.series[0]?.name, 'Deep');
+
+  const rec = buildRescheduleRecurringData(store, days, 0);
+  assert.equal(rec.totalReschedules, 1);
+  assert.equal(rec.skippedCount, 1);
+
+  const goal = buildGoalHistoryData(store, days, new Map([['2026-12-22', 3600]]), 360);
+  assert.equal(goal.hitCount, 1);
+  assert.equal(goal.currentStreak, 1);
+
+  const dev = buildDeviceBreakdownData(store, days, 0);
+  assert.equal(dev.items[0]?.label, 'Laptop');
+  assert.equal(dev.totalMin, 60);
+
+  const plan = buildPlanAdherenceData(store, days, 0);
+  assert.equal(plan.adherencePct, 50);
+});

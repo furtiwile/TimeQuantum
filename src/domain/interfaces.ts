@@ -1,5 +1,71 @@
 import type { HabitRecord, RangePeriod, ViewTab, VisualToggles } from './types';
 
+export interface VelocityData {
+  days: string[];
+  completedCounts: number[];
+  accuracyPctByDay: Array<number | null>;
+  totalCompleted: number;
+  avgCycleHours: number | null;
+}
+
+export interface TagTrendSeries {
+  id: string;
+  name: string;
+  color: string;
+  valuesMin: number[];
+}
+
+export interface TagTrendData {
+  days: string[];
+  series: TagTrendSeries[];
+}
+
+export interface RescheduleRecurringItem {
+  repeatCfgId: string;
+  title: string;
+  done: number;
+  skipped: number;
+  missed: number;
+}
+
+export interface RescheduleRecurringData {
+  totalReschedules: number;
+  doneCount: number;
+  skippedCount: number;
+  missedCount: number;
+  recurringItems: RescheduleRecurringItem[];
+  rescheduleByDay: { days: string[]; counts: number[] };
+}
+
+export interface GoalHistoryData {
+  days: string[];
+  actualMin: number[];
+  goalMin: number[];
+  hitCount: number;
+  currentStreak: number;
+  bestStreak: number;
+}
+
+export interface DeviceBreakdownItem {
+  deviceId: string;
+  label: string;
+  workMin: number;
+  color: string;
+}
+
+export interface DeviceBreakdownData {
+  items: DeviceBreakdownItem[];
+  totalMin: number;
+}
+
+export interface PlanAdherenceData {
+  days: string[];
+  plannedCounts: number[];
+  completedPlannedCounts: number[];
+  unplannedCompletedCounts: number[];
+  adherencePct: number | null;
+}
+
 // ---------------------------------------------------------------------------
 // Segregated infrastructure ports (Interface Segregation Principle)
 // ---------------------------------------------------------------------------
@@ -352,6 +418,12 @@ export interface AnalyticsResult {
     yearOverview: YearOverviewData;
     weeklyTrend: WeeklyTrendData;
     habits: HabitAnalyticsData;
+    velocity: VelocityData;
+    tagTrend: TagTrendData;
+    reschedule: RescheduleRecurringData;
+    goalHistory: GoalHistoryData;
+    deviceBreakdown: DeviceBreakdownData;
+    planAdherence: PlanAdherenceData;
   };
   activityLog: ActivityLogEntry[];
 }
@@ -425,4 +497,10 @@ export interface ChartAdapter {
     data: HabitAnalyticsData,
     theme: ChartTheme,
   ): ChartHandle<HabitAnalyticsData>;
+  mountVelocity(el: HTMLElement, data: VelocityData, theme: ChartTheme): ChartHandle<VelocityData>;
+  mountTagTrend(el: HTMLElement, data: TagTrendData, theme: ChartTheme): ChartHandle<TagTrendData>;
+  mountReschedule(el: HTMLElement, data: RescheduleRecurringData, theme: ChartTheme): ChartHandle<RescheduleRecurringData>;
+  mountGoalHistory(el: HTMLElement, data: GoalHistoryData, theme: ChartTheme): ChartHandle<GoalHistoryData>;
+  mountDeviceBreakdown(el: HTMLElement, data: DeviceBreakdownData, theme: ChartTheme): ChartHandle<DeviceBreakdownData>;
+  mountPlanAdherence(el: HTMLElement, data: PlanAdherenceData, theme: ChartTheme): ChartHandle<PlanAdherenceData>;
 }

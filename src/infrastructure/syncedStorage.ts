@@ -1,10 +1,15 @@
 import {
+  CompletionTuple,
   DeviceBlob,
+  DeviceSessionBucket,
   HabitRecord,
   MergedStoreData,
   MonthlySummary,
   NotesStorageInfo,
   PluginConfig,
+  RECURRING_OUTCOME,
+  RecurringEventTuple,
+  RescheduleTuple,
   STORAGE_KEYS,
 } from '../domain/types';
 import type {
@@ -200,6 +205,15 @@ export async function loadMergedStore(
   const taskTitles: Record<string, string> = {};
   const projectTitles: Record<string, string> = {};
   const taskParents: Record<string, string> = {};
+  const taskTags: Record<string, string[]> = {};
+  const tagTitles: Record<string, string> = {};
+  const dailyGoals: Record<string, number> = {};
+  const recurringTitles: Record<string, string> = {};
+  const planSnapshots: Record<string, string[]> = {};
+  const completionMap = new Map<string, CompletionTuple>();
+  const rescheduleMap = new Map<string, RescheduleTuple>();
+  const recurringMap = new Map<string, RecurringEventTuple>();
+  const deviceBuckets: DeviceSessionBucket[] = [];
 
   for (const b of blobs) {
     summaries = mergeMonthlySummaries(summaries, b.summaries);
@@ -207,6 +221,35 @@ export async function loadMergedStore(
     Object.assign(taskTitles, b.taskTitles);
     Object.assign(projectTitles, b.projectTitles);
     if (b.taskParents) Object.assign(taskParents, b.taskParents);
+    if (b.taskTags) Object.assign(taskTags, b.taskTags);
+    if (b.tagTitles) Object.assign(tagTitles, b.tagTitles);
+    if (b.dailyGoals) Object.assign(dailyGoals, b.dailyGoals);
+    if (b.recurringTitles) Object.assign(recurringTitles, b.recurringTitles);
+    if (b.planSnapshots) {
+      for (const [d, ids] of Object.entries(b.planSnapshots)) {
+        if (!planSnapshots[d]) planSnapshots[d] = [...ids];
+      }
+    }
+    for (const c of b.completions || []) {
+      const k = `${c[1]}:${c[0]}`;
+      if (!completionMap.has(k)) completionMap.set(k, c);
+    }
+    for (const r of b.reschedules || []) {
+      const k = `${r[1]}:${r[3]}:${r[4]}`;
+      if (!rescheduleMap.has(k)) rescheduleMap.set(k, r);
+    }
+    for (const e of b.recurringEvents || []) {
+      const k = `${e[0]}:${e[1]}`;
+      const prev = recurringMap.get(k);
+      if (!prev || e[2] === RECURRING_OUTCOME.DONE || (e[2] === RECURRING_OUTCOME.SKIPPED && prev[2] === RECURRING_OUTCOME.MISSED)) {
+        recurringMap.set(k, e);
+      }
+    }
+    deviceBuckets.push({
+      deviceId: b.deviceId,
+      label: b.deviceLabel && b.deviceLabel.trim() ? b.deviceLabel.trim() : b.deviceId.slice(0, 8),
+      sessions: b.sessions.filter((s) => !deletedSessionSet.has(sessionKey(s))),
+    });
   }
 
   const taskNotes = await loadMergedNotes(backend, ownDeviceId, ownNotes);
@@ -228,6 +271,17 @@ export async function loadMergedStore(
     taskTitles,
     projectTitles,
     taskParents,
+    taskTags,
+    tagTitles,
+    dailyGoals,
+    completions: Array.from(completionMap.values()),
+    reschedules: Array.from(rescheduleMap.values()),
+    recurringEvents: Array.from(recurringMap.values()),
+    recurringTitles,
+    planSnapshots,
+    deviceBuckets,
+    ownDeviceId,
+    ownDeviceLabel: ownBlob.deviceLabel || '',
     taskNotes,
     notesStorage,
     habits,

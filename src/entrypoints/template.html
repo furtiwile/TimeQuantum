@@ -824,10 +824,26 @@
           grid-template-columns: 1fr;
         }
       }
+      body:has(dialog[open]) {
+        overflow: hidden;
+      }
       dialog.ti-dialog {
         color: var(--text-color, #f1f5f9);
         background: var(--card-bg, #1f1f1f);
         overflow: visible;
+        overscroll-behavior: contain;
+      }
+      #tiCustomizeDialog {
+        padding: 0;
+        margin: auto;
+        max-height: calc(100vh - 64px);
+        overflow-y: auto;
+        width: min(680px, 92vw);
+        border-radius: 16px;
+        scrollbar-width: thin;
+      }
+      #tiCustomizeDialog > form {
+        padding: 24px 28px;
       }
       .ti-date-field {
         position: relative;
@@ -1519,6 +1535,13 @@
                 <label>Default tag filter</label>
                 <div id="tiDefaultTagWrap"></div>
               </div>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>This Device</legend>
+            <div class="field">
+              <label for="tiDeviceLabelInput">Friendly device label (e.g. Laptop, Desktop, Phone)</label>
+              <input id="tiDeviceLabelInput" type="text" maxlength="32" placeholder="Optional label…" />
             </div>
           </fieldset>
           <fieldset>

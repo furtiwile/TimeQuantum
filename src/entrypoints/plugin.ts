@@ -49,6 +49,16 @@ import {
 } from '../application/sessionEditor';
 import { serializeBackupJson } from '../application/exportService';
 import {
+  reconcilePendingRecurring,
+  recordDailyGoalSnapshot,
+  recordRecurringOutcome,
+  recordRescheduleIfLater,
+  recordTaskCompletion,
+  snapshotDailyPlan,
+  snapshotTaskTags,
+} from '../application/telemetryTracker';
+import { RECURRING_OUTCOME } from '../domain/types';
+import {
   getOrCreateDeviceId,
   loadMergedStore,
   readLocalMeta,
@@ -347,12 +357,43 @@ async function syncHabitsSnapshot(): Promise<boolean> {
   }
 }
 
+async function syncTelemetrySnapshot(): Promise<boolean> {
+  try {
+    const [tasks, archived, tags, appState] = await Promise.all([
+      PluginAPI.getTasks().catch(() => []),
+      PluginAPI.getArchivedTasks().catch(() => []),
+      PluginAPI.getAllTags().catch(() => []),
+      typeof PluginAPI.getAppState === 'function' ? PluginAPI.getAppState().catch(() => null) : Promise.resolve(null),
+    ]);
+    let changed = false;
+    if (recordDailyGoalSnapshot(ownBlob, dayContext.todayStr, config.dailyGoalMinutes)) changed = true;
+    if (snapshotTaskTags(ownBlob, [...archived, ...tasks], tags, collectUsedTaskIds(ownBlob))) changed = true;
+    if (
+      reconcilePendingRecurring(
+        ownBlob,
+        tasks,
+        archived,
+        (appState?.taskRepeatCfgs || undefined) as Record<string, { id?: string; title?: string } | undefined> | undefined,
+        dayContext.todayStr,
+      )
+    ) {
+      changed = true;
+    }
+    if (snapshotDailyPlan(ownBlob, tasks, dayContext.todayStr)) changed = true;
+    if (changed) ownBlob.updatedAt = Date.now();
+    return changed;
+  } catch {
+    return false;
+  }
+}
+
 async function buildHostSnapshot(isBackground = false): Promise<HostSnapshot> {
   if (!isBackground) {
     await Promise.all([refreshConfig(), refreshDayContext(), refreshPrefs()]);
     const habitChanged = await syncHabitsSnapshot();
+    const telemetryChanged = await syncTelemetrySnapshot();
     const { blobChanged, notesChanged } = await syncNotesAndParentsSnapshot();
-    if (habitChanged || blobChanged) {
+    if (habitChanged || telemetryChanged || blobChanged) {
       await enqueuePersistOwnBlob();
     }
     if (notesChanged) {
@@ -396,17 +437,65 @@ PluginAPI.registerHook(PluginAPI.Hooks.CURRENT_TASK_CHANGE, async ({ previous, c
 });
 
 PluginAPI.registerHook(PluginAPI.Hooks.ACTION, ({ action }) => {
-  if (!initialized || !action || !WATCHED_BREAK_ACTIONS.has(action.type)) return;
-  const { dirty } = handleWatchedAction(ownBlob, loggerState, action.type, Date.now(), config);
-  if (dirty) void enqueuePersistOwnBlob();
-  syncHeartbeatTimer();
+  if (!initialized || !action) return;
+  if (WATCHED_BREAK_ACTIONS.has(action.type)) {
+    const { dirty } = handleWatchedAction(ownBlob, loggerState, action.type, Date.now(), config);
+    if (dirty) void enqueuePersistOwnBlob();
+    syncHeartbeatTimer();
+    return;
+  }
+  const act = action as unknown as {
+    type: string;
+    task?: { id?: string; projectId?: string; changes?: { dueDay?: string | null } };
+    id?: string;
+    targetDay?: string;
+  };
+  if (act.task?.id && act.task.changes && typeof act.task.changes.dueDay === 'string') {
+    const prevDue = ownBlob.pendingRecurring?.[act.task.id]?.dueDay || dayContext.todayStr;
+    if (recordRescheduleIfLater(ownBlob, act.task.id, act.task.projectId || '', prevDue, act.task.changes.dueDay, Date.now())) {
+      ownBlob.updatedAt = Date.now();
+      void enqueuePersistOwnBlob();
+    }
+  }
 });
+
+if (PluginAPI.Hooks.TASK_COMPLETE) {
+  PluginAPI.registerHook(PluginAPI.Hooks.TASK_COMPLETE, ({ task }) => {
+    if (!initialized || !task?.id) return;
+    let changed = recordTaskCompletion(ownBlob, task, Date.now(), dayContext.todayStr, dayContext.startOfNextDayDiffMs);
+    if (task.repeatCfgId) {
+      const due = task.dueDay || dayContext.todayStr;
+      if (recordRecurringOutcome(ownBlob, due, task.repeatCfgId, task.title || '', RECURRING_OUTCOME.DONE)) {
+        changed = true;
+      }
+    }
+    if (changed) {
+      ownBlob.updatedAt = Date.now();
+      void enqueuePersistOwnBlob();
+    }
+  });
+}
+
+if (PluginAPI.Hooks.TASK_DELETE) {
+  PluginAPI.registerHook(PluginAPI.Hooks.TASK_DELETE, ({ taskId }) => {
+    if (!initialized || !taskId) return;
+    const pending = ownBlob.pendingRecurring?.[taskId];
+    if (!pending) return;
+    if (recordRecurringOutcome(ownBlob, pending.dueDay, pending.repeatCfgId, pending.title, RECURRING_OUTCOME.SKIPPED)) {
+      delete ownBlob.pendingRecurring?.[taskId];
+      ownBlob.updatedAt = Date.now();
+      void enqueuePersistOwnBlob();
+    }
+  });
+}
 
 if (PluginAPI.Hooks.DAY_CHANGE) {
   PluginAPI.registerHook(PluginAPI.Hooks.DAY_CHANGE, async ({ todayStr }) => {
     if (todayStr) dayContext = { ...dayContext, todayStr };
     await refreshDayContext();
-    if (await syncHabitsSnapshot()) await enqueuePersistOwnBlob();
+    const h = await syncHabitsSnapshot();
+    const t = await syncTelemetrySnapshot();
+    if (h || t) await enqueuePersistOwnBlob();
     await runNotesRollup();
     await maybePromptAutoMonthlyBackup();
   });
@@ -570,6 +659,13 @@ if (typeof PluginAPI.onMessage === 'function') {
         return { ok: true, snapshot: await buildHostSnapshot() };
       }
 
+      case 'setDeviceLabel': {
+        ownBlob.deviceLabel = typeof msg.label === 'string' ? msg.label.trim().slice(0, 32) : '';
+        ownBlob.updatedAt = Date.now();
+        await enqueuePersistOwnBlob();
+        return { ok: true, snapshot: await buildHostSnapshot() };
+      }
+
       default:
         return { ok: false, error: 'Unknown message type' };
     }
@@ -616,6 +712,9 @@ const init = async (): Promise<void> => {
     needsSave = true;
   }
   if (await syncHabitsSnapshot()) {
+    needsSave = true;
+  }
+  if (await syncTelemetrySnapshot()) {
     needsSave = true;
   }
   const notesSync = await syncNotesAndParentsSnapshot();

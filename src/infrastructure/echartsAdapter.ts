@@ -16,17 +16,23 @@ import type {
   ChartHandle,
   ChartTheme,
   DailyBarsData,
+  DeviceBreakdownData,
   EstimateAccuracyData,
   FatigueCurveData,
   FocusRatioData,
   FocusTrendData,
   GanttData,
   GanttSegment,
+  GoalHistoryData,
   HabitAnalyticsData,
   HistogramData,
   HourHeatmapData,
   MonthCalendarData,
+  PlanAdherenceData,
+  RescheduleRecurringData,
+  TagTrendData,
   TopTasksData,
+  VelocityData,
   WeeklyTrendData,
   WorkdayDriftData,
   YearOverviewData,
@@ -308,7 +314,7 @@ function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EChartsCo
         );
       },
     },
-    grid: { top: 18, right: 20, bottom: 48, left: rowCount === 1 ? 60 : 88 },
+    grid: { top: 14, right: 14, bottom: 46, left: 40 },
     xAxis: {
       type: 'value',
       min: data.minMinute,
@@ -330,8 +336,9 @@ function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EChartsCo
     series: [
       {
         type: 'custom',
+        clip: true,
         renderItem: (
-          _params: unknown,
+          params: { coordSys?: { x: number; y: number; width: number; height: number } },
           api: {
             value: (idx: number) => number | string;
             coord: (pt: [number, number]) => [number, number];
@@ -343,11 +350,16 @@ function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EChartsCo
           const start = api.coord([Number(api.value(1)), rowIdx]);
           const end = api.coord([Number(api.value(2)), rowIdx]);
           const barHeight = Math.min(34, Math.max(12, api.size([0, 1])[1] * 0.62));
-          const width = Math.max(2, end[0] - start[0]);
+          const rawWidth = Math.max(2, end[0] - start[0]);
+          const cs = params.coordSys;
+          const xLeft = cs ? Math.max(start[0], cs.x) : start[0];
+          const xRight = cs ? Math.min(start[0] + rawWidth, cs.x + cs.width) : start[0] + rawWidth;
+          const width = xRight - xLeft;
+          if (width <= 0) return null;
           const yTop = start[1] - barHeight / 2;
           const rect = {
             type: 'rect',
-            shape: { x: start[0], y: yTop, width, height: barHeight, r: 3 },
+            shape: { x: xLeft, y: yTop, width, height: barHeight, r: 3 },
             style: api.style(),
           };
           const kind = String(api.value(4));
@@ -365,7 +377,7 @@ function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EChartsCo
                 type: 'text',
                 silent: true,
                 style: {
-                  x: start[0] + 6,
+                  x: xLeft + 6,
                   y: start[1],
                   text,
                   fill: '#ffffff',
@@ -444,9 +456,9 @@ function buildDailyBarsOption(data: DailyBarsData, theme: ChartTheme): echarts.E
     yAxis: { type: 'value', axisLabel: { color: theme.textMuted, formatter: (v: number) => formatDurationMinutes(v) }, splitLine: { lineStyle: { color: theme.divider } } },
     dataZoom: showZoom
       ? [
-          { type: 'inside', xAxisIndex: 0 },
-          { type: 'slider', xAxisIndex: 0, height: 18, bottom: 26, borderColor: theme.divider, textStyle: { color: theme.textMuted } },
-        ]
+        { type: 'inside', xAxisIndex: 0 },
+        { type: 'slider', xAxisIndex: 0, height: 18, bottom: 26, borderColor: theme.divider, textStyle: { color: theme.textMuted } },
+      ]
       : undefined,
     series,
   };
@@ -939,11 +951,122 @@ function buildHabitsOption(data: HabitAnalyticsData, theme: ChartTheme): echarts
     yAxis: { type: 'value', minInterval: 1, axisLabel: { color: theme.textMuted }, splitLine: { lineStyle: { color: theme.divider } } },
     dataZoom: showZoom
       ? [
-          { type: 'inside', xAxisIndex: 0 },
-          { type: 'slider', xAxisIndex: 0, height: 18, bottom: 26, borderColor: theme.divider, textStyle: { color: theme.textMuted } },
-        ]
+        { type: 'inside', xAxisIndex: 0 },
+        { type: 'slider', xAxisIndex: 0, height: 18, bottom: 26, borderColor: theme.divider, textStyle: { color: theme.textMuted } },
+      ]
       : undefined,
     series,
+  };
+}
+
+function buildVelocityOption(data: VelocityData, theme: ChartTheme): echarts.EChartsCoreOption {
+  return {
+    animationDuration: 200,
+    textStyle: { fontFamily: theme.fontFamily, color: theme.text },
+    tooltip: { ...baseTooltip(theme), trigger: 'axis' },
+    legend: { top: 0, icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { color: theme.textMuted, fontSize: 11 } },
+    grid: { top: 34, right: 44, bottom: 28, left: 40 },
+    xAxis: { type: 'category', data: data.days.map(formatShortDate), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
+    yAxis: [
+      { type: 'value', minInterval: 1, axisLabel: { color: theme.textMuted }, splitLine: { lineStyle: { color: theme.divider } } },
+      { type: 'value', min: 0, max: 100, axisLabel: { color: theme.textMuted, formatter: '{value}%' }, splitLine: { show: false } },
+    ],
+    series: [
+      { name: 'Completed', type: 'bar', barMaxWidth: 22, data: data.completedCounts, itemStyle: { color: theme.primary, borderRadius: [4, 4, 0, 0] } },
+      { name: 'Est. Accuracy', type: 'line', smooth: true, connectNulls: true, yAxisIndex: 1, data: data.accuracyPctByDay, itemStyle: { color: theme.success } },
+    ],
+  };
+}
+
+function buildTagTrendOption(data: TagTrendData, theme: ChartTheme): echarts.EChartsCoreOption {
+  return {
+    animationDuration: 200,
+    textStyle: { fontFamily: theme.fontFamily, color: theme.text },
+    tooltip: { ...baseTooltip(theme), trigger: 'axis', axisPointer: { type: 'shadow' } },
+    legend: { type: 'scroll', bottom: 0, icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { color: theme.textMuted, fontSize: 11 } },
+    grid: { top: 18, right: 18, bottom: 44, left: 48 },
+    xAxis: { type: 'category', data: data.days.map(formatShortDate), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'value', axisLabel: { color: theme.textMuted, formatter: (v: number) => formatDurationMinutes(v) }, splitLine: { lineStyle: { color: theme.divider } } },
+    series: data.series.map((s) => ({
+      name: s.name,
+      type: 'bar',
+      stack: 'tags',
+      barMaxWidth: 26,
+      data: s.valuesMin,
+      itemStyle: { color: s.color },
+    })),
+  };
+}
+
+function buildRescheduleOption(data: RescheduleRecurringData, theme: ChartTheme): echarts.EChartsCoreOption {
+  const hasRec = data.recurringItems.length > 0;
+  const labels = hasRec ? data.recurringItems.slice(0, 10).map((r) => r.title) : data.rescheduleByDay.days.map(formatShortDate);
+  return {
+    animationDuration: 200,
+    textStyle: { fontFamily: theme.fontFamily, color: theme.text },
+    tooltip: { ...baseTooltip(theme), trigger: 'axis', axisPointer: { type: 'shadow' } },
+    legend: { top: 0, icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { color: theme.textMuted, fontSize: 11 } },
+    grid: { top: 32, right: 18, bottom: 32, left: 40 },
+    xAxis: { type: 'category', data: labels, axisLabel: { color: theme.textMuted, fontSize: 10, width: 80, overflow: 'truncate' }, axisLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'value', minInterval: 1, axisLabel: { color: theme.textMuted }, splitLine: { lineStyle: { color: theme.divider } } },
+    series: hasRec
+      ? [
+        { name: 'Completed', type: 'bar', stack: 'rec', barMaxWidth: 24, data: data.recurringItems.slice(0, 10).map((r) => r.done), itemStyle: { color: theme.success } },
+        { name: "Skipped (Won't do)", type: 'bar', stack: 'rec', barMaxWidth: 24, data: data.recurringItems.slice(0, 10).map((r) => r.skipped), itemStyle: { color: theme.warning } },
+        { name: 'Missed', type: 'bar', stack: 'rec', barMaxWidth: 24, data: data.recurringItems.slice(0, 10).map((r) => r.missed), itemStyle: { color: theme.danger } },
+      ]
+      : [{ name: 'Reschedules', type: 'bar', barMaxWidth: 24, data: data.rescheduleByDay.counts, itemStyle: { color: theme.warning, borderRadius: [4, 4, 0, 0] } }],
+  };
+}
+
+function buildGoalHistoryOption(data: GoalHistoryData, theme: ChartTheme): echarts.EChartsCoreOption {
+  return {
+    animationDuration: 200,
+    textStyle: { fontFamily: theme.fontFamily, color: theme.text },
+    tooltip: { ...baseTooltip(theme), trigger: 'axis' },
+    legend: { top: 0, icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { color: theme.textMuted, fontSize: 11 } },
+    grid: { top: 32, right: 18, bottom: 28, left: 48 },
+    xAxis: { type: 'category', data: data.days.map(formatShortDate), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'value', axisLabel: { color: theme.textMuted, formatter: (v: number) => formatDurationMinutes(v) }, splitLine: { lineStyle: { color: theme.divider } } },
+    series: [
+      {
+        name: 'Tracked',
+        type: 'bar',
+        barMaxWidth: 24,
+        data: data.actualMin.map((v, i) => ({
+          value: v,
+          itemStyle: { color: v >= data.goalMin[i] && data.goalMin[i] > 0 ? theme.success : theme.primary, borderRadius: [4, 4, 0, 0] },
+        })),
+      },
+      { name: 'Target (that day)', type: 'line', step: 'middle', symbol: 'none', data: data.goalMin, lineStyle: { color: theme.warning, type: 'dashed', width: 2 } },
+    ],
+  };
+}
+
+function buildDeviceBreakdownOption(data: DeviceBreakdownData, theme: ChartTheme): echarts.EChartsCoreOption {
+  const slices: DonutSlice[] = data.items.map((x) => ({
+    name: x.label,
+    value: x.workMin,
+    itemStyle: { color: x.color },
+  }));
+  const hasData = slices.length > 0;
+  return buildDonutOption(slices, hasData ? formatDurationMinutes(data.totalMin) : '0m', `${data.items.length} device${data.items.length === 1 ? '' : 's'}`, theme);
+}
+
+function buildPlanAdherenceOption(data: PlanAdherenceData, theme: ChartTheme): echarts.EChartsCoreOption {
+  return {
+    animationDuration: 200,
+    textStyle: { fontFamily: theme.fontFamily, color: theme.text },
+    tooltip: { ...baseTooltip(theme), trigger: 'axis', axisPointer: { type: 'shadow' } },
+    legend: { top: 0, icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { color: theme.textMuted, fontSize: 11 } },
+    grid: { top: 32, right: 18, bottom: 28, left: 40 },
+    xAxis: { type: 'category', data: data.days.map(formatShortDate), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'value', minInterval: 1, axisLabel: { color: theme.textMuted }, splitLine: { lineStyle: { color: theme.divider } } },
+    series: [
+      { name: 'Planned', type: 'bar', barMaxWidth: 16, data: data.plannedCounts, itemStyle: { color: theme.isDark ? '#64748b' : '#94a3b8', borderRadius: [4, 4, 0, 0] } },
+      { name: 'Done (planned)', type: 'bar', barMaxWidth: 16, data: data.completedPlannedCounts, itemStyle: { color: theme.success, borderRadius: [4, 4, 0, 0] } },
+      { name: 'Done (unplanned)', type: 'bar', barMaxWidth: 16, data: data.unplannedCompletedCounts, itemStyle: { color: theme.warning, borderRadius: [4, 4, 0, 0] } },
+    ],
   };
 }
 
@@ -966,9 +1089,9 @@ export function createEChartsAdapter(getIdleHoverRefreshMs: () => number = () =>
         buildGanttOption,
         onSegmentClick
           ? (params: unknown) => {
-              const seg = (params as { data?: { seg?: GanttSegment } })?.data?.seg;
-              if (seg) onSegmentClick(seg);
-            }
+            const seg = (params as { data?: { seg?: GanttSegment } })?.data?.seg;
+            if (seg) onSegmentClick(seg);
+          }
           : undefined,
       ),
     mountDailyBars: (el, data, theme) => mount(el, data, theme, buildDailyBarsOption),
@@ -996,22 +1119,22 @@ export function createEChartsAdapter(getIdleHoverRefreshMs: () => number = () =>
         buildHabitsOption,
         onDayClick
           ? (params: unknown, curData) => {
-              const p = params as { seriesIndex?: number; dataIndex?: number };
-              if (typeof p.seriesIndex !== 'number' || typeof p.dataIndex !== 'number') return;
-              const habit = curData.items.slice(0, 8)[p.seriesIndex];
-              const dayKey = curData.days[p.dataIndex];
-              if (habit && dayKey) onDayClick(habit, dayKey);
-            }
+            const p = params as { seriesIndex?: number; dataIndex?: number };
+            if (typeof p.seriesIndex !== 'number' || typeof p.dataIndex !== 'number') return;
+            const habit = curData.items.slice(0, 8)[p.seriesIndex];
+            const dayKey = curData.days[p.dataIndex];
+            if (habit && dayKey) onDayClick(habit, dayKey);
+          }
           : undefined,
         onDayClick
           ? (instance, curData, offsetX, offsetY) => {
-              if (!instance.containPixel('grid', [offsetX, offsetY])) return;
-              const pt = instance.convertFromPixel('grid', [offsetX, offsetY]);
-              const idx = Array.isArray(pt) ? Math.round(Number(pt[0])) : -1;
-              const dayKey = curData.days[idx];
-              const habit = curData.items[0];
-              if (habit && dayKey) onDayClick(habit, dayKey);
-            }
+            if (!instance.containPixel('grid', [offsetX, offsetY])) return;
+            const pt = instance.convertFromPixel('grid', [offsetX, offsetY]);
+            const idx = Array.isArray(pt) ? Math.round(Number(pt[0])) : -1;
+            const dayKey = curData.days[idx];
+            const habit = curData.items[0];
+            if (habit && dayKey) onDayClick(habit, dayKey);
+          }
           : undefined,
       ),
     mountHabitsYear: (el, data, theme, onDayClick) =>
@@ -1031,13 +1154,19 @@ export function createEChartsAdapter(getIdleHoverRefreshMs: () => number = () =>
           ),
         onDayClick
           ? (params: unknown, curData) => {
-              const v = (params as { value?: [string, number] })?.value;
-              const dayKey = Array.isArray(v) ? v[0] : '';
-              const habit = curData.items[0];
-              if (habit && dayKey) onDayClick(habit, dayKey);
-            }
+            const v = (params as { value?: [string, number] })?.value;
+            const dayKey = Array.isArray(v) ? v[0] : '';
+            const habit = curData.items[0];
+            if (habit && dayKey) onDayClick(habit, dayKey);
+          }
           : undefined,
       ),
     mountHabitsTrend: (el, data, theme) => mount(el, data, theme, buildHabitsTrendOption),
+    mountVelocity: (el, data, theme) => mount(el, data, theme, buildVelocityOption),
+    mountTagTrend: (el, data, theme) => mount(el, data, theme, buildTagTrendOption),
+    mountReschedule: (el, data, theme) => mount(el, data, theme, buildRescheduleOption),
+    mountGoalHistory: (el, data, theme) => mount(el, data, theme, buildGoalHistoryOption),
+    mountDeviceBreakdown: (el, data, theme) => mount(el, data, theme, buildDeviceBreakdownOption),
+    mountPlanAdherence: (el, data, theme) => mount(el, data, theme, buildPlanAdherenceOption),
   };
 }

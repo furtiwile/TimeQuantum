@@ -456,7 +456,25 @@ function wireEvents(): void {
 
   $('tiRefreshBtn').addEventListener('click', () => void fetchAllData());
   $('tiCustomizeBtn').addEventListener('click', () =>
-    openCustomizeDialog(() => snapshot, renderAll, savePrefs, spData),
+    openCustomizeDialog(
+      () => snapshot,
+      renderAll,
+      savePrefs,
+      spData,
+      (next) => {
+        snapshot = next;
+        const nextRes = computeCurrentAnalytics();
+        if (nextRes) {
+          lastResult = nextRes;
+          const handle = mountedChartMap.get('deviceBreakdown');
+          if (handle) {
+            handle.update(nextRes.charts.deviceBreakdown, readThemeFromCss());
+            return;
+          }
+        }
+        renderAll();
+      },
+    ),
   );
   wireBackupDialog(
     () => snapshot,

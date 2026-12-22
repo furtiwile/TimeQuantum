@@ -44,6 +44,12 @@ export const CHART_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> = [
   ['showChartMonthCalendar', 'Monthly calendar heatmap (Month tab)'],
   ['showChartYearOverview', 'Year overview (Year tab)'],
   ['showChartHabits', 'Habits & focus correlation'],
+  ['showChartVelocity', 'Task completion & velocity'],
+  ['showChartTagTrend', 'Historical tag breakdown'],
+  ['showChartReschedule', 'Reschedules & recurring tasks'],
+  ['showChartGoalHistory', 'Daily goal history'],
+  ['showChartDeviceBreakdown', 'Per-device breakdown'],
+  ['showChartPlanAdherence', 'Plan adherence'],
 ];
 
 export const INSIGHT_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> = [
@@ -55,11 +61,16 @@ export const INSIGHT_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> =
   ['showInsightMarkdownReport', 'Markdown summary report card'],
 ];
 
+let deviceSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let idleSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let customizeBackdropWired = false;
+
 export function openCustomizeDialog(
   getSnapshot: () => HostSnapshot | null,
   onChange: () => void,
   onSavePrefs: () => Promise<void>,
   spData: SpDataInput | null = null,
+  onDeviceLabelSaved?: (next: HostSnapshot) => void,
 ): void {
   const snap = getSnapshot();
   if (!snap) return;
@@ -167,18 +178,63 @@ export function openCustomizeDialog(
     void onSavePrefs();
   });
 
+  const dialog = $<HTMLDialogElement>('tiCustomizeDialog');
+  if (!customizeBackdropWired) {
+    customizeBackdropWired = true;
+    dialog.addEventListener('click', (e) => {
+      if (e.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      const inside =
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom;
+      if (!inside) dialog.close();
+    });
+  }
+
   const idleInput = $<HTMLInputElement>('tiHoverIdleSeconds');
   idleInput.value = String(snap.prefs.hoverIdleRefreshSeconds);
-  idleInput.onchange = () => {
+  const saveIdle = () => {
     const cur = getSnapshot();
     if (!cur) return;
     const clamped = clampHoverIdleSeconds(Number(idleInput.value));
     cur.prefs.hoverIdleRefreshSeconds = clamped;
-    idleInput.value = String(clamped);
     void onSavePrefs();
   };
+  idleInput.oninput = () => {
+    if (idleSaveTimer !== null) clearTimeout(idleSaveTimer);
+    idleSaveTimer = setTimeout(saveIdle, 350);
+  };
+  idleInput.onchange = () => {
+    if (idleSaveTimer !== null) clearTimeout(idleSaveTimer);
+    saveIdle();
+    idleInput.value = String(getSnapshot()?.prefs.hoverIdleRefreshSeconds ?? 180);
+  };
 
-  $<HTMLDialogElement>('tiCustomizeDialog').showModal();
+  const deviceInput = $<HTMLInputElement>('tiDeviceLabelInput');
+  deviceInput.value = snap.store.ownDeviceLabel || '';
+  const saveDeviceLabel = async () => {
+    try {
+      const res = await sendHostMessage<{ ok: boolean; snapshot: HostSnapshot }>({
+        type: 'setDeviceLabel',
+        label: deviceInput.value.trim(),
+      });
+      onDeviceLabelSaved?.(res.snapshot);
+    } catch {
+      // Ignore save errors
+    }
+  };
+  deviceInput.oninput = () => {
+    if (deviceSaveTimer !== null) clearTimeout(deviceSaveTimer);
+    deviceSaveTimer = setTimeout(() => void saveDeviceLabel(), 350);
+  };
+  deviceInput.onchange = () => {
+    if (deviceSaveTimer !== null) clearTimeout(deviceSaveTimer);
+    void saveDeviceLabel();
+  };
+
+  dialog.showModal();
 }
 
 export function wireBackupDialog(
