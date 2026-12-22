@@ -6,6 +6,7 @@ import {
   NotesCompressionMode,
   NotesStorageEstimateReport,
   RangePeriod,
+  TopBarMode,
   VisualToggles,
 } from '../../domain/types';
 import type { FileDownloadPort, SpDataInput } from '../../domain/interfaces';
@@ -19,6 +20,7 @@ import { buildSessionsCsv, parseBackupJson, serializeBackupJson } from '../../ap
 import { $, el } from './dom';
 import { sendHostMessage } from './hostClient';
 import { createCustomSelect, CustomSelectController } from './customControls';
+import { syncTopBarMode } from './toolbar';
 
 let defaultProjSelect: CustomSelectController | null = null;
 let defaultTagSelect: CustomSelectController | null = null;
@@ -108,8 +110,22 @@ export function openCustomizeDialog(
     document.querySelectorAll<HTMLButtonElement>('[data-default-group]').forEach((btn) => {
       btn.setAttribute('aria-pressed', String(btn.dataset.defaultGroup === cur.prefs.defaultGroupBy));
     });
+    document.querySelectorAll<HTMLButtonElement>('[data-topbar-mode]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.topbarMode === (cur.prefs.topBarMode || 'sticky')));
+    });
   };
   syncBootButtons();
+  document.querySelectorAll<HTMLButtonElement>('[data-topbar-mode]').forEach((btn) => {
+    btn.onclick = () => {
+      const cur = getSnapshot();
+      if (!cur) return;
+      const mode = btn.dataset.topbarMode as TopBarMode;
+      cur.prefs.topBarMode = mode;
+      syncTopBarMode(mode);
+      syncBootButtons();
+      void onSavePrefs();
+    };
+  });
   document.querySelectorAll<HTMLButtonElement>('[data-default-view]').forEach((btn) => {
     btn.onclick = () => {
       const cur = getSnapshot();

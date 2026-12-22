@@ -16,7 +16,7 @@ import { createEChartsAdapter, readThemeFromCss } from '../infrastructure/echart
 import { createBrowserDownloadAdapter } from '../infrastructure/browserDownload';
 import { $, createSectionDiffer } from './ui/dom';
 import { sendHostMessage } from './ui/hostClient';
-import { getFilterSelects, populateFilterSelects, stepAnchorDay, syncToolbarUi } from './ui/toolbar';
+import { getFilterSelects, populateFilterSelects, stepAnchorDay, syncTopBarMode, syncToolbarUi, wireStickyTopBar } from './ui/toolbar';
 import { renderBanners, renderCallouts, renderKpis, renderLiveBanner, updateStatusText } from './ui/kpisView';
 import { disposeCharts, renderCharts, structuralSignatureFromResult, updateGroupByInPlace, updateMountedChartsInPlace } from './ui/chartsView';
 import { renderActivityLog } from './ui/activityLogView';
@@ -68,6 +68,7 @@ function handleChangeGroupBy(mode: GroupByMode): void {
   if (!snapshot || !spData) return;
   snapshot.prefs.groupBy = mode;
   syncToolbarUi(snapshot, anchorDay);
+  syncTopBarMode(snapshot.prefs.topBarMode || 'sticky');
   const nextRes = computeCurrentAnalytics();
   if (nextRes && mountedChartMap.has('breakdownDonut')) {
     lastResult = nextRes;
@@ -262,6 +263,7 @@ function renderAll(): void {
   if (!snapshot || !spData) return;
   differ.clear();
   syncToolbarUi(snapshot, anchorDay);
+  syncTopBarMode(snapshot.prefs.topBarMode || 'sticky');
   lastResult = computeCurrentAnalytics();
   if (!lastResult) return;
   const toggles = (snapshot.prefs || DEFAULT_PREFS).toggles;
@@ -358,7 +360,7 @@ async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
     workContextBreakNr: workCtx?.breakNr,
   };
 
-  if (isBackgroundRefresh) {
+  if (lastStructuralSignature) {
     const nextRes = computeCurrentAnalytics();
     if (
       nextRes &&
@@ -481,6 +483,11 @@ function wireEvents(): void {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeFilterPopover();
   });
+
+  wireStickyTopBar(
+    () => snapshot?.prefs.topBarMode || 'sticky',
+    () => Boolean(datePicker?.isOpen()) || !filterPop.classList.contains('hidden'),
+  );
 
   const { project: filterProj, tag: filterTag } = getFilterSelects();
   filterProj.setOnChange((val) => {

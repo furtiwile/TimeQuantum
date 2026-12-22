@@ -20,6 +20,25 @@
         align-items: center;
         padding: 10px 0 4px;
         position: relative;
+        z-index: 30;
+        transition: transform 220ms ease, background 180ms ease, box-shadow 180ms ease, border-color 180ms ease, padding 180ms ease;
+      }
+      .ti-topbar.ti-topbar--sticky,
+      .ti-topbar.ti-topbar--smart {
+        position: sticky;
+        top: 10px;
+      }
+      .ti-topbar.is-scrolled {
+        padding: 8px 12px;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--card-bg, #1f1f1f) 84%, transparent);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.28));
+        box-shadow: var(--whiteframe-shadow-8dp, 0 12px 32px rgba(0, 0, 0, 0.35));
+      }
+      .ti-topbar.ti-topbar--smart.is-hidden {
+        transform: translateY(-140%);
       }
       .ti-topbar-group {
         display: inline-flex;
@@ -1545,6 +1564,17 @@
               <div class="field">
                 <label>Default tag filter</label>
                 <div id="tiDefaultTagWrap"></div>
+              </div>
+            </div>
+          </fieldset>
+          <fieldset class="stack" style="gap:10px">
+            <legend>Top Bar Behavior</legend>
+            <div class="field">
+              <label>Behavior while scrolling</label>
+              <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Top bar behavior">
+                <button type="button" data-topbar-mode="static" aria-pressed="false">Static</button>
+                <button type="button" data-topbar-mode="sticky" aria-pressed="true">Sticky</button>
+                <button type="button" data-topbar-mode="smart_hide" aria-pressed="false">Smart Hide</button>
               </div>
             </div>
           </fieldset>

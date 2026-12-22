@@ -196,6 +196,7 @@ export type RangePeriod = 'today' | 'week' | 'month' | 'year';
 export type BootView = 'overview' | 'activity' | 'habits';
 export type ViewTab = RangePeriod | 'activity' | 'habits';
 export type GroupByMode = 'project' | 'tag' | 'task';
+export type TopBarMode = 'static' | 'sticky' | 'smart_hide';
 export type NotesCompressionMode = 'off' | 'after_days' | 'always';
 
 export interface NotesStorageInfo {
@@ -230,6 +231,7 @@ export interface UiPreferences {
   defaultGroupBy: GroupByMode;
   defaultProjectId: string;
   defaultTagId: string;
+  topBarMode: TopBarMode;
   groupBy: GroupByMode;
   selectedProjectId: string;
   selectedTagId: string;
@@ -248,6 +250,7 @@ export const DEFAULT_PREFS: UiPreferences = {
   defaultGroupBy: 'project',
   defaultProjectId: 'all',
   defaultTagId: 'all',
+  topBarMode: 'sticky',
   groupBy: 'project',
   selectedProjectId: 'all',
   selectedTagId: 'all',

@@ -1,4 +1,4 @@
-import type { HostSnapshot, RangePeriod, ViewTab } from '../../domain/types';
+import type { HostSnapshot, RangePeriod, TopBarMode, ViewTab } from '../../domain/types';
 import type { SpDataInput } from '../../domain/interfaces';
 import { colorForKey } from '../../domain/config';
 import { addDays, formatDisplayDate, formatDisplayMonth } from '../../domain/time';
@@ -100,4 +100,59 @@ export function stepAnchorDay(tab: ViewTab, anchorDay: string, direction: -1 | 1
   const [y, m] = anchorDay.split('-').map(Number);
   const next = new Date(y, m - 1 + direction, 1);
   return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`;
+}
+
+export function syncTopBarMode(mode: TopBarMode): void {
+  const bar = document.querySelector<HTMLElement>('.ti-topbar');
+  if (!bar) return;
+  bar.classList.toggle('ti-topbar--sticky', mode === 'sticky');
+  bar.classList.toggle('ti-topbar--smart', mode === 'smart_hide');
+  if (mode === 'static') {
+    bar.classList.remove('is-scrolled', 'is-hidden');
+  } else if (mode === 'sticky') {
+    bar.classList.remove('is-hidden');
+  }
+}
+
+export function wireStickyTopBar(
+  getMode: () => TopBarMode,
+  isMenuOpen: () => boolean,
+): void {
+  const bar = document.querySelector<HTMLElement>('.ti-topbar');
+  if (!bar) return;
+  let lastY = window.scrollY;
+  let ticking = false;
+
+  const update = () => {
+    ticking = false;
+    const mode = getMode();
+    if (mode === 'static') {
+      bar.classList.remove('is-scrolled', 'is-hidden');
+      lastY = window.scrollY;
+      return;
+    }
+    const y = window.scrollY;
+    bar.classList.toggle('is-scrolled', y > 24);
+    if (mode === 'smart_hide' && !isMenuOpen()) {
+      if (y > 80 && y - lastY > 10) {
+        bar.classList.add('is-hidden');
+      } else if (lastY - y > 6 || y <= 40) {
+        bar.classList.remove('is-hidden');
+      }
+    } else {
+      bar.classList.remove('is-hidden');
+    }
+    lastY = y;
+  };
+
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(update);
+      }
+    },
+    { passive: true },
+  );
 }

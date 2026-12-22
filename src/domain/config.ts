@@ -123,6 +123,10 @@ export function normalizePrefs(raw: unknown): UiPreferences {
     r.defaultGroupBy === 'project' || r.defaultGroupBy === 'tag' || r.defaultGroupBy === 'task'
       ? r.defaultGroupBy
       : DEFAULT_PREFS.defaultGroupBy;
+  const topBarMode =
+    r.topBarMode === 'static' || r.topBarMode === 'sticky' || r.topBarMode === 'smart_hide'
+      ? r.topBarMode
+      : DEFAULT_PREFS.topBarMode;
   return {
     schema: 1,
     activeTab,
@@ -132,6 +136,7 @@ export function normalizePrefs(raw: unknown): UiPreferences {
     defaultGroupBy,
     defaultProjectId: typeof r.defaultProjectId === 'string' ? r.defaultProjectId : 'all',
     defaultTagId: typeof r.defaultTagId === 'string' ? r.defaultTagId : 'all',
+    topBarMode,
     groupBy,
     selectedProjectId: typeof r.selectedProjectId === 'string' ? r.selectedProjectId : 'all',
     selectedTagId: typeof r.selectedTagId === 'string' ? r.selectedTagId : 'all',
