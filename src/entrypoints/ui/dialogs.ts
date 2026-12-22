@@ -1,15 +1,32 @@
-import { BackupPayload, HostSnapshot, VisualToggles } from '../../domain/types';
+import {
+  BackupPayload,
+  HostSnapshot,
+  NotesCompressionMode,
+  NotesStorageEstimateReport,
+  VisualToggles,
+} from '../../domain/types';
 import type { FileDownloadPort } from '../../domain/interfaces';
-import { clampHoverIdleSeconds } from '../../domain/config';
+import {
+  clampHoverIdleSeconds,
+  clampNotesCompressionDays,
+  normalizeNotesCompressionMode,
+} from '../../domain/config';
 import { buildSessionsCsv, parseBackupJson, serializeBackupJson } from '../../application/exportService';
 import { $, el } from './dom';
 import { sendHostMessage } from './hostClient';
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  return kb < 1024 ? `${kb.toFixed(1)} KB` : `${(kb / 1024).toFixed(2)} MB`;
+}
 
 export const CHART_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> = [
   ['showChartGantt', 'Daily / 7-day Gantt timeline'],
   ['showChartDailyBars', 'Stacked daily bar chart (with goal line)'],
   ['showChartFocusRatio', 'Focus ratio donut (deep / shallow / break / idle)'],
-  ['showChartTopTasks', 'Top tasks / time sinks leaderboard'],
+  ['showChartTopTasks', 'Breakdown donut & ranked list'],
+  ['showChartWeeklyTrend', 'Last 12 weeks trend'],
   ['showChartFocusTrend', 'Focus vs. fragmentation trend line'],
   ['showChartFatigueCurve', 'Break timing & fatigue curve'],
   ['showChartWorkdayDrift', 'Start/end workday drift'],
@@ -79,15 +96,144 @@ export function wireBackupDialog(
   downloader: FileDownloadPort,
   onSnapshotUpdated: (next: HostSnapshot) => void,
 ): void {
+  let draftMode: NotesCompressionMode = 'after_days';
+  let draftDays = 7;
+
+  const syncNotesControls = () => {
+    document.querySelectorAll<HTMLButtonElement>('[data-notes-mode]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', btn.dataset.notesMode === draftMode ? 'true' : 'false');
+    });
+    $('tiNotesDaysRow').classList.toggle('hidden', draftMode !== 'after_days');
+    const slider = $<HTMLInputElement>('tiNotesDaysSlider');
+    const num = $<HTMLInputElement>('tiNotesDaysInput');
+    slider.value = String(Math.min(30, draftDays));
+    num.value = String(draftDays);
+  };
+
+  const renderBackupStatsAndNotes = (snap: HostSnapshot | null) => {
+    const statsEl = $('tiBackupStats');
+    statsEl.replaceChildren();
+    const summaryEl = $('tiNotesStorageSummary');
+    if (!snap) {
+      summaryEl.textContent = '';
+      return;
+    }
+    const stats: ReadonlyArray<[string, string]> = [
+      [String(snap.store.sessions.length), 'Raw Sessions'],
+      [String(Object.keys(snap.store.summaries).length), 'Rolled-Up Months'],
+      [String(Object.keys(snap.store.taskNotes || {}).length), 'Saved Notes'],
+      [snap.store.oldestSessionMonth || '—', 'Oldest Raw Month'],
+    ];
+    for (const [val, lbl] of stats) {
+      const chip = el('div', 'ti-stat-chip');
+      chip.append(el('div', 'ti-stat-chip-val', val), el('div', 'ti-stat-chip-lbl', lbl));
+      statsEl.append(chip);
+    }
+    const ns = snap.store.notesStorage;
+    if (ns) {
+      const total = ns.recentBytes + ns.archiveBytes;
+      const archLabel = ns.archiveCompressed ? 'compressed' : 'plain';
+      const rollupNote = ns.lastRollupDay ? ` · Last rollover: ${ns.lastRollupDay}` : '';
+      summaryEl.textContent =
+        `Current size: ${formatBytes(total)} (${formatBytes(ns.recentBytes)} plain recent + ${formatBytes(ns.archiveBytes)} ${archLabel} archive)${rollupNote}`;
+    } else {
+      summaryEl.textContent = 'No note storage stats yet.';
+    }
+  };
+
   $('tiBackupBtn').addEventListener('click', () => {
     const snap = getSnapshot();
+    renderBackupStatsAndNotes(snap);
     if (snap) {
-      $('tiBackupMeta').textContent = `Stored: ${snap.store.sessions.length} raw sessions, ${Object.keys(snap.store.summaries).length} rolled-up month(s). Oldest raw month: ${snap.store.oldestSessionMonth || 'none'}.`;
+      draftMode = normalizeNotesCompressionMode(snap.prefs.notesCompressionMode);
+      draftDays = clampNotesCompressionDays(snap.prefs.notesCompressionDays);
     }
+    syncNotesControls();
+    $('tiNotesEstimateContainer').classList.add('hidden');
+    $('tiNotesEstimateContainer').replaceChildren();
     $('tiBackupMsg').textContent = '';
     $<HTMLDialogElement>('tiBackupDialog').showModal();
   });
   $('tiBackupCloseBtn').addEventListener('click', () => $<HTMLDialogElement>('tiBackupDialog').close());
+
+  document.querySelectorAll<HTMLButtonElement>('[data-notes-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      draftMode = normalizeNotesCompressionMode(btn.dataset.notesMode);
+      syncNotesControls();
+    });
+  });
+
+  const slider = $<HTMLInputElement>('tiNotesDaysSlider');
+  const numInput = $<HTMLInputElement>('tiNotesDaysInput');
+  slider.addEventListener('input', () => {
+    draftDays = clampNotesCompressionDays(Number(slider.value));
+    numInput.value = String(draftDays);
+  });
+  numInput.addEventListener('change', () => {
+    draftDays = clampNotesCompressionDays(Number(numInput.value));
+    slider.value = String(Math.min(30, draftDays));
+    numInput.value = String(draftDays);
+  });
+
+  $('tiNotesApplyBtn').addEventListener('click', async () => {
+    try {
+      const res = await sendHostMessage<{ ok: boolean; snapshot: HostSnapshot }>({
+        type: 'applyNotesCompression',
+        mode: draftMode,
+        days: draftDays,
+      });
+      onSnapshotUpdated(res.snapshot);
+      renderBackupStatsAndNotes(res.snapshot);
+      $('tiBackupMsg').textContent =
+        draftMode === 'off'
+          ? 'Note compression turned off (all notes stored plain).'
+          : draftMode === 'always'
+            ? 'All notes compressed.'
+            : `Keeping last ${draftDays} day(s) plain; older notes compressed.`;
+    } catch (err) {
+      $('tiBackupMsg').textContent = `Compression update failed: ${String(err)}`;
+    }
+  });
+
+  $('tiNotesEstimateBtn').addEventListener('click', async () => {
+    const container = $('tiNotesEstimateContainer');
+    container.classList.remove('hidden');
+    container.textContent = 'Calculating…';
+    try {
+      const res = await sendHostMessage<{ ok: boolean; report: NotesStorageEstimateReport }>({
+        type: 'estimateNotesStorage',
+      });
+      const table = el('table', 'ti-estimate-table');
+      const thead = el('thead');
+      const hRow = el('tr');
+      for (const h of ['Option', 'Plain', 'Compressed', 'Total', 'vs. Now']) {
+        hRow.append(el('th', '', h));
+      }
+      thead.append(hRow);
+      const tbody = el('tbody');
+      for (const row of res.report.estimates) {
+        const tr = el('tr');
+        const delta =
+          row.savedBytes > 0
+            ? `−${formatBytes(row.savedBytes)}`
+            : row.savedBytes < 0
+              ? `+${formatBytes(-row.savedBytes)}`
+              : '0 B';
+        tr.append(
+          el('td', '', row.label),
+          el('td', '', formatBytes(row.recentBytes)),
+          el('td', '', formatBytes(row.archiveBytes)),
+          el('td', '', formatBytes(row.totalBytes)),
+          el('td', '', delta),
+        );
+        tbody.append(tr);
+      }
+      table.append(thead, tbody);
+      container.replaceChildren(table);
+    } catch (err) {
+      container.textContent = `Estimate failed: ${String(err)}`;
+    }
+  });
 
   $('tiExportJsonBtn').addEventListener('click', async () => {
     try {

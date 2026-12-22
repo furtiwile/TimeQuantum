@@ -26,6 +26,7 @@ export function parseBackupJson(raw: string): BackupPayload {
     taskNotes: sanitizeStringMap(parsed.taskNotes),
     habits: sanitizeHabitsMap(parsed.habits),
     deletedHabitIds: sanitizeStringArray(parsed.deletedHabitIds),
+    deletedSessionKeys: sanitizeStringArray(parsed.deletedSessionKeys),
   };
 }
 

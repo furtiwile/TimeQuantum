@@ -303,6 +303,7 @@ export function buildBackupPayload(store: MergedStoreData, nowMs: number): Backu
     taskNotes: store.taskNotes,
     habits: store.habits,
     deletedHabitIds: store.deletedHabitIds,
+    deletedSessionKeys: store.deletedSessionKeys,
   };
 }
 
@@ -322,6 +323,8 @@ export function mergeBackupIntoBlob(blob: DeviceBlob, payload: BackupPayload): {
   }
   const deletedSet = new Set([...(blob.deletedHabitIds || []), ...sanitizeStringArray(payload.deletedHabitIds)]);
   blob.deletedHabitIds = Array.from(deletedSet).sort();
+  const deletedSessSet = new Set([...(blob.deletedSessionKeys || []), ...sanitizeStringArray(payload.deletedSessionKeys)]);
+  blob.deletedSessionKeys = Array.from(deletedSessSet).sort();
   if (payload.habits) {
     blob.habits = mergeHabits(blob.habits || {}, sanitizeHabitsMap(payload.habits), deletedSet).merged;
   }

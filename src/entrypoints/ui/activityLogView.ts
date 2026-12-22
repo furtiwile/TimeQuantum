@@ -7,7 +7,7 @@ import {
   formatHoursMinutes,
   parseDayKey,
 } from '../../domain/time';
-import { $, SectionDiffer, el } from './dom';
+import { $, SectionDiffer, el, iconEl } from './dom';
 
 type ActivityFilterKind = 'all' | 'work' | 'break' | 'idle' | 'notes';
 
@@ -51,7 +51,11 @@ function groupByDay(entries: ActivityLogEntry[]): Array<{ dayKey: string; items:
     .map(([dayKey, items]) => ({ dayKey, items }));
 }
 
-function buildEntryRow(entry: ActivityLogEntry, onOpenNotes: (entry: ActivityLogEntry) => void): HTMLTableRowElement {
+function buildEntryRow(
+  entry: ActivityLogEntry,
+  onOpenNotes: (entry: ActivityLogEntry) => void,
+  onEditEntry: (entry: ActivityLogEntry) => void,
+): HTMLTableRowElement {
   const kindCls =
     entry.kind === 'break'
       ? 'ti-log-row--break'
@@ -95,12 +99,27 @@ function buildEntryRow(entry: ActivityLogEntry, onOpenNotes: (entry: ActivityLog
   typeTd.append(
     el(
       'span',
-      'chip text-sm',
+      `ti-type-badge ti-type-badge--${entry.kind}`,
       entry.kind === 'work' ? 'Work' : entry.kind === 'live' ? 'Live' : entry.kind === 'break' ? 'Break' : 'Idle',
     ),
   );
 
-  tr.append(timeTd, actTd, projTd, typeTd, el('td', 'ti-log-dur', formatHoursMinutes(entry.durationSec)));
+  const actionsTd = el('td', 'ti-row-actions');
+  if (entry.kind === 'work' || entry.kind === 'break') {
+    const isDerivedBreak = entry.kind === 'break' && !entry.sessionKey;
+    const editBtn = el('button', 'btn-icon');
+    editBtn.type = 'button';
+    editBtn.title = isDerivedBreak ? 'Fill or edit gap' : 'Edit entry';
+    editBtn.setAttribute('aria-label', isDerivedBreak ? 'Fill or edit gap' : 'Edit entry');
+    editBtn.append(iconEl(isDerivedBreak ? 'add_circle_outline' : 'edit'));
+    editBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onEditEntry(entry);
+    });
+    actionsTd.append(editBtn);
+  }
+
+  tr.append(timeTd, actTd, projTd, typeTd, el('td', 'ti-log-dur', formatHoursMinutes(entry.durationSec)), actionsTd);
   return tr;
 }
 
@@ -109,6 +128,7 @@ function renderGroupedList(
   badge: HTMLElement,
   allEntries: ActivityLogEntry[],
   onOpenNotes: (entry: ActivityLogEntry) => void,
+  onEditEntry: (entry: ActivityLogEntry) => void,
 ): void {
   const filtered = allEntries.filter(matchesActivityFilter);
   badge.textContent =
@@ -148,12 +168,15 @@ function renderGroupedList(
       el('span', 'ti-day-title', `${weekday}, ${formatDisplayDate(dayKey)}`),
       el('span', 'chip text-sm', `${items.length}`),
       el('span', 'grow'),
-      el('span', 'ti-day-meta', `Focus ${formatDurationSeconds(workSec)}${breakSec > 0 ? ` · Break ${formatDurationSeconds(breakSec)}` : ''}`),
+      el('span', 'ti-type-badge ti-type-badge--work', `Focus ${formatDurationSeconds(workSec)}`),
     );
+    if (breakSec > 0) {
+      headerBtn.append(el('span', 'ti-type-badge ti-type-badge--break', `Break ${formatDurationSeconds(breakSec)}`));
+    }
     headerBtn.addEventListener('click', () => {
       if (collapsedDays.has(dayKey)) collapsedDays.delete(dayKey);
       else collapsedDays.add(dayKey);
-      renderGroupedList(container, badge, allEntries, onOpenNotes);
+      renderGroupedList(container, badge, allEntries, onOpenNotes, onEditEntry);
     });
     groupEl.append(headerBtn);
 
@@ -161,14 +184,14 @@ function renderGroupedList(
       const tableWrap = el('div', 'ti-table-scroll');
       const table = el('table', 'ti-table');
       const headRow = el('tr');
-      for (const label of ['Time', 'Activity', 'Project', 'Type', 'Duration']) {
+      for (const label of ['Time', 'Activity', 'Project', 'Type', 'Duration', '']) {
         headRow.append(el('th', label === 'Duration' ? 'ti-log-dur' : '', label));
       }
       const thead = el('thead');
       thead.append(headRow);
       const tbody = el('tbody');
       for (const entry of items) {
-        tbody.append(buildEntryRow(entry, onOpenNotes));
+        tbody.append(buildEntryRow(entry, onOpenNotes, onEditEntry));
       }
       table.append(thead, tbody);
       tableWrap.append(table);
@@ -184,6 +207,8 @@ export function renderActivityLog(
   res: AnalyticsResult,
   differ: SectionDiffer,
   onOpenNotes: (entry: ActivityLogEntry) => void,
+  onAddEntry: () => void,
+  onEditEntry: (entry: ActivityLogEntry) => void,
 ): void {
   const hidden = snapshot.prefs.activeTab !== 'activity';
   const logKey = hidden
@@ -216,8 +241,20 @@ export function renderActivityLog(
 
   host.replaceChildren();
   const head = el('div', 'ti-card-head');
+  const titleGroup = el('div', 'ti-card-title-group');
   const badge = el('span', 'chip text-sm');
-  head.append(el('h2', '', 'Activity Breakdown'), badge);
+  titleGroup.append(
+    el('h2', '', 'Activity Breakdown'),
+    el('div', 'ti-card-sub', 'Chronological sessions grouped by day · click noted rows to read'),
+  );
+  const addBtn = el('button', 'btn-primary ti-pill-btn');
+  addBtn.type = 'button';
+  addBtn.append(iconEl('add'), document.createTextNode('Add Entry'));
+  addBtn.addEventListener('click', onAddEntry);
+
+  const headRight = el('div', 'row');
+  headRight.append(badge, addBtn);
+  head.append(titleGroup, headRight);
   host.append(head);
 
   const controls = el('div', 'ti-activity-controls');
@@ -226,7 +263,7 @@ export function renderActivityLog(
   searchInput.placeholder = 'Search task, parent, or project…';
   searchInput.value = searchQuery;
 
-  const pills = el('div', 'ti-filter-pills');
+  const pills = el('div', 'ti-tabs');
   const syncPills = () => {
     pills.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.filter === activeFilter));
@@ -240,7 +277,7 @@ export function renderActivityLog(
     btn.addEventListener('click', () => {
       activeFilter = key;
       syncPills();
-      renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes);
+      renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry);
     });
     pills.append(btn);
   }
@@ -249,24 +286,24 @@ export function renderActivityLog(
   expandBtn.type = 'button';
   expandBtn.addEventListener('click', () => {
     collapsedDays.clear();
-    renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes);
+    renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry);
   });
 
   const collapseBtn = el('button', 'btn-text', 'Collapse all');
   collapseBtn.type = 'button';
   collapseBtn.addEventListener('click', () => {
     for (const e of res.activityLog) collapsedDays.add(e.dayKey);
-    renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes);
+    renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry);
   });
 
   const scrollBox = el('div', 'ti-activity-scroll');
   searchInput.addEventListener('input', () => {
     searchQuery = searchInput.value;
-    renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes);
+    renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry);
   });
 
   controls.append(searchInput, pills, el('span', 'grow'), expandBtn, collapseBtn);
   host.append(controls, scrollBox);
-  renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes);
+  renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry);
   if (prevScrollTop > 0) scrollBox.scrollTop = prevScrollTop;
 }

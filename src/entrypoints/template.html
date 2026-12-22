@@ -9,63 +9,360 @@
         max-width: 1280px;
         padding-bottom: var(--s4, 32px);
       }
-      .ti-toolbar {
+      .card {
+        border-radius: 14px;
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
+      }
+      .ti-topbar {
         display: flex;
         flex-wrap: wrap;
-        gap: var(--s, 8px);
+        gap: 10px;
         align-items: center;
+        padding: 10px 0 4px;
+        position: relative;
+      }
+      .ti-topbar-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .ti-anchor-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+      }
+      .ti-range-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 36px;
+        padding: 0 14px;
+        border-radius: 999px;
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
+        background: var(--card-bg, #1f1f1f);
+        color: var(--text-color, inherit);
+        font-weight: var(--font-weight-semibold, 600);
+        font-size: 0.92rem;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+      }
+      .ti-range-btn:hover {
+        background: var(--state-hover, rgba(128, 128, 128, 0.12));
+      }
+      .ti-range-btn .material-icons {
+        font-size: 16px;
+        color: var(--text-color-muted, #94a3b8);
+      }
+      .ti-circle-btn {
+        width: 34px;
+        height: 34px;
+        border-radius: 999px;
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
+        background: var(--card-bg, #1f1f1f);
+        color: var(--text-color, inherit);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        cursor: pointer;
+      }
+      .ti-circle-btn:hover {
+        background: var(--state-hover, rgba(128, 128, 128, 0.12));
+      }
+      .ti-pill-btn {
+        min-height: 34px;
+        padding: 0 14px;
+        border-radius: 999px;
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
+        background: var(--card-bg, #1f1f1f);
+        color: var(--text-color, inherit);
+        font-size: var(--font-size-sm, 0.85rem);
+        font-weight: var(--font-weight-medium, 500);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+      }
+      .ti-pill-btn:hover {
+        background: var(--state-hover, rgba(128, 128, 128, 0.12));
+      }
+      .ti-pill-btn.btn-primary {
+        background: var(--c-primary, #3b82f6);
+        color: var(--c-contrast, #ffffff);
+        border-color: var(--c-primary, #3b82f6);
+      }
+      .ti-pill-btn.btn-primary:hover {
+        filter: brightness(1.08);
+        background: var(--c-primary, #3b82f6);
+      }
+      .ti-pill-btn .material-icons {
+        font-size: 16px;
+      }
+      .ti-filter-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--c-primary, #3b82f6);
       }
       .ti-tabs {
         display: inline-flex;
+        padding: 3px;
+        gap: 2px;
         border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
-        border-radius: var(--radius-md, 8px);
-        overflow: hidden;
+        border-radius: 999px;
+        background: var(--card-bg, #1f1f1f);
       }
       .ti-tabs button {
         border: none;
-        border-radius: 0;
+        border-radius: 999px;
         margin: 0;
-        padding: 6px 14px;
+        padding: 5px 13px;
+        font-size: 0.82rem;
+        font-weight: var(--font-weight-medium, 500);
         background: transparent;
+        color: var(--text-color-muted, #94a3b8);
+        cursor: pointer;
+      }
+      .ti-tabs button:hover {
+        color: var(--text-color, inherit);
       }
       .ti-tabs button[aria-pressed='true'] {
         background: var(--c-primary, #3b82f6);
         color: var(--c-contrast, #ffffff);
       }
       .ti-habits-nav {
-        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
-      }
-      .ti-habits-nav[aria-pressed='true'] {
-        background: var(--c-primary, #3b82f6);
-        color: var(--c-contrast, #ffffff);
-        border-color: var(--c-primary, #3b82f6);
-      }
-      .ti-stepper {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        gap: 5px;
       }
-      .ti-range-label {
-        min-width: 132px;
+      .ti-habits-nav .material-icons {
+        font-size: 16px;
+      }
+      .ti-popover {
+        position: absolute;
+        top: calc(100% + 8px);
+        left: 0;
+        z-index: 40;
+        min-width: 280px;
+        padding: 14px;
+        border-radius: 14px;
+        background: var(--card-bg, #1f1f1f);
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.28));
+        box-shadow: var(--whiteframe-shadow-8dp, 0 12px 32px rgba(0, 0, 0, 0.35));
+      }
+      .ti-popover--right {
+        left: auto;
+        right: 0;
+      }
+      .ti-cal-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 10px;
+      }
+      .ti-cal-title {
+        font-weight: var(--font-weight-semibold, 600);
+        font-size: var(--font-size-sm, 0.9rem);
+      }
+      .ti-cal-nav {
+        width: 30px;
+        height: 30px;
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
+        background: transparent;
+        padding: 0;
+      }
+      .ti-cal-grid {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 3px;
         text-align: center;
+      }
+      .ti-cal-weekday {
+        font-size: 0.72rem;
+        color: var(--text-color-muted, #94a3b8);
+        padding: 4px 0;
         font-weight: var(--font-weight-medium, 500);
-        font-size: var(--font-size-sm, 0.875rem);
+      }
+      .ti-cal-day {
+        border: none;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--text-color, inherit);
+        padding: 6px 0;
+        font-size: 0.82rem;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+        min-height: 32px;
+      }
+      .ti-cal-day:hover {
+        background: var(--state-hover, rgba(128, 128, 128, 0.16));
+      }
+      .ti-cal-day--outside {
+        color: var(--text-color-muted, #64748b);
+        opacity: 0.45;
+      }
+      .ti-cal-day--in-range {
+        background: color-mix(in srgb, var(--c-primary, #3b82f6) 22%, transparent);
+        color: var(--text-color, inherit);
+      }
+      .ti-cal-day--today {
+        box-shadow: inset 0 0 0 1px var(--c-primary, #3b82f6);
+      }
+      .ti-cal-day--anchor {
+        background: var(--c-primary, #3b82f6);
+        color: var(--c-contrast, #ffffff);
+        font-weight: var(--font-weight-semibold, 600);
+      }
+      .ti-cal-foot {
+        margin-top: 10px;
+        padding-top: 8px;
+        border-top: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
+        display: flex;
+        justify-content: flex-end;
+      }
+      .ti-cal-today-btn {
+        font-size: 0.8rem;
+        padding: 2px 8px;
       }
       .ti-kpis {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
         gap: var(--s2, 16px);
       }
+      .ti-kpis--hero {
+        display: block;
+      }
+      .ti-hero {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .ti-hero-top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .ti-hero-figure {
+        font-size: 2.2rem;
+        font-weight: var(--font-weight-semibold, 600);
+        line-height: 1.1;
+        font-variant-numeric: tabular-nums;
+      }
+      .ti-hero-target {
+        font-size: 0.95rem;
+        color: var(--text-color-muted, #94a3b8);
+        margin-left: 8px;
+      }
+      .ti-progress-track {
+        width: 100%;
+        height: 8px;
+        border-radius: 999px;
+        background: var(--divider-color, rgba(128, 128, 128, 0.22));
+        overflow: hidden;
+      }
+      .ti-progress-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: var(--c-primary, #3b82f6);
+        transition: width 220ms ease;
+      }
+      .ti-progress-fill--met {
+        background: var(--color-success, #10b981);
+      }
+      .ti-hero-metrics {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+        gap: 14px;
+        padding-top: 4px;
+      }
+      .ti-hero-metric-val {
+        font-size: 1.05rem;
+        font-weight: var(--font-weight-semibold, 600);
+        font-variant-numeric: tabular-nums;
+      }
+      .ti-hero-metric-val--up {
+        color: var(--color-success, #10b981);
+      }
+      .ti-hero-metric-val--down {
+        color: var(--color-danger, #ef4444);
+      }
+      .ti-hero-metric-lbl {
+        font-size: 0.78rem;
+        color: var(--text-color-muted, #94a3b8);
+        margin-top: 2px;
+      }
       .ti-kpi-value {
         font-size: 1.5rem;
         font-weight: var(--font-weight-semibold, 600);
         line-height: 1.2;
         margin-top: 4px;
+        font-variant-numeric: tabular-nums;
       }
       .ti-kpi-sub {
         font-size: var(--font-size-xs, 0.75rem);
         color: var(--text-color-muted, #64748b);
         margin-top: 4px;
+      }
+      .ti-breakdown-layout {
+        display: grid;
+        grid-template-columns: 190px minmax(0, 1fr);
+        gap: 16px;
+        align-items: center;
+      }
+      @media (max-width: 560px) {
+        .ti-breakdown-layout {
+          grid-template-columns: 1fr;
+        }
+      }
+      .ti-breakdown-donut {
+        width: 100%;
+        height: 210px;
+      }
+      .ti-breakdown-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .ti-breakdown-row {
+        display: grid;
+        grid-template-columns: 10px minmax(0, 1fr) auto 46px;
+        align-items: center;
+        gap: 12px;
+        padding: 9px 4px;
+        border-bottom: 1px solid var(--divider-color, rgba(128, 128, 128, 0.14));
+        font-size: var(--font-size-sm, 0.875rem);
+      }
+      .ti-breakdown-row:last-child {
+        border-bottom: none;
+      }
+      .ti-breakdown-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+      }
+      .ti-breakdown-name {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-weight: var(--font-weight-medium, 500);
+      }
+      .ti-breakdown-dur {
+        font-weight: var(--font-weight-semibold, 600);
+        font-variant-numeric: tabular-nums;
+      }
+      .ti-breakdown-pct {
+        text-align: right;
+        color: var(--text-color-muted, #94a3b8);
+        font-variant-numeric: tabular-nums;
+        font-size: 0.82rem;
+      }
+      .ti-status-line {
+        font-size: 0.78rem;
+        color: var(--text-color-muted, #94a3b8);
+        padding: 0 2px;
       }
       .ti-chart-grid {
         display: grid;
@@ -95,14 +392,214 @@
       }
       .ti-card-head {
         display: flex;
-        align-items: center;
+        align-items: flex-start;
         justify-content: space-between;
         gap: var(--s, 8px);
-        margin-bottom: var(--s, 8px);
+        margin-bottom: var(--s, 12px);
       }
       .ti-card-head h2 {
         margin: 0;
         font-size: 1rem;
+        line-height: 1.25;
+      }
+      .ti-card-title-group {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .ti-card-sub {
+        font-size: 0.78rem;
+        color: var(--text-color-muted, #94a3b8);
+        font-variant-numeric: tabular-nums;
+      }
+      .ti-live-pill {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 14px;
+        border-radius: 12px;
+        border: 1px solid color-mix(in srgb, var(--color-success, #10b981) 38%, transparent);
+        background: color-mix(in srgb, var(--color-success, #10b981) 10%, transparent);
+        font-size: var(--font-size-sm, 0.875rem);
+      }
+      .ti-live-elapsed {
+        margin-left: auto;
+        padding: 2px 10px;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: var(--font-weight-semibold, 600);
+        font-variant-numeric: tabular-nums;
+        background: color-mix(in srgb, var(--color-success, #10b981) 18%, transparent);
+        color: var(--color-success, #10b981);
+      }
+      .ti-callouts-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 10px;
+      }
+      .ti-callout-pill {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 11px 14px;
+        border-radius: 12px;
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
+        background: var(--card-bg, #1f1f1f);
+        font-size: 0.84rem;
+        line-height: 1.4;
+      }
+      .ti-callout-pill .material-icons {
+        font-size: 18px;
+        flex-shrink: 0;
+        margin-top: 1px;
+      }
+      .ti-callout-pill--success {
+        border-color: color-mix(in srgb, var(--color-success, #10b981) 35%, transparent);
+        background: color-mix(in srgb, var(--color-success, #10b981) 8%, var(--card-bg, #1f1f1f));
+      }
+      .ti-callout-pill--success .material-icons {
+        color: var(--color-success, #10b981);
+      }
+      .ti-callout-pill--warning {
+        border-color: color-mix(in srgb, var(--color-warning, #f59e0b) 38%, transparent);
+        background: color-mix(in srgb, var(--color-warning, #f59e0b) 8%, var(--card-bg, #1f1f1f));
+      }
+      .ti-callout-pill--warning .material-icons {
+        color: var(--color-warning, #f59e0b);
+      }
+      .ti-callout-pill--info {
+        border-color: color-mix(in srgb, var(--c-primary, #3b82f6) 30%, transparent);
+        background: color-mix(in srgb, var(--c-primary, #3b82f6) 7%, var(--card-bg, #1f1f1f));
+      }
+      .ti-callout-pill--info .material-icons {
+        color: var(--c-primary, #3b82f6);
+      }
+      .ti-stat-chips {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+        gap: 8px;
+      }
+      .ti-stat-chip {
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
+        background: var(--bg, rgba(128, 128, 128, 0.06));
+      }
+      .ti-stat-chip-val {
+        font-size: 1.05rem;
+        font-weight: var(--font-weight-semibold, 600);
+        font-variant-numeric: tabular-nums;
+      }
+      .ti-stat-chip-lbl {
+        font-size: 0.72rem;
+        color: var(--text-color-muted, #94a3b8);
+        margin-top: 2px;
+      }
+      .ti-habit-bar-cell {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-variant-numeric: tabular-nums;
+      }
+      .ti-habit-bar-wrap {
+        width: 64px;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--divider-color, rgba(128, 128, 128, 0.22));
+        overflow: hidden;
+      }
+      .ti-habit-bar-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: var(--c-primary, #3b82f6);
+      }
+      .ti-status-dot {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.8rem;
+      }
+      .ti-status-dot::before {
+        content: '';
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--text-color-muted, #94a3b8);
+      }
+      .ti-status-dot--active::before {
+        background: var(--color-success, #10b981);
+      }
+      .ti-status-dot--disabled {
+        color: var(--text-color-muted, #94a3b8);
+      }
+      .ti-delta-pill {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: var(--font-weight-medium, 500);
+        font-variant-numeric: tabular-nums;
+        color: var(--text-color-muted, #94a3b8);
+      }
+      .ti-delta-pill--up {
+        color: var(--color-success, #10b981);
+        background: color-mix(in srgb, var(--color-success, #10b981) 14%, transparent);
+      }
+      .ti-delta-pill--down {
+        color: var(--color-danger, #ef4444);
+        background: color-mix(in srgb, var(--color-danger, #ef4444) 14%, transparent);
+      }
+      .ti-type-badge {
+        display: inline-block;
+        padding: 2px 9px;
+        border-radius: 999px;
+        font-size: 0.74rem;
+        font-weight: var(--font-weight-medium, 500);
+      }
+      .ti-type-badge--work {
+        color: var(--c-primary, #3b82f6);
+        background: color-mix(in srgb, var(--c-primary, #3b82f6) 14%, transparent);
+      }
+      .ti-type-badge--live {
+        color: var(--color-success, #10b981);
+        background: color-mix(in srgb, var(--color-success, #10b981) 16%, transparent);
+      }
+      .ti-type-badge--break {
+        color: var(--color-warning, #f59e0b);
+        background: color-mix(in srgb, var(--color-warning, #f59e0b) 14%, transparent);
+      }
+      .ti-type-badge--idle {
+        color: var(--text-color-muted, #94a3b8);
+        background: var(--divider-color, rgba(128, 128, 128, 0.16));
+      }
+      .ti-report-pre {
+        margin: 0;
+        padding: 14px;
+        max-height: 320px;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+        border-radius: 10px;
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
+        background: var(--bg, rgba(128, 128, 128, 0.05));
+        font-family: var(--font-mono-stack, monospace);
+        font-size: 0.82rem;
+        line-height: 1.5;
+      }
+      .ti-focus-ratio-layout {
+        display: grid;
+        grid-template-columns: 190px minmax(0, 1fr);
+        gap: 16px;
+        align-items: center;
+      }
+      @media (max-width: 560px) {
+        .ti-focus-ratio-layout {
+          grid-template-columns: 1fr;
+        }
+      }
+      .ti-focus-ratio-donut {
+        width: 100%;
+        height: 200px;
       }
       .ti-live-dot {
         display: inline-block;
@@ -110,7 +607,7 @@
         height: 8px;
         border-radius: 50%;
         background: var(--color-success, #10b981);
-        margin-right: 6px;
+        flex-shrink: 0;
         animation: ti-pulse 1.8s infinite;
       }
       @keyframes ti-pulse {
@@ -119,19 +616,32 @@
       }
       .ti-toggle-grid {
         display: grid;
-        grid-template-columns: 1fr;
-        gap: 6px;
-        margin: 8px 0 16px;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 4px;
+        margin: 8px 0 4px;
       }
       .ti-toggle-grid label {
         display: flex;
         align-items: center;
         gap: 8px;
+        padding: 6px 8px;
+        border-radius: 8px;
+        font-size: 0.85rem;
         cursor: pointer;
       }
+      .ti-toggle-grid label:hover {
+        background: var(--state-hover, rgba(128, 128, 128, 0.1));
+      }
       dialog.ti-dialog {
-        max-width: 480px;
+        max-width: 560px;
         width: 92vw;
+        border-radius: 16px;
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
+        padding: 20px;
+      }
+      dialog.ti-dialog::backdrop {
+        background: rgba(0, 0, 0, 0.52);
+        backdrop-filter: blur(4px);
       }
       .ti-badges {
         display: flex;
@@ -244,6 +754,220 @@
         font-size: var(--font-size-sm, 0.875rem);
         line-height: 1.5;
       }
+      .ti-gap-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .ti-gap-pill {
+        padding: 4px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
+        background: var(--bg, rgba(128, 128, 128, 0.06));
+        font-size: 0.78rem;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+      }
+      .ti-gap-pill[aria-pressed='true'] {
+        background: var(--c-primary, #3b82f6);
+        color: var(--c-contrast, #ffffff);
+        border-color: var(--c-primary, #3b82f6);
+      }
+      .ti-row-actions {
+        white-space: nowrap;
+        text-align: right !important;
+      }
+      .ti-form-grid-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      @media (max-width: 480px) {
+        .ti-form-grid-2 {
+          grid-template-columns: 1fr;
+        }
+      }
+      dialog.ti-dialog {
+        color: var(--text-color, #f1f5f9);
+        background: var(--card-bg, #1f1f1f);
+        overflow: visible;
+      }
+      .ti-date-field {
+        position: relative;
+      }
+      .ti-date-trigger {
+        width: 100%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 9px 11px;
+        border-radius: 10px;
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.32));
+        background: var(--input-bg, var(--bg, #141414));
+        color: var(--text-color, #f1f5f9);
+        font-family: inherit;
+        font-size: 0.88rem;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+      }
+      .ti-date-trigger:hover {
+        background: var(--state-hover, rgba(128, 128, 128, 0.14));
+      }
+      .ti-date-trigger .material-icons {
+        font-size: 18px;
+        color: var(--text-color-muted, #94a3b8);
+      }
+      dialog.ti-dialog label {
+        color: var(--text-color-muted, #94a3b8);
+        font-size: 0.78rem;
+        font-weight: var(--font-weight-medium, 500);
+      }
+      dialog.ti-dialog input:not([type='checkbox']):not([type='radio']),
+      dialog.ti-dialog select,
+      dialog.ti-dialog textarea {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 9px 11px;
+        border-radius: 10px;
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.32));
+        background: var(--input-bg, var(--bg, #141414));
+        color: var(--text-color, #f1f5f9);
+        font-family: inherit;
+        font-size: 0.88rem;
+        color-scheme: light dark;
+      }
+      dialog.ti-dialog input:focus,
+      dialog.ti-dialog select:focus,
+      dialog.ti-dialog textarea:focus {
+        outline: none;
+        border-color: var(--c-primary, #3b82f6);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-primary, #3b82f6) 28%, transparent);
+      }
+      dialog.ti-dialog option {
+        background: var(--card-bg, #1f1f1f);
+        color: var(--text-color, #f1f5f9);
+      }
+      .ti-slot-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        max-height: 150px;
+        overflow-y: auto;
+        padding: 2px;
+      }
+      .ti-slot-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 8px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.28));
+        background: var(--bg, rgba(128, 128, 128, 0.08));
+        color: var(--text-color, #f1f5f9);
+        text-align: left;
+        cursor: pointer;
+        font-size: 0.84rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .ti-slot-item:hover {
+        background: var(--state-hover, rgba(128, 128, 128, 0.16));
+      }
+      .ti-slot-item[aria-pressed='true'] {
+        border-color: var(--c-primary, #3b82f6);
+        background: color-mix(in srgb, var(--c-primary, #3b82f6) 16%, transparent);
+      }
+      .ti-slot-kind {
+        font-size: 0.72rem;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: var(--divider-color, rgba(148, 163, 184, 0.22));
+        color: var(--text-color-muted, #cbd5e1);
+      }
+      .ti-slot-dur {
+        margin-left: auto;
+        font-weight: var(--font-weight-semibold, 600);
+        color: var(--c-primary, #60a5fa);
+      }
+      .ti-dur-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 2px;
+      }
+      .ti-dur-pill {
+        padding: 4px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.28));
+        background: transparent;
+        color: var(--text-color, #f1f5f9);
+        font-size: 0.78rem;
+        cursor: pointer;
+      }
+      .ti-dur-pill:hover {
+        background: var(--state-hover, rgba(128, 128, 128, 0.16));
+      }
+      .ti-type-toggle {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        padding: 3px;
+        border-radius: 10px;
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.28));
+        background: var(--bg, rgba(128, 128, 128, 0.08));
+      }
+      .ti-type-toggle-3 {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      .ti-slider-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .ti-slider-row input[type='range'] {
+        flex: 1 1 auto;
+        padding: 0 !important;
+        border: none !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        accent-color: var(--c-primary, #3b82f6);
+      }
+      .ti-slider-row input[type='number'] {
+        width: 82px !important;
+        flex: 0 0 82px;
+        text-align: center;
+      }
+      .ti-estimate-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.8rem;
+        margin-top: 6px;
+        font-variant-numeric: tabular-nums;
+      }
+      .ti-estimate-table th,
+      .ti-estimate-table td {
+        padding: 5px 8px;
+        border-bottom: 1px solid var(--divider-color, rgba(148, 163, 184, 0.18));
+        text-align: left;
+      }
+      .ti-estimate-table th:not(:first-child),
+      .ti-estimate-table td:not(:first-child) {
+        text-align: right;
+      }
+      .ti-type-toggle button {
+        border: none;
+        border-radius: 8px;
+        padding: 7px 10px;
+        background: transparent;
+        color: var(--text-color-muted, #94a3b8);
+        font-weight: var(--font-weight-medium, 500);
+        cursor: pointer;
+      }
+      .ti-type-toggle button[aria-pressed='true'] {
+        background: var(--c-primary, #3b82f6);
+        color: var(--c-contrast, #ffffff);
+      }
       .ti-activity-controls {
         display: flex;
         flex-wrap: wrap;
@@ -270,8 +994,15 @@
         color: var(--c-contrast, #ffffff);
         border-color: var(--c-primary, #3b82f6);
       }
+      #tiActivityLog:not(.hidden) {
+        display: flex;
+        flex-direction: column;
+        min-height: calc(100vh - 140px);
+      }
       .ti-activity-scroll {
-        max-height: 68vh;
+        flex: 1 1 auto;
+        min-height: 360px;
+        max-height: calc(100vh - 250px);
         overflow-y: auto;
         border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
         border-radius: var(--radius-md, 8px);
@@ -310,84 +1041,317 @@
       .ti-day-group .ti-table {
         margin-top: 0;
       }
+      .ti-select-wrap {
+        position: relative;
+        width: 100%;
+      }
+      .ti-select-trigger {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 38px;
+        padding: 8px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.3));
+        background: var(--input-bg, var(--bg, #141414));
+        color: var(--text-color, #f1f5f9);
+        font-family: inherit;
+        font-size: 0.87rem;
+        cursor: pointer;
+        text-align: left;
+        transition: border-color 140ms ease, background 140ms ease;
+      }
+      .ti-select-trigger:hover {
+        background: var(--state-hover, rgba(148, 163, 184, 0.12));
+      }
+      .ti-select-wrap.is-open .ti-select-trigger {
+        border-color: var(--c-primary, #3b82f6);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-primary, #3b82f6) 24%, transparent);
+      }
+      .ti-select-trigger-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+      .ti-select-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .ti-select-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        flex: 0 0 9px;
+      }
+      .ti-select-chevron {
+        font-size: 18px !important;
+        color: var(--text-color-muted, #94a3b8);
+        flex: 0 0 auto;
+        transition: transform 140ms ease;
+      }
+      .ti-select-wrap.is-open .ti-select-chevron {
+        transform: rotate(180deg);
+      }
+      .ti-dropdown-menu {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        right: 0;
+        z-index: 60;
+        max-height: 220px;
+        overflow-y: auto;
+        padding: 5px;
+        border-radius: 12px;
+        background: var(--card-bg, #1c1c1e);
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.28));
+        box-shadow: var(--whiteframe-shadow-8dp, 0 14px 36px rgba(0, 0, 0, 0.45));
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .ti-dropdown-option {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 10px;
+        border: none;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--text-color, #f1f5f9);
+        font-family: inherit;
+        font-size: 0.85rem;
+        text-align: left;
+        cursor: pointer;
+      }
+      .ti-dropdown-option:hover {
+        background: var(--state-hover, rgba(148, 163, 184, 0.14));
+      }
+      .ti-dropdown-option[aria-selected='true'] {
+        background: color-mix(in srgb, var(--c-primary, #3b82f6) 18%, transparent);
+        color: var(--c-primary, #60a5fa);
+        font-weight: var(--font-weight-medium, 500);
+      }
+      .ti-dropdown-option-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .ti-dropdown-check {
+        font-size: 16px !important;
+        color: var(--c-primary, #60a5fa);
+        flex: 0 0 auto;
+      }
+      .ti-dropdown-meta {
+        font-size: 0.72rem;
+        color: var(--text-color-muted, #94a3b8);
+        white-space: nowrap;
+        flex: 0 0 auto;
+      }
+      .ti-combobox-wrap {
+        position: relative;
+        width: 100%;
+      }
+      .ti-time-wrap {
+        position: relative;
+        width: 100%;
+      }
+      .ti-time-input {
+        padding-right: 36px !important;
+        font-variant-numeric: tabular-nums;
+      }
+      .ti-time-icon-btn {
+        position: absolute;
+        top: 50%;
+        right: 6px;
+        transform: translateY(-50%);
+        width: 28px;
+        height: 28px;
+        border: none;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--text-color-muted, #94a3b8);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        cursor: pointer;
+      }
+      .ti-time-icon-btn:hover {
+        background: var(--state-hover, rgba(148, 163, 184, 0.14));
+        color: var(--text-color, #f1f5f9);
+      }
+      .ti-time-icon-btn .material-icons {
+        font-size: 18px;
+      }
+      .ti-time-popover {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        z-index: 65;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        width: 156px;
+        padding: 6px;
+        border-radius: 12px;
+        background: var(--card-bg, #1c1c1e);
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.28));
+        box-shadow: var(--whiteframe-shadow-8dp, 0 14px 36px rgba(0, 0, 0, 0.45));
+      }
+      .ti-time-col {
+        max-height: 192px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        scrollbar-width: thin;
+      }
+      .ti-time-opt {
+        border: none;
+        border-radius: 7px;
+        padding: 6px 8px;
+        background: transparent;
+        color: var(--text-color, #f1f5f9);
+        font-family: inherit;
+        font-size: 0.84rem;
+        font-variant-numeric: tabular-nums;
+        text-align: center;
+        cursor: pointer;
+      }
+      .ti-time-opt:hover {
+        background: var(--state-hover, rgba(148, 163, 184, 0.14));
+      }
+      .ti-time-opt[aria-selected='true'] {
+        background: var(--c-primary, #3b82f6);
+        color: var(--c-contrast, #ffffff);
+        font-weight: var(--font-weight-semibold, 600);
+      }
+      .ti-popover {
+        min-width: 260px;
+      }
+      .ti-undo-toast {
+        position: fixed;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 90;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 10px 14px 10px 16px;
+        border-radius: 999px;
+        background: var(--card-bg, #1f1f1f);
+        color: var(--text-color, #f1f5f9);
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.35));
+        box-shadow: var(--whiteframe-shadow-12dp, 0 16px 40px rgba(0, 0, 0, 0.5));
+        font-size: 0.86rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .ti-undo-msg {
+        white-space: nowrap;
+      }
+      .ti-undo-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
     </style>
   </head>
   <body>
     <main class="page stack page-fade">
-      <header class="page-header">
-        <div>
-          <h1 style="margin:0">TimeQuantum</h1>
-          <div id="tiStatus" class="text-muted text-sm">Loading tracked history…</div>
+      <header class="ti-topbar">
+        <div class="ti-topbar-group">
+          <button id="tiPrevBtn" type="button" class="ti-circle-btn" aria-label="Previous period">
+            <span class="material-icons" aria-hidden="true">chevron_left</span>
+          </button>
+          <div class="ti-anchor-wrap">
+            <button id="tiRangeBtn" type="button" class="ti-range-btn" aria-expanded="false" aria-haspopup="dialog">
+              <span class="material-icons" aria-hidden="true">calendar_today</span>
+              <span id="tiRangeLabel">—</span>
+            </button>
+            <div id="tiDatePopover" class="ti-popover hidden" role="dialog" aria-label="Select date"></div>
+          </div>
+          <button id="tiNextBtn" type="button" class="ti-circle-btn" aria-label="Next period">
+            <span class="material-icons" aria-hidden="true">chevron_right</span>
+          </button>
+          <button id="tiTodayBtn" type="button" class="ti-pill-btn">Today</button>
         </div>
-        <div class="row">
-          <button id="tiRefreshBtn" type="button" title="Refresh">
-            <span class="material-icons" aria-hidden="true">refresh</span>
-            Refresh
-          </button>
-          <button id="tiBackupBtn" type="button">
-            <span class="material-icons" aria-hidden="true">download</span>
-            Export / Backup
-          </button>
-          <button id="tiCustomizeBtn" type="button" class="btn-outline">
-            <span class="material-icons" aria-hidden="true">tune</span>
-            Customize
-          </button>
-        </div>
-      </header>
 
-      <section class="ti-toolbar card">
         <div class="ti-tabs" role="tablist" aria-label="Timeframe">
           <button type="button" data-tab="today" aria-pressed="true">Today</button>
-          <button type="button" data-tab="week" aria-pressed="false">Last 7 Days</button>
+          <button type="button" data-tab="week" aria-pressed="false">7 Days</button>
           <button type="button" data-tab="month" aria-pressed="false">Month</button>
           <button type="button" data-tab="year" aria-pressed="false">Year</button>
         </div>
 
-        <div class="ti-stepper">
-          <button id="tiPrevBtn" type="button" class="btn-icon" aria-label="Previous period">
-            <span class="material-icons" aria-hidden="true">chevron_left</span>
-          </button>
-          <span id="tiRangeLabel" class="ti-range-label">—</span>
-          <button id="tiNextBtn" type="button" class="btn-icon" aria-label="Next period">
-            <span class="material-icons" aria-hidden="true">chevron_right</span>
-          </button>
-          <button id="tiTodayBtn" type="button" class="btn-text">Today</button>
-        </div>
-
         <div class="grow"></div>
 
-        <select id="tiProjectFilter" aria-label="Filter by project">
-          <option value="all">All Projects</option>
-        </select>
+        <div class="ti-topbar-group">
+          <div class="ti-tabs" role="tablist" aria-label="Views">
+            <button type="button" data-tab="activity" aria-pressed="false" class="ti-habits-nav">
+              <span class="material-icons" aria-hidden="true">list_alt</span>
+              Activity
+            </button>
+            <button type="button" data-tab="habits" aria-pressed="false" class="ti-habits-nav">
+              <span class="material-icons" aria-hidden="true">repeat</span>
+              Habits
+            </button>
+          </div>
 
-        <select id="tiTagFilter" aria-label="Filter by tag">
-          <option value="all">All Tags</option>
-        </select>
+          <div class="ti-anchor-wrap">
+            <button id="tiFilterBtn" type="button" class="ti-pill-btn" aria-expanded="false" aria-haspopup="true">
+              <span class="material-icons" aria-hidden="true">filter_list</span>
+              Filter
+              <span id="tiFilterDot" class="ti-filter-dot hidden" aria-hidden="true"></span>
+            </button>
+            <div id="tiFilterPopover" class="ti-popover ti-popover--right stack hidden">
+              <div class="field">
+                <label>Project</label>
+                <div id="tiProjectFilterWrap"></div>
+              </div>
+              <div class="field">
+                <label>Tag</label>
+                <div id="tiTagFilterWrap"></div>
+              </div>
+              <div class="field">
+                <label>Group bars by</label>
+                <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Group bars by">
+                  <button type="button" data-filter-group="project" aria-pressed="true">Project</button>
+                  <button type="button" data-filter-group="tag" aria-pressed="false">Tag</button>
+                  <button type="button" data-filter-group="task" aria-pressed="false">Task</button>
+                </div>
+              </div>
+            </div>
+          </div>
 
-        <select id="tiGroupBy" aria-label="Group bars by">
-          <option value="project">Group: Project</option>
-          <option value="task">Group: Task Name</option>
-          <option value="tag">Group: Tag</option>
-        </select>
+          <button id="tiRefreshBtn" type="button" class="ti-circle-btn" title="Refresh" aria-label="Refresh">
+            <span class="material-icons" aria-hidden="true">refresh</span>
+          </button>
+          <button id="tiBackupBtn" type="button" class="ti-circle-btn" title="Export / Backup" aria-label="Export or backup">
+            <span class="material-icons" aria-hidden="true">download</span>
+          </button>
+          <button id="tiCustomizeBtn" type="button" class="ti-circle-btn" title="Customize dashboard" aria-label="Customize dashboard">
+            <span class="material-icons" aria-hidden="true">tune</span>
+          </button>
+        </div>
+      </header>
 
-        <button type="button" data-tab="activity" aria-pressed="false" class="ti-habits-nav">
-          <span class="material-icons" aria-hidden="true">list_alt</span>
-          Activity
-        </button>
-
-        <button type="button" data-tab="habits" aria-pressed="false" class="ti-habits-nav">
-          <span class="material-icons" aria-hidden="true">repeat</span>
-          Habits
-        </button>
-      </section>
+      <div id="tiStatus" class="ti-status-line">Loading tracked history…</div>
 
       <div id="tiBanners" class="stack"></div>
 
-      <section id="tiLiveBanner" class="callout callout--success hidden"></section>
+      <section id="tiLiveBanner" class="hidden"></section>
 
       <section id="tiKpis" class="ti-kpis"></section>
 
-      <section id="tiCallouts" class="stack"></section>
+      <section id="tiCallouts" class="ti-callouts-grid"></section>
 
       <section id="tiCharts" class="ti-chart-grid"></section>
 
@@ -430,18 +1394,55 @@
           <p class="text-muted text-sm" style="margin:0">
             Export raw session history locally to keep archives beyond your retention window or analyze in Excel/Python.
           </p>
-          <div id="tiBackupMeta" class="text-sm text-muted"></div>
+          <div id="tiBackupStats" class="ti-stat-chips"></div>
           <div class="row">
-            <button id="tiExportJsonBtn" type="button" class="btn-primary">Export JSON Backup</button>
-            <button id="tiExportCsvBtn" type="button">Export CSV</button>
+            <button id="tiExportJsonBtn" type="button" class="btn-primary">
+              <span class="material-icons" aria-hidden="true">download</span>
+              Export JSON Backup
+            </button>
+            <button id="tiExportCsvBtn" type="button">
+              <span class="material-icons" aria-hidden="true">table_view</span>
+              Export CSV
+            </button>
           </div>
+          <hr />
+          <fieldset class="stack" style="gap:8px; margin:0; padding:10px 12px; border-radius:10px; border:1px solid var(--divider-color, rgba(148,163,184,0.25))">
+            <legend style="font-size:0.82rem; font-weight:600; padding:0 6px">Note Compression</legend>
+            <div id="tiNotesStorageSummary" class="text-muted text-sm"></div>
+            <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Note compression mode">
+              <button type="button" data-notes-mode="off" aria-pressed="false">Off</button>
+              <button type="button" data-notes-mode="after_days" aria-pressed="true">After N days</button>
+              <button type="button" data-notes-mode="always" aria-pressed="false">Always</button>
+            </div>
+            <div id="tiNotesDaysRow" class="field">
+              <label for="tiNotesDaysSlider">Keep uncompressed for recent days (daily rollover compresses older notes)</label>
+              <div class="ti-slider-row">
+                <input id="tiNotesDaysSlider" type="range" min="1" max="30" step="1" value="7" />
+                <input id="tiNotesDaysInput" type="number" min="1" max="3650" step="1" value="7" aria-label="Custom days" />
+              </div>
+            </div>
+            <div class="row">
+              <button id="tiNotesApplyBtn" type="button" class="btn-outline">
+                <span class="material-icons" aria-hidden="true">compress</span>
+                Apply now
+              </button>
+              <button id="tiNotesEstimateBtn" type="button">
+                <span class="material-icons" aria-hidden="true">calculate</span>
+                Estimate savings
+              </button>
+            </div>
+            <div id="tiNotesEstimateContainer" class="hidden"></div>
+          </fieldset>
           <hr />
           <div class="field">
             <label for="tiImportFile">Import JSON Backup (merges & deduplicates)</label>
             <input id="tiImportFile" type="file" accept=".json,application/json" />
           </div>
           <div class="row">
-            <button id="tiPruneBtn" type="button" class="btn-outline">Roll up expired sessions now</button>
+            <button id="tiPruneBtn" type="button" class="btn-outline">
+              <span class="material-icons" aria-hidden="true">compress</span>
+              Roll up expired sessions now
+            </button>
           </div>
           <div id="tiBackupMsg" class="text-sm"></div>
           <div class="actions">
@@ -460,6 +1461,100 @@
           <div class="actions">
             <button id="tiNotesCopyBtn" type="button" class="btn-outline">Copy Notes</button>
             <button id="tiNotesCloseBtn" type="button" class="btn-primary">Close</button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="tiEntryDialog" class="ti-dialog">
+        <div class="stack">
+          <h2 id="tiEntryHeading" style="margin:0">Add Activity Entry</h2>
+          <div class="ti-form-grid-2">
+            <div class="field">
+              <label for="tiEntryDateBtn">Date</label>
+              <div class="ti-date-field">
+                <button id="tiEntryDateBtn" type="button" class="ti-date-trigger" aria-expanded="false" aria-haspopup="dialog">
+                  <span id="tiEntryDateLabel"></span>
+                  <span class="material-icons" aria-hidden="true">calendar_today</span>
+                </button>
+                <div id="tiEntryDatePopover" class="ti-cal-popover ti-popover hidden" role="dialog" aria-label="Choose date"></div>
+              </div>
+            </div>
+            <div class="field">
+              <label>Type</label>
+              <div class="ti-type-toggle" role="group" aria-label="Entry type">
+                <button id="tiEntryTypeWork" type="button" aria-pressed="true">Work</button>
+                <button id="tiEntryTypeBreak" type="button" aria-pressed="false">Break</button>
+              </div>
+            </div>
+          </div>
+          <div id="tiGapSection" class="field hidden">
+            <label>Available timeslots on this day</label>
+            <div id="tiGapPills" class="ti-slot-list"></div>
+          </div>
+          <div class="ti-form-grid-2">
+            <div class="field">
+              <label>Start time</label>
+              <div id="tiEntryStartWrap"></div>
+            </div>
+            <div class="field">
+              <label>End time</label>
+              <div id="tiEntryEndWrap"></div>
+            </div>
+          </div>
+          <div class="ti-dur-pills" id="tiDurPills" aria-label="Quick duration"></div>
+          <div id="tiEntryTaskFields" class="stack">
+            <div class="field">
+              <label for="tiEntryTitle">Activity / task title</label>
+              <div class="ti-combobox-wrap">
+                <input id="tiEntryTitle" type="text" placeholder="Type or pick an activity…" autocomplete="off" />
+                <div id="tiEntryTitleMenu" class="ti-dropdown-menu hidden" role="listbox" aria-label="Activity suggestions"></div>
+              </div>
+            </div>
+            <div class="field">
+              <label>Project</label>
+              <div id="tiEntryProjectWrap"></div>
+            </div>
+            <div class="field">
+              <label for="tiEntryNote">Notes (optional)</label>
+              <textarea id="tiEntryNote" rows="3" placeholder="Optional notes…"></textarea>
+            </div>
+          </div>
+          <div id="tiEntryError" class="field-error hidden"></div>
+          <div class="actions">
+            <button id="tiEntryDeleteBtn" type="button" class="btn-outline btn-danger hidden">Delete</button>
+            <span class="grow"></span>
+            <button id="tiEntryCancelBtn" type="button" class="btn-text">Cancel</button>
+            <button id="tiEntrySaveBtn" type="button" class="btn-primary">Save</button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="tiHabitEditDialog" class="ti-dialog">
+        <div class="stack">
+          <h2 id="tiHabitEditHeading" style="margin:0">Edit Habit</h2>
+          <div class="field">
+            <label for="tiHabitEditTitle">Habit title</label>
+            <input id="tiHabitEditTitle" type="text" />
+          </div>
+          <div class="field">
+            <label for="tiHabitEditDateBtn">Date</label>
+            <div class="ti-date-field">
+              <button id="tiHabitEditDateBtn" type="button" class="ti-date-trigger" aria-expanded="false" aria-haspopup="dialog">
+                <span id="tiHabitEditDateLabel"></span>
+                <span class="material-icons" aria-hidden="true">calendar_today</span>
+              </button>
+              <div id="tiHabitEditDatePopover" class="ti-cal-popover ti-popover hidden" role="dialog" aria-label="Choose date"></div>
+            </div>
+          </div>
+          <div class="field">
+            <label id="tiHabitEditValueLabel" for="tiHabitEditValue">Value</label>
+            <div class="row">
+              <button id="tiHabitDecBtn" type="button" class="ti-circle-btn" aria-label="Decrease">−</button>
+              <input id="tiHabitEditValue" type="number" min="0" step="1" class="grow" />
+              <button id="tiHabitIncBtn" type="button" class="ti-circle-btn" aria-label="Increase">+</button>
+            </div>
+          </div>
+          <div class="actions">
+            <button id="tiHabitEditCancelBtn" type="button" class="btn-text">Cancel</button>
+            <button id="tiHabitEditSaveBtn" type="button" class="btn-primary">Save</button>
           </div>
         </div>
       </dialog>

@@ -13,6 +13,25 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+export function iconEl(name: string, cls = ''): HTMLSpanElement {
+  const icon = el('span', cls ? `material-icons ${cls}` : 'material-icons', name);
+  icon.setAttribute('aria-hidden', 'true');
+  return icon;
+}
+
+export async function copyTextToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  document.body.append(ta);
+  ta.select();
+  document.execCommand('copy');
+  ta.remove();
+}
+
 /** Tracks JSON-serialized section keys so unchanged DOM sections are never redrawn. */
 export interface SectionDiffer {
   shouldUpdate(section: string, keyObj: unknown): boolean;

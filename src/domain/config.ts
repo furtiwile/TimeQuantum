@@ -4,10 +4,12 @@ import {
   DEFAULT_TOGGLES,
   DeviceBlob,
   HabitRecord,
+  NotesCompressionMode,
   PluginConfig,
   SESSION_KIND,
   SessionTuple,
   UiPreferences,
+  WorkdayDriftLineMode,
 } from './types';
 
 const FALLBACK_PALETTE = [
@@ -25,6 +27,15 @@ export function normalizeConfig(raw: Record<string, unknown> | null | undefined)
     const val = raw?.[key];
     return typeof val === 'boolean' ? val : (DEFAULT_CONFIG[key] as boolean);
   };
+  const rawMode = raw?.workdayDriftLines;
+  const workdayDriftLines: WorkdayDriftLineMode =
+    rawMode === 'avg' ||
+    rawMode === 'median' ||
+    rawMode === 'earliest_latest' ||
+    rawMode === 'p25_p75' ||
+    rawMode === 'none'
+      ? rawMode
+      : DEFAULT_CONFIG.workdayDriftLines;
   return {
     maxBreakGapMinutes: num('maxBreakGapMinutes', 10, 360),
     minSessionSeconds: num('minSessionSeconds', 0, 600),
@@ -34,6 +45,7 @@ export function normalizeConfig(raw: Record<string, unknown> | null | undefined)
     onlyActiveDaysInAverages: bool('onlyActiveDaysInAverages'),
     minActiveDayMinutes: num('minActiveDayMinutes', 1, 480),
     autoMonthlyBackup: bool('autoMonthlyBackup'),
+    workdayDriftLines,
   };
 }
 
@@ -41,6 +53,18 @@ export function clampHoverIdleSeconds(raw: unknown): number {
   return typeof raw === 'number' && Number.isFinite(raw)
     ? Math.min(3600, Math.max(0, Math.round(raw)))
     : DEFAULT_PREFS.hoverIdleRefreshSeconds;
+}
+
+export function clampNotesCompressionDays(raw: unknown): number {
+  return typeof raw === 'number' && Number.isFinite(raw)
+    ? Math.min(3650, Math.max(1, Math.round(raw)))
+    : DEFAULT_PREFS.notesCompressionDays;
+}
+
+export function normalizeNotesCompressionMode(raw: unknown): NotesCompressionMode {
+  return raw === 'off' || raw === 'after_days' || raw === 'always'
+    ? raw
+    : DEFAULT_PREFS.notesCompressionMode;
 }
 
 export function normalizePrefs(raw: unknown): UiPreferences {
@@ -57,6 +81,15 @@ export function normalizePrefs(raw: unknown): UiPreferences {
     r.activeTab === 'habits'
       ? r.activeTab
       : DEFAULT_PREFS.activeTab;
+  const selectedPeriod =
+    r.selectedPeriod === 'today' ||
+    r.selectedPeriod === 'week' ||
+    r.selectedPeriod === 'month' ||
+    r.selectedPeriod === 'year'
+      ? r.selectedPeriod
+      : activeTab === 'activity' || activeTab === 'habits'
+        ? 'month'
+        : activeTab;
   const groupBy =
     r.groupBy === 'project' || r.groupBy === 'tag' || r.groupBy === 'task'
       ? r.groupBy
@@ -72,12 +105,19 @@ export function normalizePrefs(raw: unknown): UiPreferences {
   return {
     schema: 1,
     activeTab,
+    selectedPeriod,
     groupBy,
     selectedProjectId: typeof r.selectedProjectId === 'string' ? r.selectedProjectId : 'all',
     selectedTagId: typeof r.selectedTagId === 'string' ? r.selectedTagId : 'all',
     hoverIdleRefreshSeconds: clampHoverIdleSeconds(r.hoverIdleRefreshSeconds),
+    notesCompressionMode: normalizeNotesCompressionMode(r.notesCompressionMode),
+    notesCompressionDays: clampNotesCompressionDays(r.notesCompressionDays),
     toggles,
   };
+}
+
+export function sessionKey(tuple: SessionTuple): string {
+  return `${tuple[0]}:${tuple[1]}:${tuple[2]}:${tuple[4]}`;
 }
 
 export function createEmptyDeviceBlob(deviceId: string): DeviceBlob {
@@ -92,6 +132,7 @@ export function createEmptyDeviceBlob(deviceId: string): DeviceBlob {
     taskParents: {},
     habits: {},
     deletedHabitIds: [],
+    deletedSessionKeys: [],
     activeSession: null,
   };
 }
@@ -167,6 +208,7 @@ export function parseDeviceBlob(raw: string | null, fallbackDeviceId: string): D
       taskParents: sanitizeStringMap(parsed.taskParents),
       habits: sanitizeHabitsMap(parsed.habits),
       deletedHabitIds: sanitizeStringArray(parsed.deletedHabitIds),
+      deletedSessionKeys: sanitizeStringArray(parsed.deletedSessionKeys),
       activeSession: parsed.activeSession ?? null,
     };
   } catch {

@@ -158,18 +158,24 @@ export function sumPeriodWorkSec(
   sessionWorkByDay: Map<string, number>,
   ctx: LookupContext,
 ): { workSecByDay: Map<string, number>; dailyOnlyDays: string[] } {
+  const daysSet = new Set(days);
+  const spSecByDay = new Map<string, number>();
+
+  for (const t of ctx.leafTasks) {
+    const byDay = t.timeSpentOnDay;
+    if (!byDay || !matchesFilters(t.id, t.projectId || '', ctx)) continue;
+    for (const [d, ms] of Object.entries(byDay)) {
+      if (!ms || ms <= 0 || !daysSet.has(d)) continue;
+      spSecByDay.set(d, (spSecByDay.get(d) || 0) + Math.round(ms / 1000));
+    }
+  }
+
   const workSecByDay = new Map<string, number>();
   const dailyOnlyDays: string[] = [];
 
   for (const day of days) {
     const sessSec = sessionWorkByDay.get(day) || 0;
-    let spSec = 0;
-    for (const t of ctx.leafTasks) {
-      const ms = t.timeSpentOnDay?.[day];
-      if (!ms || ms <= 0 || !matchesFilters(t.id, t.projectId || '', ctx)) continue;
-      spSec += Math.round(ms / 1000);
-    }
-
+    const spSec = spSecByDay.get(day) || 0;
     if (sessSec > 0) {
       workSecByDay.set(day, Math.max(sessSec, spSec));
     } else if (spSec > 0) {

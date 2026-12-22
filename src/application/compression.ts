@@ -1,7 +1,15 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { sanitizeStringMap } from '../domain/config';
+import type {
+  NotesCompressionEstimate,
+  NotesCompressionMode,
+  NotesStorageEstimateReport,
+  NotesStorageInfo,
+  SessionTuple,
+} from '../domain/types';
 
 const DEFLATE_PREFIX = 'deflate1:';
+const SECONDS_PER_DAY = 86400;
 
 function bytesToBase64(bytes: Uint8Array): string {
   if (typeof Buffer !== 'undefined') {
@@ -26,15 +34,106 @@ function base64ToBytes(b64: string): Uint8Array {
   return bytes;
 }
 
-/** Compresses a task notes dictionary into a compact `deflate1:<base64>` string. */
-export function compressNotesMap(notes: Record<string, string>): string {
+/** Filters out empty note entries. */
+function filterNonEmptyNotes(notes: Record<string, string>): Record<string, string> {
   const nonEmpty: Record<string, string> = {};
   for (const [id, text] of Object.entries(notes)) {
     if (typeof text === 'string' && text.length > 0) nonEmpty[id] = text;
   }
+  return nonEmpty;
+}
+
+/** Serializes a task notes dictionary as plain JSON (or empty string when empty). */
+export function serializeNotesPlain(notes: Record<string, string>): string {
+  const nonEmpty = filterNonEmptyNotes(notes);
+  if (Object.keys(nonEmpty).length === 0) return '';
+  return JSON.stringify(nonEmpty);
+}
+
+/** Compresses a task notes dictionary into a compact `deflate1:<base64>` string. */
+export function compressNotesMap(notes: Record<string, string>): string {
+  const nonEmpty = filterNonEmptyNotes(notes);
   if (Object.keys(nonEmpty).length === 0) return '';
   const compressed = deflateSync(strToU8(JSON.stringify(nonEmpty)), { level: 6 });
   return `${DEFLATE_PREFIX}${bytesToBase64(compressed)}`;
+}
+
+/** True when a raw persisted notes payload uses DEFLATE compression. */
+export function isCompressedNotesPayload(raw: string | null | undefined): boolean {
+  return typeof raw === 'string' && raw.startsWith(DEFLATE_PREFIX);
+}
+
+/** Splits notes into recent (plain) and archived (compressed) buckets by each task's latest session. */
+export function partitionNotesByAge(
+  notes: Record<string, string>,
+  sessions: SessionTuple[],
+  mode: NotesCompressionMode,
+  days: number,
+  nowSec: number,
+): { recent: Record<string, string>; archive: Record<string, string> } {
+  const nonEmpty = filterNonEmptyNotes(notes);
+  if (mode === 'off') return { recent: nonEmpty, archive: {} };
+  if (mode === 'always') return { recent: {}, archive: nonEmpty };
+
+  const lastSeenByTask = new Map<string, number>();
+  for (const s of sessions) {
+    const endSec = s[0] + s[1];
+    const prev = lastSeenByTask.get(s[2]);
+    if (prev === undefined || endSec > prev) lastSeenByTask.set(s[2], endSec);
+  }
+
+  const cutoffSec = nowSec - Math.max(1, days) * SECONDS_PER_DAY;
+  const recent: Record<string, string> = {};
+  const archive: Record<string, string> = {};
+  for (const [id, text] of Object.entries(nonEmpty)) {
+    const lastSeen = lastSeenByTask.get(id);
+    if (lastSeen !== undefined && lastSeen >= cutoffSec) {
+      recent[id] = text;
+    } else {
+      archive[id] = text;
+    }
+  }
+  return { recent, archive };
+}
+
+/** Computes on-demand storage size estimates for each compression preset. */
+export function estimateNotesStorage(
+  notes: Record<string, string>,
+  sessions: SessionTuple[],
+  current: NotesStorageInfo,
+  nowSec: number,
+): NotesStorageEstimateReport {
+  const nonEmpty = filterNonEmptyNotes(notes);
+  const currentTotal = current.recentBytes + current.archiveBytes;
+  const presets: Array<{ label: string; mode: NotesCompressionMode; days?: number }> = [
+    { label: 'Off (all plain)', mode: 'off' },
+    { label: 'After 30 days', mode: 'after_days', days: 30 },
+    { label: 'After 14 days', mode: 'after_days', days: 14 },
+    { label: 'After 7 days', mode: 'after_days', days: 7 },
+    { label: 'Always (all compressed)', mode: 'always' },
+  ];
+
+  const estimates: NotesCompressionEstimate[] = presets.map((p) => {
+    const { recent, archive } = partitionNotesByAge(nonEmpty, sessions, p.mode, p.days ?? 7, nowSec);
+    const recentBytes = serializeNotesPlain(recent).length;
+    const archiveBytes = p.mode === 'off' ? 0 : compressNotesMap(archive).length;
+    const totalBytes = recentBytes + archiveBytes;
+    return {
+      label: p.label,
+      mode: p.mode,
+      days: p.days,
+      recentBytes,
+      archiveBytes,
+      totalBytes,
+      savedBytes: currentTotal - totalBytes,
+    };
+  });
+
+  return {
+    current,
+    totalNotesCount: Object.keys(nonEmpty).length,
+    estimates,
+  };
 }
 
 /** Decompresses a `deflate1:<base64>` payload (or plain JSON fallback) into a sanitized map. */

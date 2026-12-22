@@ -209,6 +209,7 @@ test('backup merge is idempotent and getDueAutoBackupMonth respects toggle/marke
       taskNotes: { t1: 'Saved note' },
       habits: { h1: { id: 'h1', title: 'Read', type: 'ClickCounter', countOnDay: { '2026-12-21': 2 } } },
       deletedHabitIds: ['hRemoved'],
+      deletedSessionKeys: [],
       activeSession: null,
       deviceCount: 1,
       pendingRollupCount: 0,

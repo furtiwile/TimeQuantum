@@ -3,6 +3,7 @@ import {
   HabitRecord,
   MergedStoreData,
   MonthlySummary,
+  NotesStorageInfo,
   PluginConfig,
   STORAGE_KEYS,
 } from '../domain/types';
@@ -12,7 +13,7 @@ import type {
   SecretStorePort,
   SyncedStoragePort,
 } from '../domain/interfaces';
-import { parseDeviceBlob } from '../domain/config';
+import { parseDeviceBlob, sessionKey } from '../domain/config';
 import { formatMonthKey, subtractMonths } from '../domain/time';
 import { deduplicateSessions, mergeHabits, mergeMonthlySummaries } from '../application/retentionService';
 import { decompressNotesMap, mergeTaskNotes } from '../application/compression';
@@ -98,31 +99,54 @@ export async function discoverDeviceKeys(
   return Array.from(keySet).sort();
 }
 
+const remoteBlobCache = new Map<string, { raw: string; blob: DeviceBlob }>();
+const remoteNotesCache = new Map<string, { raw: string; notes: Record<string, string> }>();
+
+export function clearStorageMemoCaches(): void {
+  remoteBlobCache.clear();
+  remoteNotesCache.clear();
+}
+
 export async function loadMergedNotes(
   backend: SyncedStoragePort & KeyDiscoveryPort,
   ownDeviceId: string,
   ownNotes: Record<string, string>,
 ): Promise<Record<string, string>> {
-  const ownKey = `${STORAGE_KEYS.NOTES_KEY_PREFIX}${ownDeviceId}`;
-  let merged = { ...ownNotes };
+  const ownArchiveKey = `${STORAGE_KEYS.NOTES_KEY_PREFIX}${ownDeviceId}`;
+  const ownRecentKey = `${STORAGE_KEYS.NOTES_RECENT_KEY_PREFIX}${ownDeviceId}`;
+  let merged: Record<string, string> = {};
 
   if (typeof backend.listSyncedDataKeys === 'function') {
-    try {
-      const keys = await backend.listSyncedDataKeys(STORAGE_KEYS.NOTES_KEY_PREFIX);
-      for (const key of keys) {
-        if (key === ownKey || !key.startsWith(STORAGE_KEYS.NOTES_KEY_PREFIX)) continue;
-        try {
-          const raw = await backend.loadSyncedData(key);
-          if (raw) merged = mergeTaskNotes(merged, decompressNotesMap(raw)).merged;
-        } catch {
-          // Key may vanish between listing and loading
+    const readKey = async (key: string): Promise<void> => {
+      try {
+        const raw = await backend.loadSyncedData(key);
+        if (!raw) return;
+        const cached = remoteNotesCache.get(key);
+        const parsed = cached && cached.raw === raw ? cached.notes : decompressNotesMap(raw);
+        if (!cached || cached.raw !== raw) {
+          remoteNotesCache.set(key, { raw, notes: parsed });
         }
+        merged = mergeTaskNotes(merged, parsed).merged;
+      } catch {
+        // Key may vanish between listing and loading
+      }
+    };
+    try {
+      const archiveKeys = await backend.listSyncedDataKeys(STORAGE_KEYS.NOTES_KEY_PREFIX);
+      for (const key of archiveKeys) {
+        if (key === ownArchiveKey || !key.startsWith(STORAGE_KEYS.NOTES_KEY_PREFIX)) continue;
+        await readKey(key);
+      }
+      const recentKeys = await backend.listSyncedDataKeys(STORAGE_KEYS.NOTES_RECENT_KEY_PREFIX);
+      for (const key of recentKeys) {
+        if (key === ownRecentKey || !key.startsWith(STORAGE_KEYS.NOTES_RECENT_KEY_PREFIX)) continue;
+        await readKey(key);
       }
     } catch {
       // Fallback to ownNotes only
     }
   }
-  return merged;
+  return mergeTaskNotes(merged, ownNotes).merged;
 }
 
 export async function loadMergedStore(
@@ -133,6 +157,7 @@ export async function loadMergedStore(
   nowMs: number,
   startOfNextDayDiffMs = 0,
   ownNotes: Record<string, string> = {},
+  notesStorage?: NotesStorageInfo,
 ): Promise<MergedStoreData> {
   const keys = await discoverDeviceKeys(backend, ownDeviceId);
   const ownKey = `${STORAGE_KEYS.DEVICE_KEY_PREFIX}${ownDeviceId}`;
@@ -143,14 +168,28 @@ export async function loadMergedStore(
     try {
       const raw = await backend.loadSyncedData(key);
       if (raw !== null) {
-        blobs.push(parseDeviceBlob(raw, key.slice(STORAGE_KEYS.DEVICE_KEY_PREFIX.length)));
+        const cached = remoteBlobCache.get(key);
+        const parsed =
+          cached && cached.raw === raw
+            ? cached.blob
+            : parseDeviceBlob(raw, key.slice(STORAGE_KEYS.DEVICE_KEY_PREFIX.length));
+        if (!cached || cached.raw !== raw) {
+          remoteBlobCache.set(key, { raw, blob: parsed });
+        }
+        blobs.push(parsed);
       }
     } catch {
       // Key may vanish between listing and loading
     }
   }
 
-  const sessions = deduplicateSessions(blobs.map((b) => b.sessions));
+  const deletedSessionSet = new Set<string>();
+  for (const b of blobs) {
+    for (const k of b.deletedSessionKeys || []) deletedSessionSet.add(k);
+  }
+  const sessions = deduplicateSessions(blobs.map((b) => b.sessions)).filter(
+    (s) => !deletedSessionSet.has(sessionKey(s)),
+  );
   const deletedSet = new Set<string>();
   for (const b of blobs) {
     for (const id of b.deletedHabitIds || []) deletedSet.add(id);
@@ -190,8 +229,10 @@ export async function loadMergedStore(
     projectTitles,
     taskParents,
     taskNotes,
+    notesStorage,
     habits,
     deletedHabitIds: Array.from(deletedSet).sort(),
+    deletedSessionKeys: Array.from(deletedSessionSet).sort(),
     activeSession: ownBlob.activeSession ?? null,
     deviceCount: blobs.length,
     pendingRollupCount,

@@ -5,9 +5,10 @@ import {
   GroupByMode,
   HostMessage,
   HostSnapshot,
+  RangePeriod,
   ViewTab,
 } from '../domain/types';
-import type { ActivityLogEntry, AnalyticsResult, ChartAdapter, ChartHandle, GanttSegment, SpDataInput } from '../domain/interfaces';
+import type { ActivityLogEntry, AnalyticsResult, ChartAdapter, ChartHandle, GanttSegment, HabitAnalyticsItem, SpDataInput } from '../domain/interfaces';
 import { sanitizeHabitsMap } from '../domain/config';
 import { formatClockFromMinutes, formatClockTime, formatDisplayDate, formatDurationMinutes } from '../domain/time';
 import { computeAnalytics } from '../application/analyticsService';
@@ -15,18 +16,32 @@ import { createEChartsAdapter, readThemeFromCss } from '../infrastructure/echart
 import { createBrowserDownloadAdapter } from '../infrastructure/browserDownload';
 import { $, createSectionDiffer } from './ui/dom';
 import { sendHostMessage } from './ui/hostClient';
-import { populateFilterSelects, stepAnchorDay, syncToolbarUi } from './ui/toolbar';
+import { getFilterSelects, populateFilterSelects, stepAnchorDay, syncToolbarUi } from './ui/toolbar';
 import { renderBanners, renderCallouts, renderKpis, renderLiveBanner, updateStatusText } from './ui/kpisView';
-import { disposeCharts, renderCharts, structuralSignatureFromResult, updateMountedChartsInPlace } from './ui/chartsView';
+import { disposeCharts, renderCharts, structuralSignatureFromResult, updateGroupByInPlace, updateMountedChartsInPlace } from './ui/chartsView';
 import { renderActivityLog } from './ui/activityLogView';
 import { renderReportCard } from './ui/reportCardView';
 import { openCustomizeDialog, wireBackupDialog } from './ui/dialogs';
 import { openNotesDialog } from './ui/notesDialog';
+import { createDatePickerPopover } from './ui/datePicker';
+import { openActivityEditorDialog } from './ui/activityEditorDialog';
+import { openHabitEditorDialog } from './ui/habitEditorDialog';
+import { scheduleUndoableDelete } from './ui/undoToast';
 
 declare const PluginAPI: PluginAPIType;
 
 const LIVE_BANNER_INTERVAL_MS = 15_000;
-const DATA_CHANGED_THROTTLE_MS = 10_000;
+const ACTIVE_TODAY_THROTTLE_MS = 10_000;
+const IDLE_VIEW_THROTTLE_MS = 60_000;
+const ARCHIVED_CACHE_TTL_MS = 5 * 60_000;
+
+function currentThrottleMs(): number {
+  const isLiveToday =
+    Boolean(snapshot?.store.activeSession) &&
+    snapshot?.prefs.activeTab === 'today' &&
+    anchorDay === snapshot?.dayContext.todayStr;
+  return isLiveToday ? ACTIVE_TODAY_THROTTLE_MS : IDLE_VIEW_THROTTLE_MS;
+}
 
 const downloader = createBrowserDownloadAdapter(PluginAPI.downloadFile);
 const mountedChartMap = new Map<string, ChartHandle<any>>();
@@ -43,6 +58,24 @@ let lastRefreshAt = 0;
 let lastStructuralSignature = '';
 let dirtyWhileHidden = false;
 let fetchSeq = 0;
+let cachedArchivedTasks: SpDataInput['archivedTasks'] | null = null;
+let archivedTasksFetchedAt = 0;
+let datePicker: ReturnType<typeof createDatePickerPopover> | null = null;
+
+function handleChangeGroupBy(mode: GroupByMode): void {
+  if (!snapshot || !spData) return;
+  snapshot.prefs.groupBy = mode;
+  syncToolbarUi(snapshot, anchorDay);
+  const nextRes = computeCurrentAnalytics();
+  if (nextRes && mountedChartMap.has('breakdownDonut')) {
+    lastResult = nextRes;
+    updateGroupByInPlace(mountedChartMap, nextRes, mode);
+    lastStructuralSignature = structuralSignatureFromResult(snapshot, anchorDay, nextRes);
+  } else {
+    renderAll();
+  }
+  void savePrefs();
+}
 
 const chartAdapter: ChartAdapter = createEChartsAdapter(
   () => (snapshot?.prefs.hoverIdleRefreshSeconds ?? DEFAULT_PREFS.hoverIdleRefreshSeconds) * 1000,
@@ -50,6 +83,15 @@ const chartAdapter: ChartAdapter = createEChartsAdapter(
 
 const habitActions = {
   onHabitAction: (msg: HostMessage, successMsg: string) => void handleHabitAction(msg, successMsg),
+  onEditHabit: (habit: HabitAnalyticsItem, dayKey?: string) => {
+    if (!snapshot) return;
+    openHabitEditorDialog({
+      snapshot,
+      habit,
+      defaultDayKey: dayKey || snapshot.dayContext.todayStr,
+      onSave: (msg, successMsg) => void handleHabitAction(msg, successMsg),
+    });
+  },
   onOpenHabitsTab: () => {
     if (!snapshot) return;
     snapshot.prefs.activeTab = 'habits';
@@ -57,6 +99,49 @@ const habitActions = {
     void savePrefs();
   },
 };
+
+function handleAddActivityEntry(): void {
+  if (!snapshot) return;
+  openActivityEditorDialog({
+    snapshot,
+    spData,
+    defaultDayKey: anchorDay || snapshot.dayContext.todayStr,
+    onSave: (msg, successMsg) => void handleHabitAction(msg, successMsg),
+    onDelete: (key) => queueDeleteSession(key, 'Activity entry'),
+  });
+}
+
+function queueDeleteSession(key: string, label: string): void {
+  if (!snapshot) return;
+  const hiddenBackup = [...snapshot.store.sessions];
+  snapshot.store.sessions = snapshot.store.sessions.filter(
+    (s) => `${s[0]}:${s[1]}:${s[2]}:${s[4]}` !== key,
+  );
+  renderAll();
+  scheduleUndoableDelete(
+    `Deleted "${label}"`,
+    () => void handleHabitAction({ type: 'deleteSession', key }, `Deleted "${label}".`),
+    () => {
+      if (!snapshot) return;
+      snapshot.store.sessions = hiddenBackup;
+      renderAll();
+      notify(`Restored "${label}".`, 'SUCCESS');
+    },
+  );
+}
+
+function handleEditActivityEntry(entry: ActivityLogEntry): void {
+  if (!snapshot) return;
+  openActivityEditorDialog({
+    snapshot,
+    spData,
+    defaultDayKey: entry.dayKey,
+    entry,
+    existingNote: entry.taskId ? resolveTaskNote(entry.taskId) : '',
+    onSave: (msg, successMsg) => void handleHabitAction(msg, successMsg),
+    onDelete: (key) => queueDeleteSession(key, entry.title || 'Activity entry'),
+  });
+}
 
 function isViewVisible(): boolean {
   return typeof document !== 'undefined' ? !document.hidden : true;
@@ -78,12 +163,14 @@ function computeCurrentAnalytics(): AnalyticsResult | null {
   const prefs = snapshot.prefs || DEFAULT_PREFS;
   return computeAnalytics(snapshot.store, spData, snapshot.config || DEFAULT_CONFIG, {
     tab: prefs.activeTab,
+    period: prefs.selectedPeriod || 'today',
     anchorDay,
     groupBy: prefs.groupBy,
     selectedProjectId: prefs.selectedProjectId,
     selectedTagId: prefs.selectedTagId,
     startOfNextDayDiffMs: snapshot.dayContext.startOfNextDayDiffMs,
     nowMs: Date.now(),
+    toggles: prefs.toggles,
   });
 }
 
@@ -161,8 +248,8 @@ function renderAll(): void {
   renderLiveBanner(snapshot, anchorDay, differ);
   renderKpis(snapshot, lastResult, toggles, differ);
   renderCallouts(snapshot, lastResult, toggles, differ);
-  renderCharts(snapshot, lastResult, toggles, chartAdapter, mountedChartMap, habitActions, handleGanttSegmentClick);
-  renderActivityLog(snapshot, lastResult, differ, handleOpenActivityNotes);
+  renderCharts(snapshot, lastResult, toggles, chartAdapter, mountedChartMap, habitActions, handleGanttSegmentClick, handleChangeGroupBy);
+  renderActivityLog(snapshot, lastResult, differ, handleOpenActivityNotes, handleAddActivityEntry, handleEditActivityEntry);
   renderReportCard(snapshot, lastResult, toggles, differ, notify);
   lastStructuralSignature = structuralSignatureFromResult(snapshot, anchorDay, lastResult);
   syncLiveTimer();
@@ -170,15 +257,25 @@ function renderAll(): void {
 
 async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
   const seq = ++fetchSeq;
+  const shouldFetchArchived =
+    !isBackgroundRefresh ||
+    cachedArchivedTasks === null ||
+    Date.now() - archivedTasksFetchedAt >= ARCHIVED_CACHE_TTL_MS;
   const [hostSnap, tasks, archivedTasks, projects, tags, appState] = await Promise.all([
-    sendHostMessage<HostSnapshot>({ type: 'getSnapshot' }),
+    sendHostMessage<HostSnapshot>({ type: 'getSnapshot', isBackground: isBackgroundRefresh }),
     PluginAPI.getTasks().catch(() => []),
-    PluginAPI.getArchivedTasks().catch(() => []),
+    shouldFetchArchived
+      ? PluginAPI.getArchivedTasks().catch(() => cachedArchivedTasks || [])
+      : Promise.resolve(cachedArchivedTasks || []),
     PluginAPI.getAllProjects().catch(() => []),
     PluginAPI.getAllTags().catch(() => []),
     PluginAPI.getAppState().catch(() => null),
   ]);
   if (seq !== fetchSeq) return;
+  if (shouldFetchArchived) {
+    cachedArchivedTasks = archivedTasks;
+    archivedTasksFetchedAt = Date.now();
+  }
 
   snapshot = hostSnap;
   if (!anchorDay) anchorDay = hostSnap.dayContext.todayStr;
@@ -217,7 +314,7 @@ async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
       renderKpis(snapshot, nextRes, toggles, differ);
       renderCallouts(snapshot, nextRes, toggles, differ);
       updateMountedChartsInPlace(mountedChartMap, nextRes);
-      renderActivityLog(snapshot, nextRes, differ, handleOpenActivityNotes);
+      renderActivityLog(snapshot, nextRes, differ, handleOpenActivityNotes, handleAddActivityEntry, handleEditActivityEntry);
       renderReportCard(snapshot, nextRes, toggles, differ, notify);
       syncLiveTimer();
       return;
@@ -238,7 +335,16 @@ function wireEvents(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (!snapshot) return;
-      snapshot.prefs.activeTab = btn.dataset.tab as ViewTab;
+      const clicked = btn.dataset.tab as ViewTab;
+      if (clicked === 'activity' || clicked === 'habits') {
+        snapshot.prefs.activeTab =
+          snapshot.prefs.activeTab === clicked ? (snapshot.prefs.selectedPeriod || 'today') : clicked;
+      } else {
+        snapshot.prefs.selectedPeriod = clicked as RangePeriod;
+        if (snapshot.prefs.activeTab !== 'activity' && snapshot.prefs.activeTab !== 'habits') {
+          snapshot.prefs.activeTab = clicked;
+        }
+      }
       renderAll();
       void savePrefs();
     });
@@ -246,37 +352,81 @@ function wireEvents(): void {
 
   $('tiPrevBtn').addEventListener('click', () => {
     if (!snapshot) return;
-    anchorDay = stepAnchorDay(snapshot.prefs.activeTab, anchorDay, -1);
+    anchorDay = stepAnchorDay(snapshot.prefs.activeTab, anchorDay, -1, snapshot.prefs.selectedPeriod);
     renderAll();
   });
   $('tiNextBtn').addEventListener('click', () => {
     if (!snapshot) return;
-    anchorDay = stepAnchorDay(snapshot.prefs.activeTab, anchorDay, 1);
+    anchorDay = stepAnchorDay(snapshot.prefs.activeTab, anchorDay, 1, snapshot.prefs.selectedPeriod);
     renderAll();
   });
   $('tiTodayBtn').addEventListener('click', () => {
     if (!snapshot) return;
     anchorDay = snapshot.dayContext.todayStr;
+    datePicker?.close();
     renderAll();
   });
 
-  $('tiProjectFilter').addEventListener('change', (e) => {
+  datePicker = createDatePickerPopover({
+    anchorBtn: $('tiRangeBtn'),
+    popoverEl: $('tiDatePopover'),
+    getState: () => ({
+      anchorDay: anchorDay || snapshot?.dayContext.todayStr || '',
+      todayStr: snapshot?.dayContext.todayStr || '',
+      selectedDays: new Set(lastResult?.rangeDays || (anchorDay ? [anchorDay] : [])),
+    }),
+    onSelectDay: (dayKey) => {
+      anchorDay = dayKey;
+      renderAll();
+    },
+  });
+  $('tiRangeBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    $('tiFilterPopover').classList.add('hidden');
+    $('tiFilterBtn').setAttribute('aria-expanded', 'false');
+    datePicker?.toggle();
+  });
+
+  const filterBtn = $('tiFilterBtn');
+  const filterPop = $('tiFilterPopover');
+  const closeFilterPopover = () => {
+    filterPop.classList.add('hidden');
+    filterBtn.setAttribute('aria-expanded', 'false');
+  };
+  filterBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    datePicker?.close();
+    const willOpen = filterPop.classList.contains('hidden');
+    filterPop.classList.toggle('hidden', !willOpen);
+    filterBtn.setAttribute('aria-expanded', String(willOpen));
+  });
+  document.addEventListener('click', (e) => {
+    const target = e.target as Node | null;
+    if (!filterPop.classList.contains('hidden') && target && !filterPop.contains(target) && !filterBtn.contains(target)) {
+      closeFilterPopover();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeFilterPopover();
+  });
+
+  const { project: filterProj, tag: filterTag } = getFilterSelects();
+  filterProj.setOnChange((val) => {
     if (!snapshot) return;
-    snapshot.prefs.selectedProjectId = (e.target as HTMLSelectElement).value;
+    snapshot.prefs.selectedProjectId = val;
     renderAll();
     void savePrefs();
   });
-  $('tiTagFilter').addEventListener('change', (e) => {
+  filterTag.setOnChange((val) => {
     if (!snapshot) return;
-    snapshot.prefs.selectedTagId = (e.target as HTMLSelectElement).value;
+    snapshot.prefs.selectedTagId = val;
     renderAll();
     void savePrefs();
   });
-  $('tiGroupBy').addEventListener('change', (e) => {
-    if (!snapshot) return;
-    snapshot.prefs.groupBy = (e.target as HTMLSelectElement).value as GroupByMode;
-    renderAll();
-    void savePrefs();
+  document.querySelectorAll<HTMLButtonElement>('[data-filter-group]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      handleChangeGroupBy(btn.dataset.filterGroup as GroupByMode);
+    });
   });
 
   $('tiRefreshBtn').addEventListener('click', () => void fetchAllData());
@@ -325,7 +475,7 @@ function observeThemeChanges(): void {
     const key = themeKey();
     if (key !== lastKey && lastResult && snapshot) {
       lastKey = key;
-      renderCharts(snapshot, lastResult, snapshot.prefs.toggles, chartAdapter, mountedChartMap, habitActions, handleGanttSegmentClick);
+      renderCharts(snapshot, lastResult, snapshot.prefs.toggles, chartAdapter, mountedChartMap, habitActions, handleGanttSegmentClick, handleChangeGroupBy);
       lastStructuralSignature = structuralSignatureFromResult(snapshot, anchorDay, lastResult);
     }
   });
@@ -349,9 +499,10 @@ function subscribeDataChanged(): void {
       lastRefreshAt = Date.now();
       void fetchAllData(true);
     };
+    const throttleMs = currentThrottleMs();
     const elapsed = Date.now() - lastRefreshAt;
-    if (elapsed >= DATA_CHANGED_THROTTLE_MS && refreshTimer === null) run();
-    else if (refreshTimer === null) refreshTimer = setTimeout(run, DATA_CHANGED_THROTTLE_MS - elapsed);
+    if (elapsed >= throttleMs && refreshTimer === null) run();
+    else if (refreshTimer === null) refreshTimer = setTimeout(run, throttleMs - elapsed);
   });
 }
 
