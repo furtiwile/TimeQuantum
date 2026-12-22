@@ -15,6 +15,10 @@ console.log('Running tsc --noEmit...');
 const tscBin = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc');
 execFileSync(process.execPath, [tscBin, '--noEmit'], { cwd: root, stdio: 'inherit' });
 
+const manifestBytes = fs.readFileSync(path.join(root, 'manifest.json'));
+const manifest = JSON.parse(manifestBytes.toString('utf8'));
+const buildDefine = { __PLUGIN_VERSION__: JSON.stringify(manifest.version) };
+
 fs.mkdirSync(dist, { recursive: true });
 
 // 2. Bundle plugin.ts -> dist/plugin.js (IIFE, no import/export, no top-level await)
@@ -27,6 +31,7 @@ await esbuild.build({
   target: 'es2020',
   minify: true,
   legalComments: 'none',
+  define: buildDefine,
 });
 
 // 3. Bundle ui.ts -> in-memory JS string (includes tree-shaken Apache ECharts)
@@ -39,6 +44,7 @@ const uiResult = await esbuild.build({
   target: 'es2020',
   minify: true,
   legalComments: 'none',
+  define: buildDefine,
 });
 const uiJs = uiResult.outputFiles[0].text;
 
@@ -52,10 +58,8 @@ const indexHtml = template.replace('/*INLINE_APP*/', () => safeUiJs);
 fs.writeFileSync(path.join(dist, 'index.html'), indexHtml, 'utf8');
 
 // 5. Copy manifest, config-schema & icon
-const manifestBytes = fs.readFileSync(path.join(root, 'manifest.json'));
 const schemaBytes = fs.readFileSync(path.join(root, 'config-schema.json'));
 const iconBytes = fs.readFileSync(path.join(root, 'icon.svg'));
-const manifest = JSON.parse(manifestBytes.toString('utf8'));
 fs.writeFileSync(path.join(dist, 'manifest.json'), manifestBytes);
 fs.writeFileSync(path.join(dist, 'config-schema.json'), schemaBytes);
 fs.writeFileSync(path.join(dist, 'icon.svg'), iconBytes);

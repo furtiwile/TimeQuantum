@@ -2,7 +2,7 @@
   "id": "time-quantum",
   "name": "TimeQuantum",
   "version": "0.1.0",
-  "description": "Real-time session & break tracking with Today, Last 7 Days, and Monthly analytics, ECharts visualizations, and local backup export/import.",
+  "description": "Real-time session, break, habit, and compressed task-note tracking with Today, 7-Day, Month, Year, Activity, and Habits analytics powered by local ECharts.",
   "author": "furtiwile",
   "manifestVersion": 1,
   "minSupVersion": "18.15.0",
@@ -31,7 +31,9 @@
     "onMessage",
     "onReady",
     "onUnload",
-    "showSnack"
+    "showSnack",
+    "showIndexHtmlAsView",
+    "log"
   ],
   "hooks": [
     "currentTaskChange",

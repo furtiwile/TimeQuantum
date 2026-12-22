@@ -2,7 +2,12 @@
   "name": "time-quantum",
   "version": "0.1.0",
   "private": true,
-  "description": "Real-time session & break logger with Today, Last 7 Days, and Monthly analytics for Super Productivity.",
+  "license": "AGPL-3.0-only",
+  "description": "Real-time session, break, habit, and compressed task-note tracking with Today, 7-Day, Month, Year, Activity, and Habits analytics for Super Productivity.",
+  "repository": "https://github.com/furtiwile/TimeQuantum",
+  "engines": {
+    "node": ">=20.15.0"
+  },
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -11,7 +16,7 @@
     "test:coverage": "node scripts/test.mjs --coverage"
   },
   "devDependencies": {
-    "@super-productivity/plugin-api": "latest",
+    "@super-productivity/plugin-api": "^20.4.0",
     "@types/node": "^22.0.0",
     "echarts": "^5.6.0",
     "esbuild": "^0.25.0",
