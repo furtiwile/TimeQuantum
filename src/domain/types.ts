@@ -161,7 +161,6 @@ export interface VisualToggles {
   showInsightCallouts: boolean;
   showInsightPeriodComparison: boolean;
   showInsightWorkdaySpan: boolean;
-  showInsightMarkdownReport: boolean;
 }
 
 export const DEFAULT_TOGGLES: VisualToggles = {
@@ -191,7 +190,6 @@ export const DEFAULT_TOGGLES: VisualToggles = {
   showInsightCallouts: true,
   showInsightPeriodComparison: true,
   showInsightWorkdaySpan: true,
-  showInsightMarkdownReport: true,
 };
 
 export type RangePeriod = 'today' | 'week' | 'month' | 'year';

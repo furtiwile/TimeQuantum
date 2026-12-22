@@ -58,7 +58,6 @@ export const INSIGHT_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> =
   ['showInsightCallouts', 'Smart coaching callouts'],
   ['showInsightPeriodComparison', 'Period-over-period delta'],
   ['showInsightWorkdaySpan', 'Workday span & consistency'],
-  ['showInsightMarkdownReport', 'Markdown summary report card'],
 ];
 
 let deviceSaveTimer: ReturnType<typeof setTimeout> | null = null;

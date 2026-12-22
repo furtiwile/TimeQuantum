@@ -400,7 +400,6 @@ export interface AnalyticsResult {
     periodComparison: PeriodComparisonData;
     workdaySpan: WorkdaySpanData;
     completedTasksCount: number;
-    markdownReport: string;
   };
   charts: {
     gantt: GanttData;

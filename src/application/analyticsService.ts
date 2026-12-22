@@ -34,7 +34,6 @@ import {
   buildFatigueCurve,
   buildFocusRatio,
   buildFocusTrend,
-  buildMarkdownReport,
   buildTopTasks,
   buildWeeklyTrend,
   buildYearOverview,
@@ -168,11 +167,11 @@ export function computeAnalytics(
   const calMaxMin = calCells.reduce((max, [, m]) => Math.max(max, m), 60);
 
   const deepThresholdSec = config.deepWorkThresholdMinutes * 60;
-  const needEst = !isActivityTab && !isHabitsTab && (show('showChartEstimateAccuracy') || show('showInsightMarkdownReport'));
+  const needEst = !isActivityTab && !isHabitsTab && show('showChartEstimateAccuracy');
   const estimateAccuracy = needEst
     ? buildEstimateAccuracy(rangeDays, ctx)
     : { items: [], overallVariancePct: 0 };
-  const needTop = !isActivityTab && !isHabitsTab && (show('showChartTopTasks') || show('showInsightMarkdownReport'));
+  const needTop = !isActivityTab && !isHabitsTab && show('showChartTopTasks');
   const topTasks = needTop
     ? buildTopTasks(rangeDays, sortedWork, sessionWorkByDay, ctx)
     : { items: [], totalMin: 0 };
@@ -180,7 +179,7 @@ export function computeAnalytics(
     if (!t.doneOn || !matchesFilters(t.id, t.projectId || '', ctx)) return false;
     return rangeSet.has(formatDayKey(t.doneOn, diffMs));
   }).length;
-  const needHabits = isHabitsTab || (!isActivityTab && (show('showChartHabits') || show('showInsightMarkdownReport')));
+  const needHabits = isHabitsTab || (!isActivityTab && show('showChartHabits'));
   const habits = needHabits
     ? buildHabitAnalytics(store, sp, rangeDays, curPeriod.workSecByDay, query.anchorDay, effectivePeriod)
     : {
@@ -192,25 +191,6 @@ export function computeAnalytics(
         trendBuckets: [],
         trendKind: 'none' as const,
       };
-  const needReport = !isActivityTab && !isHabitsTab && show('showInsightMarkdownReport');
-  const markdownReport = needReport
-    ? buildMarkdownReport({
-        tab: query.tab,
-        rangeDays,
-        totalWorkSec: totalWorkSec + liveElapsedSec,
-        avgDailyMin: curAvg.avgDailyMin,
-        activeDays: curAvg.activeDays,
-        totalBreakSec,
-        breakCount: totalBreakCount,
-        deepWorkPct: metrics.deepWorkPct,
-        taskSwitches: metrics.taskSwitches,
-        estimateVariancePct: estimateAccuracy.overallVariancePct,
-        estimateCount: estimateAccuracy.items.length,
-        completedTasksCount,
-        topItems: topTasks.items,
-        habits: habits.items,
-      })
-    : '';
 
   return {
     rangeDays,
@@ -254,7 +234,6 @@ export function computeAnalytics(
       },
       workdaySpan: buildWorkdaySpan(rangeDays, curPeriod.workSecByDay, sortedWork, spMeta, ctx, todayStr),
       completedTasksCount,
-      markdownReport,
     },
     charts: {
       gantt: !isActivityTab && !isHabitsTab && show('showChartGantt')

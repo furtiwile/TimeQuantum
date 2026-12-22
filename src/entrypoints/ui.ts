@@ -20,7 +20,6 @@ import { getFilterSelects, populateFilterSelects, stepAnchorDay, syncToolbarUi }
 import { renderBanners, renderCallouts, renderKpis, renderLiveBanner, updateStatusText } from './ui/kpisView';
 import { disposeCharts, renderCharts, structuralSignatureFromResult, updateGroupByInPlace, updateMountedChartsInPlace } from './ui/chartsView';
 import { renderActivityLog } from './ui/activityLogView';
-import { renderReportCard } from './ui/reportCardView';
 import { openCustomizeDialog, wireBackupDialog } from './ui/dialogs';
 import { openNotesDialog } from './ui/notesDialog';
 import { createDatePickerPopover } from './ui/datePicker';
@@ -29,6 +28,8 @@ import { openHabitEditorDialog } from './ui/habitEditorDialog';
 import { scheduleUndoableDelete } from './ui/undoToast';
 
 declare const PluginAPI: PluginAPIType;
+declare const __DEMO_MODE__: boolean | undefined;
+const IS_DEMO_MODE = typeof __DEMO_MODE__ === 'boolean' && __DEMO_MODE__;
 
 const LIVE_BANNER_INTERVAL_MS = 15_000;
 const ACTIVE_TODAY_THROTTLE_MS = 10_000;
@@ -236,6 +237,27 @@ function syncLiveTimer(): void {
   }
 }
 
+function renderDemoIndicators(): void {
+  if (!IS_DEMO_MODE) return;
+  const statusEl = $('tiStatus');
+  if (!statusEl.querySelector('.ti-demo-pill')) {
+    const pill = document.createElement('span');
+    pill.className = 'ti-demo-pill';
+    pill.textContent = 'Demo Data';
+    statusEl.append(document.createTextNode(' · '), pill);
+  }
+  const banners = $('tiBanners');
+  if (!banners.querySelector('.ti-demo-callout')) {
+    const box = document.createElement('div');
+    box.className = 'callout ti-demo-callout';
+    const p = document.createElement('p');
+    p.className = 'text-sm';
+    p.textContent = 'Demo mode — sample 1-year dataset. All edits stay in memory and nothing is saved to Super Productivity.';
+    box.append(p);
+    banners.prepend(box);
+  }
+}
+
 function renderAll(): void {
   if (!snapshot || !spData) return;
   differ.clear();
@@ -246,12 +268,12 @@ function renderAll(): void {
 
   updateStatusText(snapshot, differ);
   renderBanners(snapshot, lastResult, differ);
+  renderDemoIndicators();
   renderLiveBanner(snapshot, anchorDay, differ);
   renderKpis(snapshot, lastResult, toggles, differ);
   renderCallouts(snapshot, lastResult, toggles, differ);
   renderCharts(snapshot, lastResult, toggles, chartAdapter, mountedChartMap, habitActions, handleGanttSegmentClick, handleChangeGroupBy);
   renderActivityLog(snapshot, lastResult, differ, handleOpenActivityNotes, handleAddActivityEntry, handleEditActivityEntry);
-  renderReportCard(snapshot, lastResult, toggles, differ, notify);
   lastStructuralSignature = structuralSignatureFromResult(snapshot, anchorDay, lastResult);
   syncLiveTimer();
 }
@@ -262,16 +284,42 @@ async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
     !isBackgroundRefresh ||
     cachedArchivedTasks === null ||
     Date.now() - archivedTasksFetchedAt >= ARCHIVED_CACHE_TTL_MS;
-  const [hostSnap, tasks, archivedTasks, projects, tags, appState] = await Promise.all([
-    sendHostMessage<HostSnapshot>({ type: 'getSnapshot', isBackground: isBackgroundRefresh }),
-    PluginAPI.getTasks().catch(() => []),
-    shouldFetchArchived
-      ? PluginAPI.getArchivedTasks().catch(() => cachedArchivedTasks || [])
-      : Promise.resolve(cachedArchivedTasks || []),
-    PluginAPI.getAllProjects().catch(() => []),
-    PluginAPI.getAllTags().catch(() => []),
-    PluginAPI.getAppState().catch(() => null),
-  ]);
+  let hostSnap: HostSnapshot;
+  let tasks: SpDataInput['tasks'];
+  let archivedTasks: SpDataInput['archivedTasks'];
+  let projects: SpDataInput['projects'];
+  let tags: SpDataInput['tags'];
+  let appState: { simpleCounters?: unknown } | null = null;
+
+  if (IS_DEMO_MODE) {
+    const [demoSnap, demoSp] = await Promise.all([
+      sendHostMessage<HostSnapshot>({ type: 'getSnapshot', isBackground: isBackgroundRefresh }),
+      sendHostMessage<SpDataInput>({ type: 'getDemoSpData' } as unknown as HostMessage),
+    ]);
+    hostSnap = demoSnap;
+    tasks = demoSp.tasks;
+    archivedTasks = demoSp.archivedTasks;
+    projects = demoSp.projects;
+    tags = demoSp.tags;
+    appState = { simpleCounters: demoSp.simpleCounters };
+  } else {
+    const [realSnap, realTasks, realArchived, realProjects, realTags, realState] = await Promise.all([
+      sendHostMessage<HostSnapshot>({ type: 'getSnapshot', isBackground: isBackgroundRefresh }),
+      PluginAPI.getTasks().catch(() => []),
+      shouldFetchArchived
+        ? PluginAPI.getArchivedTasks().catch(() => cachedArchivedTasks || [])
+        : Promise.resolve(cachedArchivedTasks || []),
+      PluginAPI.getAllProjects().catch(() => []),
+      PluginAPI.getAllTags().catch(() => []),
+      PluginAPI.getAppState().catch(() => null),
+    ]);
+    hostSnap = realSnap;
+    tasks = realTasks;
+    archivedTasks = realArchived;
+    projects = realProjects as SpDataInput['projects'];
+    tags = realTags;
+    appState = realState;
+  }
   if (seq !== fetchSeq) return;
   if (shouldFetchArchived) {
     cachedArchivedTasks = archivedTasks;
@@ -326,7 +374,6 @@ async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
       renderCallouts(snapshot, nextRes, toggles, differ);
       updateMountedChartsInPlace(mountedChartMap, nextRes);
       renderActivityLog(snapshot, nextRes, differ, handleOpenActivityNotes, handleAddActivityEntry, handleEditActivityEntry);
-      renderReportCard(snapshot, nextRes, toggles, differ, notify);
       syncLiveTimer();
       return;
     }

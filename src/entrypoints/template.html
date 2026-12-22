@@ -1356,6 +1356,19 @@
       .ti-popover {
         min-width: 260px;
       }
+      .ti-demo-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 8px;
+        border-radius: 999px;
+        font-size: 0.7rem;
+        font-weight: var(--font-weight-semibold, 600);
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--c-primary, #60a5fa);
+        background: color-mix(in srgb, var(--c-primary, #3b82f6) 16%, transparent);
+        border: 1px solid color-mix(in srgb, var(--c-primary, #3b82f6) 35%, transparent);
+      }
       .ti-undo-toast {
         position: fixed;
         bottom: 20px;
@@ -1481,8 +1494,6 @@
       <section id="tiCharts" class="ti-chart-grid"></section>
 
       <section id="tiActivityLog" class="card hidden"></section>
-
-      <section id="tiReportCard" class="card hidden"></section>
 
       <dialog id="tiCustomizeDialog" class="ti-dialog">
         <form method="dialog" class="stack">

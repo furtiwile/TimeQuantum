@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
 import { zipSync, strToU8 } from 'fflate';
 
+const isDemo = process.argv.includes('--demo');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const dist = path.join(root, 'dist');
@@ -15,16 +16,31 @@ console.log('Running tsc --noEmit...');
 const tscBin = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc');
 execFileSync(process.execPath, [tscBin, '--noEmit'], { cwd: root, stdio: 'inherit' });
 
-const manifestBytes = fs.readFileSync(path.join(root, 'manifest.json'));
-const manifest = JSON.parse(manifestBytes.toString('utf8'));
-const buildDefine = { __PLUGIN_VERSION__: JSON.stringify(manifest.version) };
+const rawManifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+const manifest = isDemo
+  ? {
+      ...rawManifest,
+      id: 'time-quantum-demo',
+      name: 'TimeQuantum (Demo)',
+      description: 'Standalone 1-year demo showcase for TimeQuantum (in-memory only, never modifies your data).',
+      permissions: ['registerHeaderButton', 'onMessage', 'onReady', 'showSnack', 'showIndexHtmlAsView', 'downloadFile', 'log'],
+      hooks: [],
+      jsonSchemaCfg: undefined,
+    }
+  : rawManifest;
+const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2), 'utf8');
+const buildDefine = {
+  __PLUGIN_VERSION__: JSON.stringify(manifest.version),
+  __DEMO_MODE__: JSON.stringify(isDemo),
+};
 
 fs.mkdirSync(dist, { recursive: true });
 
-// 2. Bundle plugin.ts -> dist/plugin.js (IIFE, no import/export, no top-level await)
-console.log('Bundling src/plugin.ts...');
+// 2. Bundle plugin host -> dist/plugin.js (IIFE, no import/export, no top-level await)
+const pluginEntry = isDemo ? 'plugin-demo.ts' : 'plugin.ts';
+console.log(`Bundling src/entrypoints/${pluginEntry}...`);
 await esbuild.build({
-  entryPoints: [path.join(root, 'src', 'entrypoints', 'plugin.ts')],
+  entryPoints: [path.join(root, 'src', 'entrypoints', pluginEntry)],
   outfile: path.join(dist, 'plugin.js'),
   bundle: true,
   format: 'iife',
@@ -79,7 +95,7 @@ const zipped = zipSync(
   { level: 9 },
 );
 
-const zipName = `time-quantum-v${manifest.version}.zip`;
+const zipName = `${manifest.id}-v${manifest.version}.zip`;
 const zipPath = path.join(dist, zipName);
 fs.writeFileSync(zipPath, zipped);
 

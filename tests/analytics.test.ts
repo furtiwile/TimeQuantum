@@ -288,11 +288,11 @@ test('covers month tab summary fallback, year tab, and all 7 insight views', () 
   assert.equal(yearRes.charts.workdayDrift.labels.length, 2);
   assert.equal(yearRes.charts.yearOverview.monthTotalsMin[0], 60);
   assert.equal(yearRes.insights.completedTasksCount, 1);
-  assert.ok(yearRes.insights.markdownReport.includes('TimeQuantum Report — 2026'));
+  assert.ok(yearRes.charts.yearOverview.monthTotalsMin.length === 12);
 
   const weekRes = computeAnalytics(store, sp, DEFAULT_CONFIG, { tab: 'week', anchorDay: '2026-12-21', groupBy: 'project', selectedProjectId: 'all', selectedTagId: 'all', startOfNextDayDiffMs: 0, nowMs: (s3 + 3600) * 1000 });
   assert.equal(weekRes.charts.topTasks.items.some((x) => x.label === 'Alpha'), true);
-  assert.ok(weekRes.insights.markdownReport.includes('→'));
+  assert.ok(weekRes.rangeDays.length === 7);
   assert.equal(weekRes.totals.periodGoalMin, DEFAULT_CONFIG.dailyGoalMinutes * 5);
   assert.equal(weekRes.totals.daysOnTarget, 0);
   assert.equal(weekRes.charts.weeklyTrend.weeks.length, 12);
@@ -304,10 +304,10 @@ test('covers month tab summary fallback, year tab, and all 7 insight views', () 
   const monthRes = computeAnalytics(store, sp, DEFAULT_CONFIG, { tab: 'month', anchorDay: '2026-12-21', groupBy: 'task', selectedProjectId: 'all', selectedTagId: 'all', startOfNextDayDiffMs: 0, nowMs: (s3 + 3600) * 1000 });
   assert.ok(monthRes.charts.topTasks.items.some((x) => x.label === 'Build feature'));
   assert.equal(monthRes.charts.gantt.rows[6], '2026-12-21');
-  assert.ok(monthRes.insights.markdownReport.includes('12/26'));
+  assert.ok(monthRes.rangeDays.length >= 28);
 
   const emptyToday = computeAnalytics(makeStore([]), { tasks: [], archivedTasks: [], projects: [], tags: [] }, DEFAULT_CONFIG, { tab: 'today', anchorDay: '2026-12-21', groupBy: 'task', selectedProjectId: 'all', selectedTagId: 'all', startOfNextDayDiffMs: 0, nowMs: (s3 + 3600) * 1000 });
-  assert.equal(emptyToday.insights.markdownReport.includes('21/12/26'), true);
+  assert.equal(emptyToday.rangeDays[0], '2026-12-21');
   assert.equal(emptyToday.charts.topTasks.items.length, 0);
 });
 
@@ -524,7 +524,6 @@ test('computes habit streaks, stopwatch conversion, tombstones, isEnabled, and f
   assert.equal(meditation.currentStreak, 1);
   assert.equal(meditation.bestStreak, 1);
   assert.equal(res.charts.habits.items.find((h) => h.id === 'hDeleted'), undefined);
-  assert.ok(res.insights.markdownReport.includes('### Habits'));
-  assert.ok(res.insights.markdownReport.includes('Exercise'));
-  assert.ok(!res.insights.markdownReport.includes('Meditation'));
+  assert.equal(res.charts.habits.items.some((h) => h.title === 'Exercise' && h.isEnabled), true);
+  assert.equal(res.charts.habits.items.some((h) => h.title === 'Meditation' && !h.isEnabled), true);
 });
