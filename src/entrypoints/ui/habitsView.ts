@@ -1,54 +1,87 @@
 import type { HostMessage, HostSnapshot } from '../../domain/types';
-import type { AnalyticsResult, ChartAdapter, ChartHandle, ChartTheme } from '../../domain/interfaces';
+import type { AnalyticsResult, ChartAdapter, ChartHandle, ChartTheme, HabitAnalyticsItem } from '../../domain/interfaces';
 import { formatDurationSeconds } from '../../domain/time';
-import { el } from './dom';
+import { el, iconEl } from './dom';
 
 export interface HabitsViewActions {
   onHabitAction(msg: HostMessage, successMsg: string): void;
+  onEditHabit(habit: HabitAnalyticsItem, dayKey?: string): void;
   onOpenHabitsTab(): void;
 }
 
-function buildHabitsTable(items: AnalyticsResult['charts']['habits']['items'], actions: HabitsViewActions): HTMLElement {
+function buildHabitsTable(
+  items: AnalyticsResult['charts']['habits']['items'],
+  totalDays: number,
+  actions: HabitsViewActions,
+): HTMLElement {
   const wrap = el('div', 'ti-table-scroll');
   const table = el('table', 'ti-table');
   const hr = el('tr');
-  for (const lbl of ['Habit', 'Status', 'Active Days', 'Total', 'Streak / Best', 'Avg Focus (On / Off)', 'Delta', '']) {
+  for (const lbl of ['Habit', 'Status', 'Consistency', 'Total', 'Streak / Best', 'Avg Focus (On / Off)', 'Delta', '']) {
     hr.append(el('th', '', lbl));
   }
   const thead = el('thead');
   thead.append(hr);
   const tbody = el('tbody');
+  const denom = Math.max(1, totalDays);
   for (const h of items) {
     const tr = el('tr');
     const totalLabel = h.isStopwatch ? formatDurationSeconds(h.totalValue * 60) : String(h.totalValue);
     const onLabel = h.avgFocusOnActiveMin !== null ? formatDurationSeconds(h.avgFocusOnActiveMin * 60) : '—';
     const offLabel = h.avgFocusOnInactiveMin !== null ? formatDurationSeconds(h.avgFocusOnInactiveMin * 60) : '—';
     const deltaLabel = h.focusDeltaMin !== null ? `${h.focusDeltaMin > 0 ? '+' : ''}${h.focusDeltaMin}m` : '—';
+    const pct = Math.min(100, Math.round((h.activeDays / denom) * 100));
 
     const statusTd = el('td');
-    statusTd.append(el('span', 'chip text-sm', h.isEnabled ? 'Active' : 'Disabled'));
+    statusTd.append(
+      el('span', h.isEnabled ? 'ti-status-dot ti-status-dot--active' : 'ti-status-dot ti-status-dot--disabled', h.isEnabled ? 'Active' : 'Disabled'),
+    );
 
-    const actionTd = el('td');
+    const activeTd = el('td');
+    const barCell = el('div', 'ti-habit-bar-cell');
+    barCell.title = `${h.activeDays} of ${denom} days (${pct}%)`;
+    const barWrap = el('div', 'ti-habit-bar-wrap');
+    const barFill = el('div', 'ti-habit-bar-fill');
+    barFill.style.width = `${pct}%`;
+    barWrap.append(barFill);
+    barCell.append(el('span', '', `${h.activeDays}d`), barWrap);
+    activeTd.append(barCell);
+
+    const deltaTd = el('td');
+    const deltaCls =
+      h.focusDeltaMin !== null && h.focusDeltaMin > 0
+        ? 'ti-delta-pill ti-delta-pill--up'
+        : h.focusDeltaMin !== null && h.focusDeltaMin < 0
+          ? 'ti-delta-pill ti-delta-pill--down'
+          : 'ti-delta-pill';
+    deltaTd.append(el('span', deltaCls, deltaLabel));
+
+    const actionTd = el('td', 'ti-row-actions');
+    const editBtn = el('button', 'btn-icon');
+    editBtn.type = 'button';
+    editBtn.title = `Edit "${h.title}"`;
+    editBtn.setAttribute('aria-label', `Edit ${h.title}`);
+    editBtn.append(iconEl('edit'));
+    editBtn.addEventListener('click', () => actions.onEditHabit(h));
+
     const delBtn = el('button', 'btn-icon btn-danger');
     delBtn.type = 'button';
     delBtn.title = `Delete "${h.title}"`;
     delBtn.setAttribute('aria-label', `Delete ${h.title}`);
-    const icon = el('span', 'material-icons', 'delete');
-    icon.setAttribute('aria-hidden', 'true');
-    delBtn.append(icon);
+    delBtn.append(iconEl('delete'));
     delBtn.addEventListener('click', () => {
       actions.onHabitAction({ type: 'deleteHabit', habitId: h.id }, `Deleted habit "${h.title}".`);
     });
-    actionTd.append(delBtn);
+    actionTd.append(editBtn, delBtn);
 
     tr.append(
       el('td', '', h.title),
       statusTd,
-      el('td', '', String(h.activeDays)),
+      activeTd,
       el('td', '', totalLabel),
       el('td', '', `${h.currentStreak} / ${h.bestStreak}`),
       el('td', '', `${onLabel} / ${offLabel}`),
-      el('td', '', deltaLabel),
+      deltaTd,
       actionTd,
     );
     tbody.append(tr);
@@ -70,16 +103,17 @@ export function renderHabitsCard(
 ): void {
   const items = res.charts.habits.items;
   const disabledCount = items.filter((h) => !h.isEnabled).length;
+  const enabledCount = items.length - disabledCount;
   const card = el('div', 'card ti-span-12');
   const head = el('div', 'ti-card-head');
-  const titleGroup = el('div', 'row');
+  const titleGroup = el('div', 'ti-card-title-group');
   titleGroup.append(
     el('h2', '', 'Habits & Focus Correlation'),
-    el('span', 'chip text-sm', `${items.length} habit${items.length === 1 ? '' : 's'}`),
+    el('div', 'ti-card-sub', `${enabledCount} active · ${disabledCount} disabled · ${res.charts.habits.days.length}-day window · click any day to edit`),
   );
   const headActions = el('div', 'row');
   if (disabledCount > 0) {
-    const rmBtn = el('button', 'btn-outline', `Remove disabled (${disabledCount})`);
+    const rmBtn = el('button', 'ti-pill-btn', `Remove disabled (${disabledCount})`);
     rmBtn.type = 'button';
     rmBtn.addEventListener('click', () => {
       actions.onHabitAction(
@@ -106,13 +140,65 @@ export function renderHabitsCard(
         'No Simple Counters / Habits logged yet. Track habits in Super Productivity to save them long-term and compare them with your focus time.',
       ),
     );
+  } else if (res.charts.habits.period === 'today') {
+    const dayKey = res.charts.habits.days[0];
+    const grid = el('div', 'ti-stat-chips');
+    for (const h of items) {
+      const val = h.values[0] || 0;
+      const chip = el('div', 'ti-stat-chip');
+      chip.style.display = 'flex';
+      chip.style.alignItems = 'center';
+      chip.style.justifyContent = 'space-between';
+      chip.style.gap = '10px';
+      const info = el('div');
+      info.append(
+        el('div', 'ti-stat-chip-val', h.isStopwatch ? formatDurationSeconds(val * 60) : String(val)),
+        el('div', 'ti-stat-chip-lbl', h.title),
+      );
+      const editBtn = el('button', 'ti-pill-btn', val > 0 ? 'Edit' : 'Log');
+      editBtn.type = 'button';
+      editBtn.addEventListener('click', () => actions.onEditHabit(h, dayKey));
+      chip.append(info, editBtn);
+      grid.append(chip);
+    }
+    card.append(grid);
+    card.append(buildHabitsTable(items, res.charts.habits.days.length, actions));
+  } else if (res.charts.habits.period === 'year') {
+    const box = el('div', 'ti-chart-box--compact');
+    card.append(box);
+    mountedChartMap.set(
+      'habitsYear',
+      chartAdapter.mountHabitsYear(box, res.charts.habits, theme, (habit, dayKey) => actions.onEditHabit(habit, dayKey)),
+    );
+    card.append(buildHabitsTable(items, res.charts.habits.days.length, actions));
   } else {
     const box = el('div', isDedicatedTab ? 'ti-chart-box ti-chart-box--tall' : 'ti-chart-box');
     card.append(box);
-    mountedChartMap.set('habits', chartAdapter.mountHabits(box, res.charts.habits, theme));
-    card.append(buildHabitsTable(items, actions));
+    mountedChartMap.set(
+      'habits',
+      chartAdapter.mountHabits(box, res.charts.habits, theme, (habit, dayKey) => actions.onEditHabit(habit, dayKey)),
+    );
+    card.append(buildHabitsTable(items, res.charts.habits.days.length, actions));
   }
   host.append(card);
+
+  if (isDedicatedTab && items.length > 0 && res.charts.habits.trendBuckets.length > 0) {
+    const trendCard = el('div', 'card ti-span-12');
+    const trendHead = el('div', 'ti-card-head');
+    const trendTitle = res.charts.habits.trendKind === 'month' ? 'Monthly Activity Trend' : 'Weekly Activity Trend';
+    const trendSub =
+      res.charts.habits.trendKind === 'month'
+        ? 'Total habit check-ins per month'
+        : 'Total habit check-ins per week';
+    const trendGroup = el('div', 'ti-card-title-group');
+    trendGroup.append(el('h2', '', trendTitle), el('div', 'ti-card-sub', trendSub));
+    trendHead.append(trendGroup);
+    trendCard.append(trendHead);
+    const trendBox = el('div', 'ti-chart-box--compact');
+    trendCard.append(trendBox);
+    mountedChartMap.set('habitsTrend', chartAdapter.mountHabitsTrend(trendBox, res.charts.habits, theme));
+    host.append(trendCard);
+  }
 
   if (isDedicatedTab && snapshot.store.deletedHabitIds.length > 0) {
     const deletedCard = el('div', 'card ti-span-12');
@@ -125,7 +211,7 @@ export function renderHabitsCard(
     for (const id of snapshot.store.deletedHabitIds) {
       const li = el('li', 'list-item');
       li.append(el('span', 'grow text-sm', id));
-      const restoreBtn = el('button', 'btn-outline', 'Restore');
+      const restoreBtn = el('button', 'ti-pill-btn', 'Restore');
       restoreBtn.type = 'button';
       restoreBtn.addEventListener('click', () => {
         actions.onHabitAction({ type: 'restoreHabit', habitId: id }, `Restored habit "${id}".`);

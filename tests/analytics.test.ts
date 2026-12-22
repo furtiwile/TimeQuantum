@@ -25,6 +25,7 @@ function makeStore(sessions: SessionTuple[], overrides: Partial<MergedStoreData>
     taskNotes: {},
     habits: {},
     deletedHabitIds: [],
+    deletedSessionKeys: [],
     activeSession: null,
     deviceCount: 1,
     pendingRollupCount: 0,
@@ -112,7 +113,7 @@ test('respects onlyActiveDaysInAverages and minActiveDayMinutes', () => {
   assert.equal(activeOnly.totals.breakCount, 2);
   assert.equal(activeOnly.hasDailyOnlyDays, true);
   assert.ok(activeOnly.insights.callouts.some((c) => c.text.includes('retroactive daily totals')));
-  assert.equal(activeOnly.insights.workdaySpan.daysSampled, 1);
+  assert.equal(activeOnly.insights.workdaySpan.daysSampled, 0); // Today is excluded from multi-day workday averages
 
   const allCalendar = computeAnalytics(
     store,
@@ -166,7 +167,21 @@ test('covers idle/live Gantt segments, tag/task grouping, filters, evening spill
   assert.ok(res.charts.gantt.segments.some((s) => s.kind === 'idle'));
   assert.ok(res.charts.gantt.segments.some((s) => s.kind === 'live'));
   assert.ok(res.charts.gantt.segments.some((s) => s.kind === 'break'));
-  assert.equal(res.activityLog[0].kind, 'live');
+  const actRes = computeAnalytics(
+    store,
+    {
+      tasks: [
+        { id: 't1', title: 'Task 1', projectId: 'p1', tagIds: ['tag1'], timeEstimate: 30 * 60_000, timeSpent: 20 * 60_000, timeSpentOnDay: { '2026-12-21': 20 * 60_000 } },
+        { id: 't2', title: 'Task 2', projectId: 'p2', tagIds: [], timeEstimate: 60 * 60_000, timeSpent: 140 * 60_000, timeSpentOnDay: { '2026-12-21': 140 * 60_000 } },
+      ],
+      archivedTasks: [],
+      projects: [{ id: 'p1', title: 'Alpha', theme: { primary: '#3b82f6' } }, { id: 'p2', title: 'Beta', theme: { primary: '#10b981' } }],
+      tags: [{ id: 'tag1', title: 'Deep', color: '#8b5cf6' }],
+    },
+    DEFAULT_CONFIG,
+    { tab: 'activity', anchorDay: '2026-12-21', groupBy: 'tag', selectedProjectId: 'all', selectedTagId: 'all', startOfNextDayDiffMs: 0, nowMs: (base + 10800) * 1000 },
+  );
+  assert.equal(actRes.activityLog[0].kind, 'live');
   assert.ok(res.insights.workdaySpan.eveningSpilloverSec > 0);
   assert.ok(res.insights.callouts.some((c) => c.text.includes('Fragmented focus')));
   assert.ok(res.insights.callouts.some((c) => c.text.includes('Long stretch')));
@@ -265,8 +280,15 @@ test('covers month tab summary fallback, year tab, and all 7 insight views', () 
   assert.ok(yearRes.insights.markdownReport.includes('TimeQuantum Report — 2026'));
 
   const weekRes = computeAnalytics(store, sp, DEFAULT_CONFIG, { tab: 'week', anchorDay: '2026-12-21', groupBy: 'project', selectedProjectId: 'all', selectedTagId: 'all', startOfNextDayDiffMs: 0, nowMs: (s3 + 3600) * 1000 });
-  assert.ok(weekRes.charts.topTasks.items.some((x) => x.label === 'Alpha'));
+  assert.equal(weekRes.charts.topTasks.items.some((x) => x.label === 'Alpha'), true);
   assert.ok(weekRes.insights.markdownReport.includes('→'));
+  assert.equal(weekRes.totals.periodGoalMin, DEFAULT_CONFIG.dailyGoalMinutes * 5);
+  assert.equal(weekRes.totals.daysOnTarget, 0);
+  assert.equal(weekRes.charts.weeklyTrend.weeks.length, 12);
+  assert.equal(weekRes.charts.weeklyTrend.weeks[11].isSelected, true);
+  assert.equal(weekRes.charts.weeklyTrend.weeks[0].isSelected, false);
+  assert.equal(weekRes.charts.weeklyTrend.weeklyGoalMin, DEFAULT_CONFIG.dailyGoalMinutes * 5);
+  assert.ok(weekRes.charts.weeklyTrend.avgWeeklyMin > 0);
 
   const monthRes = computeAnalytics(store, sp, DEFAULT_CONFIG, { tab: 'month', anchorDay: '2026-12-21', groupBy: 'task', selectedProjectId: 'all', selectedTagId: 'all', startOfNextDayDiffMs: 0, nowMs: (s3 + 3600) * 1000 });
   assert.ok(monthRes.charts.topTasks.items.some((x) => x.label === 'Build feature'));
@@ -296,11 +318,22 @@ test('resolves subtask parent titles and notes indicators on Gantt and Activity 
     DEFAULT_CONFIG,
     { tab: 'today', anchorDay: '2026-12-21', groupBy: 'project', selectedProjectId: 'all', selectedTagId: 'all', startOfNextDayDiffMs: 0, nowMs: (s + 3600) * 1000 },
   );
-  assert.equal(res.activityLog[0].parentTitle, 'Launch Plan');
-  assert.equal(res.activityLog[0].hasNotes, true);
   const seg = res.charts.gantt.segments.find((x) => x.kind === 'work')!;
   assert.equal(seg.parentTitle, 'Launch Plan');
   assert.equal(seg.hasNotes, true);
+  const actRes = computeAnalytics(
+    store,
+    {
+      tasks: [{ id: 'sub1', title: 'Write announcement', parentId: 'parent1', projectId: 'p1', timeSpentOnDay: { '2026-12-21': 1800_000 } }],
+      archivedTasks: [],
+      projects: [{ id: 'p1', title: 'Alpha' }],
+      tags: [],
+    },
+    DEFAULT_CONFIG,
+    { tab: 'activity', anchorDay: '2026-12-21', groupBy: 'project', selectedProjectId: 'all', selectedTagId: 'all', startOfNextDayDiffMs: 0, nowMs: (s + 3600) * 1000 },
+  );
+  assert.equal(actRes.activityLog[0].parentTitle, 'Launch Plan');
+  assert.equal(actRes.activityLog[0].hasNotes, true);
 });
 
 test('covers overlapping SP daily meta, stdDev consistency, strong deep-work & high-switch callouts', () => {
@@ -363,6 +396,42 @@ test('keeps local wall-clock times on Gantt and Workday Drift when startOfNextDa
   assert.equal(formatClockFromMinutes(workSegs[1].startMin), '01:30');
   assert.equal(res.charts.workdayDrift.startMin[0], 13 * 60 + 54);
   assert.equal(res.charts.workdayDrift.endMin[0], 26 * 60);
+  assert.equal(res.charts.workdayDrift.startRefMin, null);
+  assert.equal(res.charts.workdayDrift.endRefMin, null);
+  assert.equal(res.charts.workdayDrift.startRefLabel, '');
+  assert.equal(res.charts.workdayDrift.endRefLabel, '');
+});
+
+test('computes workday drift reference lines for all modes and excludes today', () => {
+  const d1 = Math.floor(new Date(2026, 11, 19, 8, 0, 0).getTime() / 1000);
+  const d2 = Math.floor(new Date(2026, 11, 20, 9, 0, 0).getTime() / 1000);
+  const d3 = Math.floor(new Date(2026, 11, 21, 12, 0, 0).getTime() / 1000);
+  const dToday = Math.floor(new Date(2026, 11, 22, 22, 0, 0).getTime() / 1000);
+  const store = makeStore([
+    [d1, 4 * 3600, 't1', 'p1', 0],
+    [d2, 5 * 3600, 't1', 'p1', 0],
+    [d3, 6 * 3600, 't1', 'p1', 0],
+    [dToday, 3600, 't1', 'p1', 0],
+  ]);
+  const sp: SpDataInput = { tasks: [], archivedTasks: [], projects: [{ id: 'p1', title: 'Alpha' }], tags: [] };
+  const q = { tab: 'week' as const, anchorDay: '2026-12-22', groupBy: 'project' as const, selectedProjectId: 'all', selectedTagId: 'all', startOfNextDayDiffMs: 0, nowMs: (dToday + 3600) * 1000 };
+
+  const med = computeAnalytics(store, sp, { ...DEFAULT_CONFIG, workdayDriftLines: 'median' }, q).charts.workdayDrift;
+  assert.equal(med.startRefMin, 9 * 60);
+  assert.equal(med.endRefMin, 14 * 60);
+  assert.equal(med.startRefLabel, 'Median start');
+
+  const env = computeAnalytics(store, sp, { ...DEFAULT_CONFIG, workdayDriftLines: 'earliest_latest' }, q).charts.workdayDrift;
+  assert.equal(env.startRefMin, 8 * 60);
+  assert.equal(env.endRefMin, 18 * 60);
+
+  const p25 = computeAnalytics(store, sp, { ...DEFAULT_CONFIG, workdayDriftLines: 'p25_p75' }, q).charts.workdayDrift;
+  assert.equal(p25.startRefLabel, 'P25 start');
+  assert.equal(p25.endRefLabel, 'P75 end');
+
+  const none = computeAnalytics(store, sp, { ...DEFAULT_CONFIG, workdayDriftLines: 'none' }, q).charts.workdayDrift;
+  assert.equal(none.startRefMin, null);
+  assert.equal(none.endRefMin, null);
 });
 
 test('computes habit streaks, stopwatch conversion, tombstones, isEnabled, and focus correlation delta', () => {

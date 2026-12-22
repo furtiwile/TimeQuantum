@@ -63,6 +63,13 @@
       "title": "Prompt for monthly JSON backup",
       "description": "When enabled, checks once per month if this device has already backed up the previous month's sessions. If not, shows a notification with a 1-click Backup button (downloads to your default Downloads folder). If already backed up on this device, stays silent until next month.",
       "default": false
+    },
+    "workdayDriftLines": {
+      "type": "string",
+      "title": "Workday drift reference lines",
+      "description": "Reference lines drawn on the Workday Start / End Drift chart.",
+      "enum": ["avg", "median", "earliest_latest", "p25_p75", "none"],
+      "default": "avg"
     }
   },
   "required": []

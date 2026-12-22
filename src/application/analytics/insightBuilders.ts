@@ -17,9 +17,11 @@ import type {
   HabitAnalyticsItem,
   TopTaskItem,
   TopTasksData,
+  WeeklyTrendData,
+  WeeklyTrendPoint,
   YearOverviewData,
 } from '../../domain/interfaces';
-import { formatDayKey, formatDisplayDate, formatDisplayMonth, formatDurationMinutes, formatShortDate, getRangeDays } from '../../domain/time';
+import { addDays, formatDayKey, formatDisplayDate, formatDisplayMonth, formatDurationMinutes, formatShortDate, getRangeDays } from '../../domain/time';
 import {
   LookupContext,
   average,
@@ -249,6 +251,62 @@ export function buildYearOverview(
   }
 
   return { year, months, monthTotalsMin, calendarCells, maxDayMin };
+}
+
+/** Computes a 12-week bar trend ending at `anchorDay`, highlighting the active week. */
+export function buildWeeklyTrend(
+  anchorDay: string,
+  filteredSessions: SessionTuple[],
+  ctx: LookupContext,
+): WeeklyTrendData {
+  const diffMs = ctx.query.startOfNextDayDiffMs;
+  const weeks: WeeklyTrendPoint[] = [];
+  const allWeekDays: string[] = [];
+  const weekRanges: Array<{ startDay: string; endDay: string; days: string[]; isSelected: boolean }> = [];
+
+  for (let w = 11; w >= 0; w--) {
+    const endDay = addDays(anchorDay, -w * 7);
+    const days: string[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = addDays(endDay, -i);
+      days.push(d);
+      allWeekDays.push(d);
+    }
+    weekRanges.push({ startDay: days[0], endDay, days, isSelected: w === 0 });
+  }
+
+  const allSet = new Set(allWeekDays);
+  const sessByDay = new Map<string, number>();
+  for (const s of filteredSessions) {
+    if (s[SESSION_IDX.KIND] !== SESSION_KIND.WORK) continue;
+    const d = formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs);
+    if (allSet.has(d)) sessByDay.set(d, (sessByDay.get(d) || 0) + s[SESSION_IDX.DURATION_SEC]);
+  }
+  const period = sumPeriodWorkSec(allWeekDays, sessByDay, ctx);
+
+  let nonZeroSum = 0;
+  let nonZeroCount = 0;
+  for (const wr of weekRanges) {
+    const totalSec = wr.days.reduce((sum, d) => sum + (period.workSecByDay.get(d) || 0), 0);
+    const totalMin = Math.round(totalSec / 60);
+    if (totalMin > 0) {
+      nonZeroSum += totalMin;
+      nonZeroCount += 1;
+    }
+    weeks.push({
+      startDay: wr.startDay,
+      endDay: wr.endDay,
+      label: formatShortDate(wr.startDay),
+      totalMin,
+      isSelected: wr.isSelected,
+    });
+  }
+
+  return {
+    weeks,
+    avgWeeklyMin: nonZeroCount > 0 ? Math.round(nonZeroSum / nonZeroCount) : 0,
+    weeklyGoalMin: ctx.config.dailyGoalMinutes * 5,
+  };
 }
 
 export function buildCallouts(

@@ -3,8 +3,12 @@ import test from 'node:test';
 import {
   compressNotesMap,
   decompressNotesMap,
+  estimateNotesStorage,
+  isCompressedNotesPayload,
   mergeTaskNotes,
+  partitionNotesByAge,
   pruneTaskNotes,
+  serializeNotesPlain,
 } from '../src/application/compression';
 
 test('compressNotesMap and decompressNotesMap round-trip and shrink repetitive text', () => {
@@ -47,4 +51,53 @@ test('mergeTaskNotes and pruneTaskNotes deduplicate and respect used task IDs', 
 
   const noPrune = pruneTaskNotes({ t1: 'keep' }, new Set(['t1']));
   assert.equal(noPrune.changed, false);
+});
+
+test('serializeNotesPlain, partitionNotesByAge, and estimateNotesStorage handle all modes', () => {
+  assert.equal(serializeNotesPlain({}), '');
+  assert.equal(serializeNotesPlain({ a: '' }), '');
+  const plain = serializeNotesPlain({ a: 'hello', b: '' });
+  assert.equal(plain, JSON.stringify({ a: 'hello' }));
+  assert.equal(isCompressedNotesPayload(plain), false);
+  assert.equal(isCompressedNotesPayload('deflate1:abc'), true);
+  assert.equal(isCompressedNotesPayload(null), false);
+
+  const nowSec = 100 * 86400;
+  const sessions: Array<[number, number, string, string, 0]> = [
+    [nowSec - 2 * 86400, 600, 'recent', 'p1', 0],
+    [nowSec - 10 * 86400, 600, 'old', 'p1', 0],
+  ];
+  const notes = {
+    recent: 'Recent note '.repeat(20),
+    old: 'Older archived note '.repeat(40),
+    orphan: 'No session note',
+    empty: '',
+  };
+
+  const off = partitionNotesByAge(notes, sessions, 'off', 7, nowSec);
+  assert.deepEqual(Object.keys(off.recent).sort(), ['orphan', 'recent', 'old'].sort());
+  assert.deepEqual(off.archive, {});
+
+  const always = partitionNotesByAge(notes, sessions, 'always', 7, nowSec);
+  assert.deepEqual(always.recent, {});
+  assert.deepEqual(Object.keys(always.archive).sort(), ['old', 'orphan', 'recent'].sort());
+
+  const split = partitionNotesByAge(notes, sessions, 'after_days', 7, nowSec);
+  assert.deepEqual(Object.keys(split.recent), ['recent']);
+  assert.deepEqual(Object.keys(split.archive).sort(), ['old', 'orphan'].sort());
+
+  const report = estimateNotesStorage(
+    notes,
+    sessions,
+    { recentBytes: 1000, archiveBytes: 500, archiveCompressed: true, lastRollupDay: '2026-12-22' },
+    nowSec,
+  );
+  assert.equal(report.totalNotesCount, 3);
+  assert.equal(report.estimates.length, 5);
+  const estOff = report.estimates.find((e) => e.mode === 'off');
+  const estAlways = report.estimates.find((e) => e.mode === 'always');
+  assert.ok(estOff && estAlways);
+  assert.equal(estOff.archiveBytes, 0);
+  assert.equal(estAlways.recentBytes, 0);
+  assert.ok(estAlways.totalBytes < estOff.totalBytes);
 });

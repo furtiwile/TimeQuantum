@@ -1,4 +1,4 @@
-import { $ } from './dom';
+import { $, copyTextToClipboard } from './dom';
 
 export interface NotesDialogPayload {
   title: string;
@@ -27,16 +27,7 @@ export function openNotesDialog(
 
   $('tiNotesCopyBtn').onclick = async () => {
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(payload.noteText);
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = payload.noteText;
-        document.body.append(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
-      }
+      await copyTextToClipboard(payload.noteText);
       onNotify('Notes copied to clipboard.', 'SUCCESS');
     } catch {
       onNotify('Could not copy notes automatically.', 'WARNING');

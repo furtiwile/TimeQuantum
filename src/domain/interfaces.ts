@@ -1,4 +1,4 @@
-import type { HabitRecord, ViewTab } from './types';
+import type { HabitRecord, RangePeriod, ViewTab, VisualToggles } from './types';
 
 // ---------------------------------------------------------------------------
 // Segregated infrastructure ports (Interface Segregation Principle)
@@ -77,12 +77,14 @@ export interface SpDataInput {
 
 export interface AnalyticsQuery {
   tab: ViewTab;
+  period?: RangePeriod;
   anchorDay: string;
   groupBy: 'project' | 'tag' | 'task';
   selectedProjectId: string;
   selectedTagId: string;
   startOfNextDayDiffMs: number;
   nowMs: number;
+  toggles?: Partial<VisualToggles>;
 }
 
 export interface GanttSegment {
@@ -161,6 +163,8 @@ export interface ActivityLogEntry {
   endSec: number;
   durationSec: number;
   taskId: string;
+  projectId: string;
+  sessionKey: string;
   title: string;
   parentTitle?: string;
   hasNotes: boolean;
@@ -211,6 +215,24 @@ export interface WorkdayDriftData {
   startMin: number[];
   endMin: number[];
   spanMin: number[];
+  startRefMin: number | null;
+  endRefMin: number | null;
+  startRefLabel: string;
+  endRefLabel: string;
+}
+
+export interface WeeklyTrendPoint {
+  startDay: string;
+  endDay: string;
+  label: string;
+  totalMin: number;
+  isSelected: boolean;
+}
+
+export interface WeeklyTrendData {
+  weeks: WeeklyTrendPoint[];
+  avgWeeklyMin: number;
+  weeklyGoalMin: number;
 }
 
 export interface YearOverviewData {
@@ -237,9 +259,20 @@ export interface HabitAnalyticsItem {
   values: number[];
 }
 
+export interface HabitTrendBucket {
+  label: string;
+  activeEntries: number;
+  totalValue: number;
+}
+
 export interface HabitAnalyticsData {
+  period: RangePeriod;
   days: string[];
   items: HabitAnalyticsItem[];
+  calendarCells: Array<[string, number]>;
+  maxDayValue: number;
+  trendBuckets: HabitTrendBucket[];
+  trendKind: 'week' | 'month' | 'none';
 }
 
 export interface CalloutItem {
@@ -287,6 +320,8 @@ export interface AnalyticsResult {
     avgDailyMin: number;
     activeDays: number;
     totalDays: number;
+    daysOnTarget: number;
+    periodGoalMin: number;
   };
   insights: {
     taskSwitches: number;
@@ -315,6 +350,7 @@ export interface AnalyticsResult {
     focusRatio: FocusRatioData;
     workdayDrift: WorkdayDriftData;
     yearOverview: YearOverviewData;
+    weeklyTrend: WeeklyTrendData;
     habits: HabitAnalyticsData;
   };
   activityLog: ActivityLogEntry[];
@@ -370,5 +406,23 @@ export interface ChartAdapter {
   mountWorkdayDrift(el: HTMLElement, data: WorkdayDriftData, theme: ChartTheme): ChartHandle<WorkdayDriftData>;
   mountYearMonthlyBars(el: HTMLElement, data: YearOverviewData, theme: ChartTheme): ChartHandle<YearOverviewData>;
   mountYearCalendar(el: HTMLElement, data: YearOverviewData, theme: ChartTheme): ChartHandle<YearOverviewData>;
-  mountHabits(el: HTMLElement, data: HabitAnalyticsData, theme: ChartTheme): ChartHandle<HabitAnalyticsData>;
+  mountWeeklyTrend(el: HTMLElement, data: WeeklyTrendData, theme: ChartTheme): ChartHandle<WeeklyTrendData>;
+  mountBreakdownDonut(el: HTMLElement, data: TopTasksData, theme: ChartTheme): ChartHandle<TopTasksData>;
+  mountHabits(
+    el: HTMLElement,
+    data: HabitAnalyticsData,
+    theme: ChartTheme,
+    onDayClick?: (habit: HabitAnalyticsItem, dayKey: string) => void,
+  ): ChartHandle<HabitAnalyticsData>;
+  mountHabitsYear(
+    el: HTMLElement,
+    data: HabitAnalyticsData,
+    theme: ChartTheme,
+    onDayClick?: (habit: HabitAnalyticsItem, dayKey: string) => void,
+  ): ChartHandle<HabitAnalyticsData>;
+  mountHabitsTrend(
+    el: HTMLElement,
+    data: HabitAnalyticsData,
+    theme: ChartTheme,
+  ): ChartHandle<HabitAnalyticsData>;
 }

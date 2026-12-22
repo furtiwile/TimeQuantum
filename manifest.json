@@ -1,7 +1,7 @@
 {
   "id": "time-quantum",
   "name": "TimeQuantum",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Real-time session, break, habit, and compressed task-note tracking with Today, 7-Day, Month, Year, Activity, and Habits analytics powered by local ECharts.",
   "author": "furtiwile",
   "manifestVersion": 1,

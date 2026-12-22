@@ -1,8 +1,48 @@
-import type { MergedStoreData } from '../../domain/types';
-import type { HabitAnalyticsData, HabitAnalyticsItem, SpDataInput } from '../../domain/interfaces';
+import type { MergedStoreData, RangePeriod } from '../../domain/types';
+import type { HabitAnalyticsData, HabitAnalyticsItem, HabitTrendBucket, SpDataInput } from '../../domain/interfaces';
 import { addDays } from '../../domain/time';
 import { mergeHabits } from '../retentionService';
 import { average } from './shared';
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function buildTrendBuckets(
+  rangeDays: string[],
+  items: HabitAnalyticsItem[],
+  period: RangePeriod,
+): { trendBuckets: HabitTrendBucket[]; trendKind: 'week' | 'month' | 'none' } {
+  if (period === 'today' || period === 'week' || rangeDays.length === 0) {
+    return { trendBuckets: [], trendKind: 'none' };
+  }
+  const bucketMap = new Map<string, HabitTrendBucket>();
+  const keyFor = (day: string, idx: number): string => {
+    if (period === 'year') {
+      const mIdx = Math.max(0, Math.min(11, Number(day.slice(5, 7)) - 1));
+      return SHORT_MONTHS[mIdx];
+    }
+    return `W${Math.floor(idx / 7) + 1}`;
+  };
+
+  rangeDays.forEach((day, idx) => {
+    const label = keyFor(day, idx);
+    let bucket = bucketMap.get(label);
+    if (!bucket) {
+      bucket = { label, activeEntries: 0, totalValue: 0 };
+      bucketMap.set(label, bucket);
+    }
+    for (const item of items) {
+      const v = item.values[idx] || 0;
+      if (v > 0) {
+        bucket.activeEntries += 1;
+        bucket.totalValue += v;
+      }
+    }
+  });
+  return {
+    trendBuckets: Array.from(bucketMap.values()),
+    trendKind: period === 'year' ? 'month' : 'week',
+  };
+}
 
 function computeStreaks(countOnDay: Record<string, number>, anchorDay: string): { currentStreak: number; bestStreak: number } {
   let currentStreak = 0;
@@ -32,6 +72,7 @@ export function buildHabitAnalytics(
   rangeDays: string[],
   workSecByDay: Map<string, number>,
   anchorDay: string,
+  period: RangePeriod = 'month',
 ): HabitAnalyticsData {
   const deletedSet = new Set(store.deletedHabitIds || []);
   const { merged } = mergeHabits(store.habits || {}, sp.simpleCounters || {}, deletedSet);
@@ -79,5 +120,16 @@ export function buildHabitAnalytics(
   });
 
   items.sort((a, b) => Number(b.isEnabled) - Number(a.isEnabled) || b.activeDays - a.activeDays || b.totalValue - a.totalValue);
-  return { days: rangeDays, items };
+
+  const calendarCells: Array<[string, number]> = rangeDays.map((d, i) => {
+    let activeCount = 0;
+    for (const item of items) {
+      if ((item.values[i] || 0) > 0) activeCount += 1;
+    }
+    return [d, activeCount];
+  });
+  const maxDayValue = calendarCells.reduce((max, [, v]) => Math.max(max, v), 1);
+  const { trendBuckets, trendKind } = buildTrendBuckets(rangeDays, items, period);
+
+  return { period, days: rangeDays, items, calendarCells, maxDayValue, trendBuckets, trendKind };
 }

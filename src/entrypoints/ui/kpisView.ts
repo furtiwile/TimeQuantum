@@ -1,6 +1,6 @@
 import type { HostSnapshot, VisualToggles } from '../../domain/types';
 import type { AnalyticsResult } from '../../domain/interfaces';
-import { formatClockFromMinutes, formatDurationSeconds } from '../../domain/time';
+import { formatClockFromMinutes, formatDurationMinutes, formatDurationSeconds } from '../../domain/time';
 import { $, SectionDiffer, el } from './dom';
 
 export function updateStatusText(snapshot: HostSnapshot, differ: SectionDiffer): void {
@@ -58,13 +58,14 @@ export function renderLiveBanner(snapshot: HostSnapshot | null, anchorDay: strin
   if (!differ.shouldUpdate('liveBanner', [active.taskId, active.taskTitle, elapsedLabel])) return;
   banner.classList.remove('hidden');
   banner.replaceChildren();
-  const p = el('p', 'text-sm');
-  p.style.margin = '0';
-  p.append(
+  const pill = el('div', 'ti-live-pill');
+  pill.append(
     el('span', 'ti-live-dot'),
-    document.createTextNode(`Tracking live: ${active.taskTitle || 'Current task'} — ${elapsedLabel} elapsed`),
+    el('span', '', `Tracking live: `),
+    el('strong', '', active.taskTitle || 'Current task'),
+    el('span', 'ti-live-elapsed', elapsedLabel),
   );
-  banner.append(p);
+  banner.append(pill);
 }
 
 export function renderKpis(
@@ -97,6 +98,8 @@ export function renderKpis(
           res.totals.avgDailyMin,
           res.totals.activeDays,
           res.totals.totalDays,
+          res.totals.daysOnTarget,
+          res.totals.periodGoalMin,
           res.totals.breakCount,
           formatDurationSeconds(res.totals.breakSec),
           formatDurationSeconds(res.totals.avgBreakSec),
@@ -126,6 +129,7 @@ export function renderKpis(
   };
 
   if (tab === 'habits') {
+    host.classList.remove('ti-kpis--hero');
     const items = res.charts.habits.items;
     const enabledCount = items.filter((h) => h.isEnabled).length;
     const disabledCount = items.length - enabledCount;
@@ -139,6 +143,7 @@ export function renderKpis(
   }
 
   if (tab === 'activity') {
+    host.classList.remove('ti-kpis--hero');
     const withNotes = res.activityLog.filter((e) => e.hasNotes).length;
     const daysWithActivity = new Set(res.activityLog.map((e) => e.dayKey)).size;
     addCard('Focus Time', formatDurationSeconds(res.totals.workSec), `${daysWithActivity} day${daysWithActivity === 1 ? '' : 's'} with entries`);
@@ -148,38 +153,70 @@ export function renderKpis(
     return;
   }
 
+  host.classList.add('ti-kpis--hero');
   const t = res.totals;
   const cmp = res.insights.periodComparison;
-  const workSub =
-    toggles.showInsightPeriodComparison && cmp.workDeltaPct !== null
-      ? `${cmp.workDeltaPct > 0 ? '+' : ''}${cmp.workDeltaPct}% vs previous period`
-      : `${t.sessionCount} logged sessions`;
-  addCard('Total Focus Time', formatDurationSeconds(t.workSec), workSub);
+  const workMin = Math.round(t.workSec / 60);
+  const goalMin = Math.max(1, t.periodGoalMin);
+  const pct = Math.round((workMin / goalMin) * 100);
+  const diffMin = workMin - goalMin;
+  const targetMet = diffMin >= 0;
 
-  const avgLabel = cmp.onlyActiveDaysUsed
-    ? `${t.activeDays} active day${t.activeDays === 1 ? '' : 's'} (≥${cmp.minActiveDayMinutes}m)`
-    : `${t.totalDays} calendar day${t.totalDays === 1 ? '' : 's'}`;
-  addCard('Avg Daily Focus', formatDurationSeconds(t.avgDailyMin * 60), avgLabel);
-  addCard(
-    'Avg Break',
+  const hero = el('div', 'card ti-hero');
+  const topRow = el('div', 'ti-hero-top');
+  const figureWrap = el('div');
+  figureWrap.append(
+    el('span', 'ti-hero-figure', formatDurationSeconds(t.workSec)),
+    el('span', 'ti-hero-target', `of ${formatDurationMinutes(goalMin)} target`),
+  );
+  const statusText = targetMet
+    ? `${pct}% · ${diffMin === 0 ? 'target met' : `${formatDurationMinutes(diffMin)} over target`}`
+    : `${pct}% · ${formatDurationMinutes(-diffMin)} left to target`;
+  topRow.append(figureWrap, el('span', 'text-muted text-sm', statusText));
+
+  const track = el('div', 'ti-progress-track');
+  const fill = el('div', targetMet ? 'ti-progress-fill ti-progress-fill--met' : 'ti-progress-fill');
+  fill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+  track.append(fill);
+
+  const metrics = el('div', 'ti-hero-metrics');
+  const addMetric = (value: string, label: string, valCls?: string) => {
+    const cell = el('div');
+    cell.append(
+      el('div', valCls ? `ti-hero-metric-val ${valCls}` : 'ti-hero-metric-val', value),
+      el('div', 'ti-hero-metric-lbl', label),
+    );
+    metrics.append(cell);
+  };
+
+  const avgSub = cmp.onlyActiveDaysUsed
+    ? `Avg active day (≥${cmp.minActiveDayMinutes}m)`
+    : `Avg across ${t.totalDays} days`;
+  addMetric(formatDurationMinutes(t.avgDailyMin), avgSub);
+  addMetric(targetMet ? 'Met' : formatDurationMinutes(-diffMin), 'Left to target');
+  addMetric(`${t.daysOnTarget} of ${t.activeDays || t.totalDays}`, 'Days on target');
+
+  if (toggles.showInsightPeriodComparison && cmp.workDeltaPct !== null) {
+    const arrow = cmp.workDeltaPct > 0 ? '↑ ' : cmp.workDeltaPct < 0 ? '↓ ' : '';
+    const cls = cmp.workDeltaPct > 0 ? 'ti-hero-metric-val--up' : cmp.workDeltaPct < 0 ? 'ti-hero-metric-val--down' : undefined;
+    addMetric(`${arrow}${Math.abs(cmp.workDeltaPct)}%`, 'vs previous period', cls);
+  }
+
+  addMetric(
     t.breakCount > 0 ? formatDurationSeconds(t.avgBreakSec) : '—',
-    `${t.breakCount} break${t.breakCount === 1 ? '' : 's'} · ${formatDurationSeconds(t.breakSec)} total`,
+    `Avg break (${t.breakCount})`,
   );
 
   if (toggles.showInsightDeepWork) {
-    addCard(
-      'Deep Work',
+    addMetric(
       res.hasSessionData ? `${res.insights.deepWorkPct}%` : '—',
-      `Longest: ${res.hasSessionData ? formatDurationSeconds(res.insights.longestSessionSec) : '—'}`,
+      `Deep work · longest ${res.hasSessionData ? formatDurationSeconds(res.insights.longestSessionSec) : '—'}`,
     );
   }
   if (toggles.showInsightContextSwitches) {
-    addCard(
-      'Context Switches',
+    addMetric(
       res.hasSessionData ? String(res.insights.taskSwitches) : '—',
-      res.hasSessionData
-        ? `${res.insights.switchesPerHour}/hr · ${res.insights.projectSwitches} project switches`
-        : 'Needs session logs',
+      res.hasSessionData ? `Switches (${res.insights.switchesPerHour}/hr)` : 'Context switches',
     );
   }
   if (toggles.showInsightWorkdaySpan) {
@@ -188,11 +225,14 @@ export function renderKpis(
       span.avgStartMin !== null && span.avgEndMin !== null
         ? `${formatClockFromMinutes(span.avgStartMin)}–${formatClockFromMinutes(span.avgEndMin)}`
         : '—';
-    const subParts: string[] = [];
-    if (span.consistencyScore !== null) subParts.push(`Consistency ${span.consistencyScore}/100`);
-    if (span.eveningSpilloverSec > 0) subParts.push(`After 19:00: ${formatDurationSeconds(span.eveningSpilloverSec)}`);
-    addCard('Workday Span', spanText, subParts.join(' · ') || `${span.daysSampled} day${span.daysSampled === 1 ? '' : 's'} sampled`);
+    addMetric(
+      spanText,
+      span.consistencyScore !== null ? `Workday span · ${span.consistencyScore}/100` : 'Workday span',
+    );
   }
+
+  hero.append(topRow, track, metrics);
+  host.append(hero);
 }
 
 export function renderCallouts(
@@ -210,11 +250,11 @@ export function renderCallouts(
   host.replaceChildren();
   if (hidden) return;
   for (const c of res.insights.callouts) {
-    const cls = c.level === 'warning' ? 'callout callout--warning' : c.level === 'success' ? 'callout callout--success' : 'callout';
-    const box = el('div', cls);
-    const p = el('p', 'text-sm', c.text);
-    p.style.margin = '0';
-    box.append(p);
-    host.append(box);
+    const iconName = c.level === 'warning' ? 'warning_amber' : c.level === 'success' ? 'bolt' : 'insights';
+    const pill = el('div', `ti-callout-pill ti-callout-pill--${c.level}`);
+    const icon = el('span', 'material-icons', iconName);
+    icon.setAttribute('aria-hidden', 'true');
+    pill.append(icon, el('span', '', c.text));
+    host.append(pill);
   }
 }

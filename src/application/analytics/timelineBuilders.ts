@@ -1,4 +1,4 @@
-import { SESSION_IDX, SESSION_KIND, SessionTuple } from '../../domain/types';
+import { SESSION_IDX, SESSION_KIND, SessionTuple, WorkdayDriftLineMode } from '../../domain/types';
 import type {
   ActivityLogEntry,
   DailyBarSeries,
@@ -10,7 +10,7 @@ import type {
   WorkdayDriftData,
   WorkdaySpanData,
 } from '../../domain/interfaces';
-import { colorForKey } from '../../domain/config';
+import { colorForKey, sessionKey } from '../../domain/config';
 import { formatDayKey, formatShortDate, getRangeDays, minuteOfDay } from '../../domain/time';
 import {
   LookupContext,
@@ -243,6 +243,7 @@ export function buildWorkdaySpan(
   sortedWork: SessionTuple[],
   spMeta: SpDailyMeta,
   ctx: LookupContext,
+  todayStr?: string,
 ): WorkdaySpanData {
   const startMins: number[] = [];
   const endMins: number[] = [];
@@ -250,8 +251,10 @@ export function buildWorkdaySpan(
   let eveningSpilloverSec = 0;
   const minActiveSec = ctx.config.minActiveDayMinutes * 60;
   const diffMs = ctx.query.startOfNextDayDiffMs;
+  const excludeToday = rangeDays.length > 1 && Boolean(todayStr);
 
   for (const d of rangeDays) {
+    if (excludeToday && d === todayStr) continue;
     if (ctx.config.onlyActiveDaysInAverages && (workSecByDay.get(d) || 0) < minActiveSec) continue;
     const span = resolveDaySpan(d, sortedWork, spMeta, diffMs);
     if (!span) continue;
@@ -280,17 +283,78 @@ export function buildWorkdaySpan(
   };
 }
 
+function percentile(values: number[], p: number): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = (sorted.length - 1) * p;
+  const lo = Math.floor(idx);
+  const hi = Math.ceil(idx);
+  if (lo === hi) return sorted[lo];
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+}
+
+function computeDriftRefs(
+  startMin: number[],
+  endMin: number[],
+  mode: WorkdayDriftLineMode,
+): { startRefMin: number | null; endRefMin: number | null; startRefLabel: string; endRefLabel: string } {
+  if (mode === 'none' || startMin.length === 0 || endMin.length === 0) {
+    return { startRefMin: null, endRefMin: null, startRefLabel: '', endRefLabel: '' };
+  }
+  if (mode === 'median') {
+    const s = percentile(startMin, 0.5);
+    const e = percentile(endMin, 0.5);
+    return {
+      startRefMin: s !== null ? Math.round(s) : null,
+      endRefMin: e !== null ? Math.round(e) : null,
+      startRefLabel: 'Median start',
+      endRefLabel: 'Median end',
+    };
+  }
+  if (mode === 'earliest_latest') {
+    return {
+      startRefMin: Math.min(...startMin),
+      endRefMin: Math.max(...endMin),
+      startRefLabel: 'Earliest start',
+      endRefLabel: 'Latest end',
+    };
+  }
+  if (mode === 'p25_p75') {
+    const s = percentile(startMin, 0.25);
+    const e = percentile(endMin, 0.75);
+    return {
+      startRefMin: s !== null ? Math.round(s) : null,
+      endRefMin: e !== null ? Math.round(e) : null,
+      startRefLabel: 'P25 start',
+      endRefLabel: 'P75 end',
+    };
+  }
+  const s = average(startMin);
+  const e = average(endMin);
+  return {
+    startRefMin: s !== null ? Math.round(s) : null,
+    endRefMin: e !== null ? Math.round(e) : null,
+    startRefLabel: 'Avg start',
+    endRefLabel: 'Avg end',
+  };
+}
+
 export function buildWorkdayDrift(
   rangeDays: string[],
   sortedWork: SessionTuple[],
   spMeta: SpDailyMeta,
   diffMs: number,
+  lineMode: WorkdayDriftLineMode = 'avg',
+  todayStr?: string,
 ): WorkdayDriftData {
   const labels: string[] = [];
   const startMin: number[] = [];
   const endMin: number[] = [];
   const spanMin: number[] = [];
+  const refStartMin: number[] = [];
+  const refEndMin: number[] = [];
   const offsetMin = Math.round(diffMs / 60000);
+  const isSingleDay = rangeDays.length <= 1;
 
   for (const d of rangeDays.length > 31 ? rangeDays.slice(-31) : rangeDays) {
     const span = resolveDaySpan(d, sortedWork, spMeta, diffMs);
@@ -301,9 +365,16 @@ export function buildWorkdayDrift(
     startMin.push(clampedStart);
     endMin.push(clampedEnd);
     spanMin.push(clampedEnd - clampedStart);
+    if (!todayStr || d !== todayStr) {
+      refStartMin.push(clampedStart);
+      refEndMin.push(clampedEnd);
+    }
   }
 
-  return { labels, startMin, endMin, spanMin };
+  const refs = isSingleDay
+    ? { startRefMin: null, endRefMin: null, startRefLabel: '', endRefLabel: '' }
+    : computeDriftRefs(refStartMin, refEndMin, lineMode);
+  return { labels, startMin, endMin, spanMin, ...refs };
 }
 
 export function buildActivityLog(
@@ -315,7 +386,9 @@ export function buildActivityLog(
   const diffMs = ctx.query.startOfNextDayDiffMs;
   const entries: ActivityLogEntry[] = [];
 
-  for (const [startSec, durSec, taskId, projId, kind] of sessionsInRange) {
+  for (const tuple of sessionsInRange) {
+    const [startSec, durSec, taskId, projId, kind] = tuple;
+    const sKey = sessionKey(tuple);
     if (kind === SESSION_KIND.WORK) {
       const title = ctx.allById.get(taskId)?.title || ctx.store.taskTitles[taskId] || '(Deleted task)';
       const proj = ctx.projectById.get(projId);
@@ -327,6 +400,8 @@ export function buildActivityLog(
         endSec: startSec + durSec,
         durationSec: durSec,
         taskId,
+        projectId: projId,
+        sessionKey: sKey,
         title,
         parentTitle: resolveParentTitle(taskId, ctx),
         hasNotes: taskHasNotes(taskId, ctx),
@@ -342,6 +417,8 @@ export function buildActivityLog(
         endSec: startSec + durSec,
         durationSec: durSec,
         taskId,
+        projectId: projId,
+        sessionKey: sKey,
         title: `${title} (idle discarded)`,
         hasNotes: false,
         projectName: '—',
@@ -352,12 +429,15 @@ export function buildActivityLog(
   }
 
   for (const b of breaksInRange) {
+    if (!b.explicit && b.durationSec < 60) continue;
     entries.push({
       dayKey: b.dayKey,
       startSec: b.startSec,
       endSec: b.startSec + b.durationSec,
       durationSec: b.durationSec,
       taskId: '',
+      projectId: '',
+      sessionKey: b.explicit ? `${b.startSec}:${b.durationSec}::${SESSION_KIND.BREAK}` : '',
       title: b.explicit ? 'Break' : 'Pause / Break',
       hasNotes: false,
       projectName: '—',
@@ -377,6 +457,8 @@ export function buildActivityLog(
       endSec,
       durationSec: Math.max(0, endSec - startSec),
       taskId: active.taskId,
+      projectId: active.projectId,
+      sessionKey: '',
       title: active.taskTitle || ctx.allById.get(active.taskId)?.title || 'Active task',
       parentTitle: resolveParentTitle(active.taskId, ctx),
       hasNotes: taskHasNotes(active.taskId, ctx),

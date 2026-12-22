@@ -61,8 +61,11 @@ export interface DeviceBlob {
   taskParents?: Record<string, string>;
   habits?: Record<string, HabitRecord>;
   deletedHabitIds?: string[];
+  deletedSessionKeys?: string[];
   activeSession?: ActiveSessionCheckpoint | null;
 }
+
+export type WorkdayDriftLineMode = 'avg' | 'median' | 'earliest_latest' | 'p25_p75' | 'none';
 
 export interface PluginConfig {
   maxBreakGapMinutes: number;
@@ -73,6 +76,7 @@ export interface PluginConfig {
   onlyActiveDaysInAverages: boolean;
   minActiveDayMinutes: number;
   autoMonthlyBackup: boolean;
+  workdayDriftLines: WorkdayDriftLineMode;
 }
 
 export const DEFAULT_CONFIG: PluginConfig = {
@@ -84,6 +88,7 @@ export const DEFAULT_CONFIG: PluginConfig = {
   onlyActiveDaysInAverages: true,
   minActiveDayMinutes: 15,
   autoMonthlyBackup: false,
+  workdayDriftLines: 'avg',
 };
 
 export interface VisualToggles {
@@ -100,6 +105,7 @@ export interface VisualToggles {
   showChartFocusRatio: boolean;
   showChartWorkdayDrift: boolean;
   showChartYearOverview: boolean;
+  showChartWeeklyTrend: boolean;
   showChartHabits: boolean;
   showInsightContextSwitches: boolean;
   showInsightDeepWork: boolean;
@@ -123,6 +129,7 @@ export const DEFAULT_TOGGLES: VisualToggles = {
   showChartFocusRatio: true,
   showChartWorkdayDrift: true,
   showChartYearOverview: true,
+  showChartWeeklyTrend: true,
   showChartHabits: true,
   showInsightContextSwitches: true,
   showInsightDeepWork: true,
@@ -132,26 +139,57 @@ export const DEFAULT_TOGGLES: VisualToggles = {
   showInsightMarkdownReport: true,
 };
 
-export type ViewTab = 'today' | 'week' | 'month' | 'year' | 'activity' | 'habits';
+export type RangePeriod = 'today' | 'week' | 'month' | 'year';
+export type ViewTab = RangePeriod | 'activity' | 'habits';
 export type GroupByMode = 'project' | 'tag' | 'task';
+export type NotesCompressionMode = 'off' | 'after_days' | 'always';
+
+export interface NotesStorageInfo {
+  recentBytes: number;
+  archiveBytes: number;
+  archiveCompressed: boolean;
+  lastRollupDay: string | null;
+}
+
+export interface NotesCompressionEstimate {
+  label: string;
+  mode: NotesCompressionMode;
+  days?: number;
+  recentBytes: number;
+  archiveBytes: number;
+  totalBytes: number;
+  savedBytes: number;
+}
+
+export interface NotesStorageEstimateReport {
+  current: NotesStorageInfo;
+  totalNotesCount: number;
+  estimates: NotesCompressionEstimate[];
+}
 
 export interface UiPreferences {
   schema: 1;
   activeTab: ViewTab;
+  selectedPeriod: RangePeriod;
   groupBy: GroupByMode;
   selectedProjectId: string;
   selectedTagId: string;
   hoverIdleRefreshSeconds: number;
+  notesCompressionMode: NotesCompressionMode;
+  notesCompressionDays: number;
   toggles: VisualToggles;
 }
 
 export const DEFAULT_PREFS: UiPreferences = {
   schema: 1,
   activeTab: 'today',
+  selectedPeriod: 'today',
   groupBy: 'project',
   selectedProjectId: 'all',
   selectedTagId: 'all',
   hoverIdleRefreshSeconds: 180,
+  notesCompressionMode: 'after_days',
+  notesCompressionDays: 7,
   toggles: { ...DEFAULT_TOGGLES },
 };
 
@@ -162,8 +200,10 @@ export interface MergedStoreData {
   projectTitles: Record<string, string>;
   taskParents: Record<string, string>;
   taskNotes: Record<string, string>;
+  notesStorage?: NotesStorageInfo;
   habits: Record<string, HabitRecord>;
   deletedHabitIds: string[];
+  deletedSessionKeys: string[];
   activeSession: ActiveSessionCheckpoint | null;
   deviceCount: number;
   pendingRollupCount: number;
@@ -182,6 +222,7 @@ export interface BackupPayload {
   taskNotes?: Record<string, string>;
   habits?: Record<string, HabitRecord>;
   deletedHabitIds?: string[];
+  deletedSessionKeys?: string[];
 }
 
 export interface DayContext {
@@ -197,22 +238,40 @@ export interface HostSnapshot {
 }
 
 export type HostMessage =
-  | { type: 'getSnapshot' }
+  | { type: 'getSnapshot'; isBackground?: boolean }
   | { type: 'savePrefs'; prefs: UiPreferences }
   | { type: 'importBackup'; payload: BackupPayload }
   | { type: 'pruneNow' }
   | { type: 'exportBackup' }
   | { type: 'deleteHabit'; habitId: string }
   | { type: 'restoreHabit'; habitId: string }
-  | { type: 'deleteDisabledHabits' };
+  | { type: 'deleteDisabledHabits' }
+  | {
+      type: 'upsertSession';
+      originalKey?: string;
+      startSec: number;
+      durationSec: number;
+      taskId: string;
+      title: string;
+      projectId: string;
+      projectTitle: string;
+      kind: SessionKind;
+      note?: string;
+    }
+  | { type: 'deleteSession'; key: string }
+  | { type: 'editHabit'; habitId: string; title?: string; dayKey: string; value: number }
+  | { type: 'estimateNotesStorage' }
+  | { type: 'applyNotesCompression'; mode: NotesCompressionMode; days: number };
 
 export const STORAGE_KEYS = {
   DEVICE_KEY_PREFIX: 'ti:dev:',
   NOTES_KEY_PREFIX: 'ti:notes:',
+  NOTES_RECENT_KEY_PREFIX: 'ti:notes-recent:',
   DEVICES_FALLBACK_KEY: 'ti:devices',
   PREFS_KEY: 'ti:prefs',
   DEVICE_SECRET_KEY: 'ti_device_id_v1',
   LAST_AUTO_BACKUP_KEY: 'ti_last_auto_backup_month_v1',
+  LAST_NOTES_ROLLUP_DAY_KEY: 'ti_last_notes_rollup_day_v1',
 } as const;
 
 declare const __PLUGIN_VERSION__: string | undefined;

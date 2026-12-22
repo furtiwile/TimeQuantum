@@ -1,6 +1,6 @@
 import type { HostSnapshot, VisualToggles } from '../../domain/types';
 import type { AnalyticsResult } from '../../domain/interfaces';
-import { $, SectionDiffer, el } from './dom';
+import { $, SectionDiffer, copyTextToClipboard, el, iconEl } from './dom';
 
 export function renderReportCard(
   snapshot: HostSnapshot,
@@ -25,21 +25,18 @@ export function renderReportCard(
   host.replaceChildren();
 
   const head = el('div', 'ti-card-head');
-  head.append(el('h2', '', 'Markdown Summary Report'));
-  const copyBtn = el('button', 'btn-outline', 'Copy Markdown');
+  const titleGroup = el('div', 'ti-card-title-group');
+  titleGroup.append(
+    el('h2', '', 'Markdown Summary Report'),
+    el('div', 'ti-card-sub', 'Ready to paste into notes, standups, or journals'),
+  );
+  head.append(titleGroup);
+  const copyBtn = el('button', 'ti-pill-btn');
   copyBtn.type = 'button';
+  copyBtn.append(iconEl('content_copy'), document.createTextNode('Copy Markdown'));
   copyBtn.addEventListener('click', async () => {
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(res.insights.markdownReport);
-      } else {
-        const ta = el('textarea');
-        ta.value = res.insights.markdownReport;
-        document.body.append(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
-      }
+      await copyTextToClipboard(res.insights.markdownReport);
       onNotify('Markdown report copied to clipboard.', 'SUCCESS');
     } catch {
       onNotify('Could not copy report automatically.', 'WARNING');
@@ -47,8 +44,6 @@ export function renderReportCard(
   });
   head.append(copyBtn);
 
-  const pre = el('pre', 'text-sm', res.insights.markdownReport);
-  pre.style.margin = '0';
-  pre.style.whiteSpace = 'pre-wrap';
+  const pre = el('pre', 'ti-report-pre', res.insights.markdownReport);
   host.append(head, pre);
 }
