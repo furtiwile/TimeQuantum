@@ -1,19 +1,27 @@
 import {
   BackupPayload,
+  BootView,
+  GroupByMode,
   HostSnapshot,
   NotesCompressionMode,
   NotesStorageEstimateReport,
+  RangePeriod,
   VisualToggles,
 } from '../../domain/types';
-import type { FileDownloadPort } from '../../domain/interfaces';
+import type { FileDownloadPort, SpDataInput } from '../../domain/interfaces';
 import {
   clampHoverIdleSeconds,
   clampNotesCompressionDays,
+  colorForKey,
   normalizeNotesCompressionMode,
 } from '../../domain/config';
 import { buildSessionsCsv, parseBackupJson, serializeBackupJson } from '../../application/exportService';
 import { $, el } from './dom';
 import { sendHostMessage } from './hostClient';
+import { createCustomSelect, CustomSelectController } from './customControls';
+
+let defaultProjSelect: CustomSelectController | null = null;
+let defaultTagSelect: CustomSelectController | null = null;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -51,6 +59,7 @@ export function openCustomizeDialog(
   getSnapshot: () => HostSnapshot | null,
   onChange: () => void,
   onSavePrefs: () => Promise<void>,
+  spData: SpDataInput | null = null,
 ): void {
   const snap = getSnapshot();
   if (!snap) return;
@@ -76,6 +85,87 @@ export function openCustomizeDialog(
   };
   fill('tiChartToggles', CHART_TOGGLE_DEFS);
   fill('tiInsightToggles', INSIGHT_TOGGLE_DEFS);
+
+  const syncBootButtons = () => {
+    const cur = getSnapshot();
+    if (!cur) return;
+    document.querySelectorAll<HTMLButtonElement>('[data-default-view]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.defaultView === cur.prefs.defaultView));
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-default-period]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.defaultPeriod === cur.prefs.defaultPeriod));
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-default-group]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.defaultGroup === cur.prefs.defaultGroupBy));
+    });
+  };
+  syncBootButtons();
+  document.querySelectorAll<HTMLButtonElement>('[data-default-view]').forEach((btn) => {
+    btn.onclick = () => {
+      const cur = getSnapshot();
+      if (!cur) return;
+      cur.prefs.defaultView = btn.dataset.defaultView as BootView;
+      syncBootButtons();
+      void onSavePrefs();
+    };
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-default-period]').forEach((btn) => {
+    btn.onclick = () => {
+      const cur = getSnapshot();
+      if (!cur) return;
+      cur.prefs.defaultPeriod = btn.dataset.defaultPeriod as RangePeriod;
+      syncBootButtons();
+      void onSavePrefs();
+    };
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-default-group]').forEach((btn) => {
+    btn.onclick = () => {
+      const cur = getSnapshot();
+      if (!cur) return;
+      cur.prefs.defaultGroupBy = btn.dataset.defaultGroup as GroupByMode;
+      syncBootButtons();
+      void onSavePrefs();
+    };
+  });
+
+  if (!defaultProjSelect) defaultProjSelect = createCustomSelect($('tiDefaultProjectWrap'), 'All Projects');
+  if (!defaultTagSelect) defaultTagSelect = createCustomSelect($('tiDefaultTagWrap'), 'All Tags');
+  defaultProjSelect.close();
+  defaultTagSelect.close();
+  defaultProjSelect.setOptions(
+    [
+      { value: 'all', label: 'All Projects' },
+      ...(spData?.projects || []).map((p) => ({
+        value: p.id,
+        label: p.title || p.id,
+        color: colorForKey(p.id, p.theme?.primary),
+      })),
+    ],
+    snap.prefs.defaultProjectId || 'all',
+  );
+  defaultTagSelect.setOptions(
+    [
+      { value: 'all', label: 'All Tags' },
+      ...(spData?.tags || []).map((t) => ({
+        value: t.id,
+        label: t.title || t.id,
+        color: colorForKey(t.id, (t as { color?: string }).color),
+      })),
+    ],
+    snap.prefs.defaultTagId || 'all',
+  );
+  defaultProjSelect.setOnChange((val) => {
+    const cur = getSnapshot();
+    if (!cur) return;
+    cur.prefs.defaultProjectId = val;
+    void onSavePrefs();
+  });
+  defaultTagSelect.setOnChange((val) => {
+    const cur = getSnapshot();
+    if (!cur) return;
+    cur.prefs.defaultTagId = val;
+    void onSavePrefs();
+  });
 
   const idleInput = $<HTMLInputElement>('tiHoverIdleSeconds');
   idleInput.value = String(snap.prefs.hoverIdleRefreshSeconds);

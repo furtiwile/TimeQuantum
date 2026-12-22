@@ -140,6 +140,7 @@ export const DEFAULT_TOGGLES: VisualToggles = {
 };
 
 export type RangePeriod = 'today' | 'week' | 'month' | 'year';
+export type BootView = 'overview' | 'activity' | 'habits';
 export type ViewTab = RangePeriod | 'activity' | 'habits';
 export type GroupByMode = 'project' | 'tag' | 'task';
 export type NotesCompressionMode = 'off' | 'after_days' | 'always';
@@ -171,6 +172,11 @@ export interface UiPreferences {
   schema: 1;
   activeTab: ViewTab;
   selectedPeriod: RangePeriod;
+  defaultView: BootView;
+  defaultPeriod: RangePeriod;
+  defaultGroupBy: GroupByMode;
+  defaultProjectId: string;
+  defaultTagId: string;
   groupBy: GroupByMode;
   selectedProjectId: string;
   selectedTagId: string;
@@ -184,6 +190,11 @@ export const DEFAULT_PREFS: UiPreferences = {
   schema: 1,
   activeTab: 'today',
   selectedPeriod: 'today',
+  defaultView: 'overview',
+  defaultPeriod: 'today',
+  defaultGroupBy: 'project',
+  defaultProjectId: 'all',
+  defaultTagId: 'all',
   groupBy: 'project',
   selectedProjectId: 'all',
   selectedTagId: 'all',

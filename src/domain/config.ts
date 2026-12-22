@@ -102,10 +102,30 @@ export function normalizePrefs(raw: unknown): UiPreferences {
       }
     }
   }
+  const defaultView =
+    r.defaultView === 'overview' || r.defaultView === 'activity' || r.defaultView === 'habits'
+      ? r.defaultView
+      : DEFAULT_PREFS.defaultView;
+  const defaultPeriod =
+    r.defaultPeriod === 'today' ||
+    r.defaultPeriod === 'week' ||
+    r.defaultPeriod === 'month' ||
+    r.defaultPeriod === 'year'
+      ? r.defaultPeriod
+      : DEFAULT_PREFS.defaultPeriod;
+  const defaultGroupBy =
+    r.defaultGroupBy === 'project' || r.defaultGroupBy === 'tag' || r.defaultGroupBy === 'task'
+      ? r.defaultGroupBy
+      : DEFAULT_PREFS.defaultGroupBy;
   return {
     schema: 1,
     activeTab,
     selectedPeriod,
+    defaultView,
+    defaultPeriod,
+    defaultGroupBy,
+    defaultProjectId: typeof r.defaultProjectId === 'string' ? r.defaultProjectId : 'all',
+    defaultTagId: typeof r.defaultTagId === 'string' ? r.defaultTagId : 'all',
     groupBy,
     selectedProjectId: typeof r.selectedProjectId === 'string' ? r.selectedProjectId : 'all',
     selectedTagId: typeof r.selectedTagId === 'string' ? r.selectedTagId : 'all',

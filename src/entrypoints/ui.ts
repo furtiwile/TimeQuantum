@@ -60,6 +60,7 @@ let dirtyWhileHidden = false;
 let fetchSeq = 0;
 let cachedArchivedTasks: SpDataInput['archivedTasks'] | null = null;
 let archivedTasksFetchedAt = 0;
+let bootDefaultsApplied = false;
 let datePicker: ReturnType<typeof createDatePickerPopover> | null = null;
 
 function handleChangeGroupBy(mode: GroupByMode): void {
@@ -278,6 +279,16 @@ async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
   }
 
   snapshot = hostSnap;
+  if (!bootDefaultsApplied) {
+    bootDefaultsApplied = true;
+    const defPeriod = hostSnap.prefs.defaultPeriod || 'today';
+    const defView = hostSnap.prefs.defaultView || 'overview';
+    hostSnap.prefs.selectedPeriod = defPeriod;
+    hostSnap.prefs.activeTab = defView === 'activity' || defView === 'habits' ? defView : defPeriod;
+    hostSnap.prefs.groupBy = hostSnap.prefs.defaultGroupBy || 'project';
+    hostSnap.prefs.selectedProjectId = hostSnap.prefs.defaultProjectId || 'all';
+    hostSnap.prefs.selectedTagId = hostSnap.prefs.defaultTagId || 'all';
+  }
   if (!anchorDay) anchorDay = hostSnap.dayContext.todayStr;
 
   const rawState = appState as unknown as Record<string, Record<string, unknown>> | null;
@@ -332,13 +343,21 @@ async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
 }
 
 function wireEvents(): void {
+  document.querySelectorAll<HTMLButtonElement>('[data-view="overview"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!snapshot) return;
+      snapshot.prefs.activeTab = snapshot.prefs.selectedPeriod || 'today';
+      renderAll();
+      void savePrefs();
+    });
+  });
+
   document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (!snapshot) return;
       const clicked = btn.dataset.tab as ViewTab;
       if (clicked === 'activity' || clicked === 'habits') {
-        snapshot.prefs.activeTab =
-          snapshot.prefs.activeTab === clicked ? (snapshot.prefs.selectedPeriod || 'today') : clicked;
+        snapshot.prefs.activeTab = clicked;
       } else {
         snapshot.prefs.selectedPeriod = clicked as RangePeriod;
         if (snapshot.prefs.activeTab !== 'activity' && snapshot.prefs.activeTab !== 'habits') {
@@ -370,11 +389,17 @@ function wireEvents(): void {
   datePicker = createDatePickerPopover({
     anchorBtn: $('tiRangeBtn'),
     popoverEl: $('tiDatePopover'),
-    getState: () => ({
-      anchorDay: anchorDay || snapshot?.dayContext.todayStr || '',
-      todayStr: snapshot?.dayContext.todayStr || '',
-      selectedDays: new Set(lastResult?.rangeDays || (anchorDay ? [anchorDay] : [])),
-    }),
+    getState: () => {
+      const tab = snapshot?.prefs.activeTab || 'today';
+      const period =
+        tab === 'activity' || tab === 'habits' ? (snapshot?.prefs.selectedPeriod || 'today') : tab;
+      return {
+        anchorDay: anchorDay || snapshot?.dayContext.todayStr || '',
+        todayStr: snapshot?.dayContext.todayStr || '',
+        selectedDays: new Set(lastResult?.rangeDays || (anchorDay ? [anchorDay] : [])),
+        preferredMode: period === 'year' ? 'year' : period === 'month' ? 'month' : 'day',
+      };
+    },
     onSelectDay: (dayKey) => {
       anchorDay = dayKey;
       renderAll();
@@ -431,7 +456,7 @@ function wireEvents(): void {
 
   $('tiRefreshBtn').addEventListener('click', () => void fetchAllData());
   $('tiCustomizeBtn').addEventListener('click', () =>
-    openCustomizeDialog(() => snapshot, renderAll, savePrefs),
+    openCustomizeDialog(() => snapshot, renderAll, savePrefs, spData),
   );
   wireBackupDialog(
     () => snapshot,

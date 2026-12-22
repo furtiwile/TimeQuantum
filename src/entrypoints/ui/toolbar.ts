@@ -57,10 +57,14 @@ export function effectiveRangePeriod(tab: ViewTab, selectedPeriod: RangePeriod):
 export function syncToolbarUi(snapshot: HostSnapshot, anchorDay: string): void {
   const tab = snapshot.prefs.activeTab;
   const period = effectiveRangePeriod(tab, snapshot.prefs.selectedPeriod || 'today');
+  const isOverview = tab !== 'activity' && tab !== 'habits';
   document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
     const t = btn.dataset.tab as ViewTab;
-    const isActive = t === tab || ((tab === 'activity' || tab === 'habits') && t === period);
+    const isActive = t === tab || (!isOverview && t === period);
     btn.setAttribute('aria-pressed', String(isActive));
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-view="overview"]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(isOverview));
   });
 
   const label = $('tiRangeLabel');
