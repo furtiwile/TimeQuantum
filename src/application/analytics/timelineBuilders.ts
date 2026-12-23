@@ -152,17 +152,19 @@ export function buildGanttData(
     minMinute = 8 * 60;
     maxMinute = 18 * 60;
   } else {
+    const step = Math.max(1, ctx.config.ganttRoundMinutes);
     const padThreshold = Math.max(0, ctx.config.ganttPaddingMinutes);
-    let floored = Math.floor(minMinute / 30) * 30;
-    if (padThreshold > 0 && minMinute - floored < padThreshold) {
-      floored -= 30;
+    const padAmount = Math.max(0, ctx.config.ganttPaddingAmountMinutes);
+    let floored = Math.floor(minMinute / step) * step;
+    if (padThreshold > 0 && padAmount > 0 && minMinute - floored < padThreshold) {
+      floored -= padAmount;
     }
-    let ceiled = Math.ceil(maxMinute / 30) * 30;
-    if (padThreshold > 0 && ceiled - maxMinute < padThreshold) {
-      ceiled += 30;
+    let ceiled = Math.ceil(maxMinute / step) * step;
+    if (padThreshold > 0 && padAmount > 0 && ceiled - maxMinute < padThreshold) {
+      ceiled += padAmount;
     }
     minMinute = Math.max(dayMinBound, floored);
-    maxMinute = Math.min(dayMaxBound, Math.max(minMinute + 60, ceiled));
+    maxMinute = Math.min(dayMaxBound, Math.max(minMinute + Math.max(step, 15), ceiled));
   }
 
   return { rows, segments, minMinute, maxMinute, isLive: activeMatches };

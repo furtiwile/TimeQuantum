@@ -29,6 +29,7 @@ function makeStore(sessions: SessionTuple[], overrides: Partial<MergedStoreData>
     reschedules: [],
     recurringEvents: [],
     recurringTitles: {},
+    pendingRecurring: {},
     planSnapshots: {},
     deviceBuckets: [],
     ownDeviceId: 'dev1',

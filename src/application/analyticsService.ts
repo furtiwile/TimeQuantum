@@ -218,7 +218,7 @@ export function computeAnalytics(
       longestSessionSec: metrics.longestSessionSec,
       deepWorkSec: metrics.deepWorkSec,
       deepWorkPct: metrics.deepWorkPct,
-      callouts: buildCallouts(sortedWork, metrics, curPeriod.dailyOnlyDays.length, config),
+      callouts: buildCallouts(sortedWork, metrics, curPeriod.dailyOnlyDays.length, config, store.taskTitles, query.toggles),
       periodComparison: {
         currentWorkSec: totalWorkSec,
         previousWorkSec: prevWorkSec,

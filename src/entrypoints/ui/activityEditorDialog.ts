@@ -15,6 +15,7 @@ export interface ActivityEditorOptions {
   existingNote?: string;
   onSave: (msg: HostMessage, successMsg: string) => void;
   onDelete: (key: string) => void;
+  onSplit?: (key: string, splitAtSec: number) => void;
 }
 
 const SLOT_LABELS: Record<'before' | 'gap' | 'after', string> = {
@@ -83,6 +84,7 @@ export function openActivityEditorDialog(opts: ActivityEditorOptions): void {
   const taskFields = $('tiEntryTaskFields');
   const errEl = $('tiEntryError');
   const delBtn = $('tiEntryDeleteBtn');
+  const splitBtn = $('tiEntrySplitBtn');
   const gapSection = $('tiGapSection');
   const gapList = $('tiGapPills');
 
@@ -298,9 +300,22 @@ export function openActivityEditorDialog(opts: ActivityEditorOptions): void {
         dateField.close();
         dialog.close();
       };
+      const canSplit = Boolean(opts.onSplit && opts.entry.durationSec >= 180);
+      splitBtn.classList.toggle('hidden', !canSplit);
+      splitBtn.onclick = canSplit
+        ? () => {
+            if (!opts.entry?.sessionKey || !opts.onSplit) return;
+            const midSec = Math.round((opts.entry.startSec + opts.entry.endSec) / 2);
+            opts.onSplit(opts.entry.sessionKey, midSec);
+            dateField.close();
+            dialog.close();
+          }
+        : null;
     } else {
       delBtn.classList.add('hidden');
       delBtn.onclick = null;
+      splitBtn.classList.add('hidden');
+      splitBtn.onclick = null;
     }
   } else {
     const nowSec = Math.floor(Date.now() / 1000);
@@ -312,6 +327,8 @@ export function openActivityEditorDialog(opts: ActivityEditorOptions): void {
     noteInput.value = '';
     delBtn.classList.add('hidden');
     delBtn.onclick = null;
+    splitBtn.classList.add('hidden');
+    splitBtn.onclick = null;
     renderSlots(dateField.getDayKey(), true);
   }
 

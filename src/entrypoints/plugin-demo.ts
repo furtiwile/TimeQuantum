@@ -5,6 +5,7 @@ import { formatDayKey } from '../domain/time';
 import { buildBackupPayload, deleteDisabledHabitsFromBlob, deleteHabitFromBlob, restoreHabitInBlob } from '../application/retentionService';
 import { buildDemoDataset } from '../application/demoData';
 import { estimateNotesStorage } from '../application/compression';
+import { mergeSessionsInBlob, splitSessionInBlob } from '../application/sessionEditor';
 
 declare const PluginAPI: PluginAPIType;
 
@@ -103,6 +104,30 @@ if (typeof PluginAPI.onMessage === 'function') {
       case 'deleteSession': {
         dataset.store.sessions = dataset.store.sessions.filter((s) => sessionKey(s) !== msg.key);
         return { ok: true, snapshot: currentSnapshot() };
+      }
+
+      case 'splitSession': {
+        const fakeBlob = {
+          sessions: dataset.store.sessions,
+          taskTitles: dataset.store.taskTitles,
+          projectTitles: dataset.store.projectTitles,
+          deletedSessionKeys: dataset.store.deletedSessionKeys,
+        } as any;
+        const ok = splitSessionInBlob(fakeBlob, msg.key, msg.splitAtSec, msg.gapSec ?? 0);
+        dataset.store.sessions = fakeBlob.sessions;
+        return { ok, snapshot: currentSnapshot() };
+      }
+
+      case 'mergeSessions': {
+        const fakeBlob = {
+          sessions: dataset.store.sessions,
+          taskTitles: dataset.store.taskTitles,
+          projectTitles: dataset.store.projectTitles,
+          deletedSessionKeys: dataset.store.deletedSessionKeys,
+        } as any;
+        const ok = mergeSessionsInBlob(fakeBlob, msg.keyA, msg.keyB);
+        dataset.store.sessions = fakeBlob.sessions;
+        return { ok, snapshot: currentSnapshot() };
       }
 
       case 'editHabit': {

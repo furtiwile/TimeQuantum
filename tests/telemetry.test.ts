@@ -79,6 +79,7 @@ test('telemetryAnalytics computes all 6 views accurately', () => {
     reschedules: [[sec, 't2', 'p1', '2026-12-22', '2026-12-23']] as Array<[number, string, string, string, string]>,
     recurringEvents: [['2026-12-22', 'r1', RECURRING_OUTCOME.SKIPPED]] as Array<[string, string, 0 | 1 | 2]>,
     recurringTitles: { r1: 'Journal' },
+    pendingRecurring: {},
     planSnapshots: { '2026-12-22': ['t1', 't2'] },
     deviceBuckets: [{ deviceId: 'dev1', label: 'Laptop', sessions: [[sec, 3600, 't1', 'p1', SESSION_KIND.WORK]] as Array<[number, number, string, string, 0]> }],
     ownDeviceId: 'dev1',

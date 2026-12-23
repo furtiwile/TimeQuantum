@@ -71,13 +71,29 @@
       "enum": ["avg", "median", "earliest_latest", "p25_p75", "none"],
       "default": "avg"
     },
+    "ganttRoundMinutes": {
+      "type": "integer",
+      "title": "Gantt X-axis rounding (minutes)",
+      "description": "Rounds the chart start down and end up to this interval (e.g., 30 turns 13:54–18:10 into 13:30–18:30; use 1 for exact minutes or 60 for full hours).",
+      "minimum": 1,
+      "maximum": 120,
+      "default": 30
+    },
     "ganttPaddingMinutes": {
       "type": "integer",
       "title": "Gantt edge padding threshold (minutes)",
-      "description": "Adds 30m breathing room on the Gantt X-axis when the first or last activity is closer than this many minutes to the rounded hour. Set to 0 for exact hour floor/ceil.",
+      "description": "Triggers extra space if your first or last activity sits closer than this many minutes to the rounded edge (e.g., with rounding 30 and threshold 5, 13:32 is only 2m from 13:30 so padding is added). Set to 0 to disable.",
       "minimum": 0,
       "maximum": 60,
       "default": 15
+    },
+    "ganttPaddingAmountMinutes": {
+      "type": "integer",
+      "title": "Gantt edge padding amount (minutes)",
+      "description": "Extra space added before the start or after the end when the threshold triggers (e.g., 30 turns 13:30 into 13:00). Always clamped to your day-end cutoff in Super Productivity settings.",
+      "minimum": 0,
+      "maximum": 120,
+      "default": 30
     }
   },
   "required": []

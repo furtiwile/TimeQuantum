@@ -25,6 +25,7 @@ import { openNotesDialog } from './ui/notesDialog';
 import { createDatePickerPopover } from './ui/datePicker';
 import { openActivityEditorDialog } from './ui/activityEditorDialog';
 import { openHabitEditorDialog } from './ui/habitEditorDialog';
+import { openCompareDialog } from './ui/compareDialog';
 import { scheduleUndoableDelete } from './ui/undoToast';
 
 declare const PluginAPI: PluginAPIType;
@@ -133,8 +134,13 @@ function queueDeleteSession(key: string, label: string): void {
   );
 }
 
+function handleMergeSessions(keyA: string, keyB: string): void {
+  void handleHabitAction({ type: 'mergeSessions', keyA, keyB }, 'Merged adjacent sessions.');
+}
+
 function handleEditActivityEntry(entry: ActivityLogEntry): void {
   if (!snapshot) return;
+  const allowSplitMerge = snapshot.prefs.toggles.showFeatureSessionSplitMerge;
   openActivityEditorDialog({
     snapshot,
     spData,
@@ -143,6 +149,10 @@ function handleEditActivityEntry(entry: ActivityLogEntry): void {
     existingNote: entry.taskId ? resolveTaskNote(entry.taskId) : '',
     onSave: (msg, successMsg) => void handleHabitAction(msg, successMsg),
     onDelete: (key) => queueDeleteSession(key, entry.title || 'Activity entry'),
+    onSplit: allowSplitMerge
+      ? (key, splitAtSec) =>
+          void handleHabitAction({ type: 'splitSession', key, splitAtSec }, 'Split session into two.')
+      : undefined,
   });
 }
 
@@ -275,9 +285,60 @@ function renderAll(): void {
   renderKpis(snapshot, lastResult, toggles, differ);
   renderCallouts(snapshot, lastResult, toggles, differ);
   renderCharts(snapshot, lastResult, toggles, chartAdapter, mountedChartMap, habitActions, handleGanttSegmentClick, handleChangeGroupBy);
-  renderActivityLog(snapshot, lastResult, differ, handleOpenActivityNotes, handleAddActivityEntry, handleEditActivityEntry);
+  renderActivityLog(
+    snapshot,
+    lastResult,
+    differ,
+    handleOpenActivityNotes,
+    handleAddActivityEntry,
+    handleEditActivityEntry,
+    snapshot.prefs.toggles.showFeatureSessionSplitMerge ? handleMergeSessions : undefined,
+  );
   lastStructuralSignature = structuralSignatureFromResult(snapshot, anchorDay, lastResult);
   syncLiveTimer();
+}
+
+function applyAnalyticsUpdate(shouldPopulateFilters = false): void {
+  if (!snapshot || !spData) return;
+  syncToolbarUi(snapshot, anchorDay);
+  if (lastStructuralSignature) {
+    const nextRes = computeCurrentAnalytics();
+    if (
+      nextRes &&
+      structuralSignatureFromResult(snapshot, anchorDay, nextRes) === lastStructuralSignature &&
+      (mountedChartMap.size > 0 || snapshot.prefs.activeTab === 'activity' || snapshot.prefs.activeTab === 'habits')
+    ) {
+      lastResult = nextRes;
+      const toggles = snapshot.prefs.toggles;
+      updateStatusText(snapshot, differ);
+      renderBanners(snapshot, nextRes, differ);
+      renderDemoIndicators();
+      renderLiveBanner(snapshot, anchorDay, differ);
+      renderKpis(snapshot, nextRes, toggles, differ);
+      renderCallouts(snapshot, nextRes, toggles, differ);
+      updateMountedChartsInPlace(mountedChartMap, nextRes, snapshot, habitActions);
+      renderActivityLog(
+        snapshot,
+        nextRes,
+        differ,
+        handleOpenActivityNotes,
+        handleAddActivityEntry,
+        handleEditActivityEntry,
+        snapshot.prefs.toggles.showFeatureSessionSplitMerge ? handleMergeSessions : undefined,
+      );
+      syncLiveTimer();
+      return;
+    }
+
+    const prevScrollY = window.scrollY;
+    if (shouldPopulateFilters) populateFilterSelects(snapshot, spData);
+    renderAll();
+    if (prevScrollY > 0) requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
+    return;
+  }
+
+  if (shouldPopulateFilters) populateFilterSelects(snapshot, spData);
+  renderAll();
 }
 
 async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
@@ -360,35 +421,7 @@ async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
     workContextBreakNr: workCtx?.breakNr,
   };
 
-  if (lastStructuralSignature) {
-    const nextRes = computeCurrentAnalytics();
-    if (
-      nextRes &&
-      structuralSignatureFromResult(snapshot, anchorDay, nextRes) === lastStructuralSignature &&
-      (mountedChartMap.size > 0 || snapshot.prefs.activeTab === 'activity' || snapshot.prefs.activeTab === 'habits')
-    ) {
-      lastResult = nextRes;
-      const toggles = snapshot.prefs.toggles;
-      updateStatusText(snapshot, differ);
-      renderBanners(snapshot, nextRes, differ);
-      renderLiveBanner(snapshot, anchorDay, differ);
-      renderKpis(snapshot, nextRes, toggles, differ);
-      renderCallouts(snapshot, nextRes, toggles, differ);
-      updateMountedChartsInPlace(mountedChartMap, nextRes);
-      renderActivityLog(snapshot, nextRes, differ, handleOpenActivityNotes, handleAddActivityEntry, handleEditActivityEntry);
-      syncLiveTimer();
-      return;
-    }
-
-    const prevScrollY = window.scrollY;
-    populateFilterSelects(snapshot, spData);
-    renderAll();
-    if (prevScrollY > 0) requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
-    return;
-  }
-
-  populateFilterSelects(snapshot, spData);
-  renderAll();
+  applyAnalyticsUpdate(true);
 }
 
 function wireEvents(): void {
@@ -396,7 +429,7 @@ function wireEvents(): void {
     btn.addEventListener('click', () => {
       if (!snapshot) return;
       snapshot.prefs.activeTab = snapshot.prefs.selectedPeriod || 'today';
-      renderAll();
+      applyAnalyticsUpdate(false);
       void savePrefs();
     });
   });
@@ -413,7 +446,7 @@ function wireEvents(): void {
           snapshot.prefs.activeTab = clicked;
         }
       }
-      renderAll();
+      applyAnalyticsUpdate(false);
       void savePrefs();
     });
   });
@@ -421,18 +454,18 @@ function wireEvents(): void {
   $('tiPrevBtn').addEventListener('click', () => {
     if (!snapshot) return;
     anchorDay = stepAnchorDay(snapshot.prefs.activeTab, anchorDay, -1, snapshot.prefs.selectedPeriod);
-    renderAll();
+    applyAnalyticsUpdate(false);
   });
   $('tiNextBtn').addEventListener('click', () => {
     if (!snapshot) return;
     anchorDay = stepAnchorDay(snapshot.prefs.activeTab, anchorDay, 1, snapshot.prefs.selectedPeriod);
-    renderAll();
+    applyAnalyticsUpdate(false);
   });
   $('tiTodayBtn').addEventListener('click', () => {
     if (!snapshot) return;
     anchorDay = snapshot.dayContext.todayStr;
     datePicker?.close();
-    renderAll();
+    applyAnalyticsUpdate(false);
   });
 
   datePicker = createDatePickerPopover({
@@ -451,7 +484,7 @@ function wireEvents(): void {
     },
     onSelectDay: (dayKey) => {
       anchorDay = dayKey;
-      renderAll();
+      applyAnalyticsUpdate(false);
     },
   });
   $('tiRangeBtn').addEventListener('click', (e) => {
@@ -508,6 +541,10 @@ function wireEvents(): void {
     });
   });
 
+  $('tiCompareBtn').addEventListener('click', () => {
+    if (!snapshot) return;
+    openCompareDialog(snapshot, spData, anchorDay || snapshot.dayContext.todayStr);
+  });
   $('tiRefreshBtn').addEventListener('click', () => void fetchAllData());
   $('tiCustomizeBtn').addEventListener('click', () =>
     openCustomizeDialog(

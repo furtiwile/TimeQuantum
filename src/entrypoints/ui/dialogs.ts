@@ -57,9 +57,18 @@ export const CHART_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> = [
 export const INSIGHT_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> = [
   ['showInsightContextSwitches', 'Context-switch counter'],
   ['showInsightDeepWork', 'Deep-work & longest session KPI'],
-  ['showInsightCallouts', 'Smart coaching callouts'],
+  ['showInsightCallouts', 'Smart coaching callouts (all)'],
+  ['showCalloutFragmentedFocus', 'Callout: fragmented focus / deep work'],
+  ['showCalloutLongStretch', 'Callout: long stretch without break'],
+  ['showCalloutHighSwitching', 'Callout: high context switching'],
+  ['showCalloutPeakWindow', 'Callout: peak focus window'],
+  ['showCalloutBestDeepWindow', 'Callout: best deep-work window'],
+  ['showCalloutInterruptedTask', 'Callout: interrupted task alert'],
   ['showInsightPeriodComparison', 'Period-over-period delta'],
   ['showInsightWorkdaySpan', 'Workday span & consistency'],
+  ['showFeatureSessionSplitMerge', 'Session split & merge controls'],
+  ['showFeatureProjectGoals', 'Per-project weekly target bars'],
+  ['showFeatureComparePeriods', 'Compare two periods button'],
 ];
 
 let deviceSaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -248,6 +257,35 @@ export function openCustomizeDialog(
     if (deviceSaveTimer !== null) clearTimeout(deviceSaveTimer);
     void saveDeviceLabel();
   };
+
+  const goalsHost = $('tiProjectGoalsList');
+  goalsHost.replaceChildren();
+  for (const p of spData?.projects || []) {
+    const row = el('div', 'row');
+    row.style.alignItems = 'center';
+    row.style.justifyContent = 'space-between';
+    const lbl = el('span', 'text-sm', p.title || p.id);
+    const input = el('input');
+    input.type = 'number';
+    input.min = '0';
+    input.max = '168';
+    input.step = '0.5';
+    input.placeholder = '0h';
+    input.style.width = '88px';
+    input.value = snap.prefs.projectWeeklyGoals?.[p.id] ? String(snap.prefs.projectWeeklyGoals[p.id]) : '';
+    input.onchange = () => {
+      const cur = getSnapshot();
+      if (!cur) return;
+      const val = Number(input.value);
+      if (!cur.prefs.projectWeeklyGoals) cur.prefs.projectWeeklyGoals = {};
+      if (Number.isFinite(val) && val > 0) cur.prefs.projectWeeklyGoals[p.id] = val;
+      else delete cur.prefs.projectWeeklyGoals[p.id];
+      onChange();
+      void onSavePrefs();
+    };
+    row.append(lbl, input);
+    goalsHost.append(row);
+  }
 
   dialog.showModal();
 }

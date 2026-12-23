@@ -16,7 +16,7 @@
       .ti-topbar {
         display: flex;
         flex-wrap: wrap;
-        gap: 10px;
+        gap: 8px;
         align-items: center;
         padding: 10px 0 4px;
         position: relative;
@@ -151,7 +151,7 @@
         margin: 0;
         height: 28px;
         min-height: 28px;
-        padding: 0 12px;
+        padding: 0 10px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -1388,6 +1388,18 @@
         background: color-mix(in srgb, var(--c-primary, #3b82f6) 16%, transparent);
         border: 1px solid color-mix(in srgb, var(--c-primary, #3b82f6) 35%, transparent);
       }
+      .ti-mini-goal-track {
+        height: 4px;
+        border-radius: 999px;
+        background: var(--divider-color, rgba(148, 163, 184, 0.22));
+        overflow: hidden;
+        margin-top: 4px;
+        max-width: 180px;
+      }
+      .ti-mini-goal-fill {
+        height: 100%;
+        border-radius: 999px;
+      }
       .ti-undo-toast {
         position: fixed;
         bottom: 20px;
@@ -1487,15 +1499,14 @@
             </div>
           </div>
 
+          <button id="tiCompareBtn" type="button" class="ti-circle-btn" title="Compare two periods" aria-label="Compare two periods">
+            <span class="material-icons" aria-hidden="true">compare_arrows</span>
+          </button>
           <button id="tiRefreshBtn" type="button" class="ti-circle-btn" title="Refresh" aria-label="Refresh">
             <span class="material-icons" aria-hidden="true">refresh</span>
           </button>
-          <button id="tiBackupBtn" type="button" class="ti-pill-btn" title="Export / Backup" aria-label="Export or backup">
-            <span class="material-icons" aria-hidden="true">download</span>
-            Export
-          </button>
-          <button id="tiCustomizeBtn" type="button" class="ti-circle-btn" title="Customize dashboard" aria-label="Customize dashboard">
-            <span class="material-icons" aria-hidden="true">tune</span>
+          <button id="tiCustomizeBtn" type="button" class="ti-circle-btn" title="Settings" aria-label="Settings">
+            <span class="material-icons" aria-hidden="true">settings</span>
           </button>
         </div>
       </header>
@@ -1516,11 +1527,13 @@
 
       <dialog id="tiCustomizeDialog" class="ti-dialog">
         <form method="dialog" class="stack">
-          <h2 style="margin:0">Customize Dashboard</h2>
-          <p class="text-muted text-sm" style="margin:0">
-            Toggle charts and insights live. Tracking thresholds and retention rules live in
-            <strong>Settings → Plugins → TimeQuantum</strong>.
-          </p>
+          <div>
+            <h2 style="margin:0">Settings</h2>
+            <p class="text-muted text-sm" style="margin:4px 0 0">
+              Customize dashboard, startup defaults, and backups. Tracking rules live in
+              <strong>Settings → Plugins → TimeQuantum</strong>.
+            </p>
+          </div>
           <fieldset>
             <legend>Charts</legend>
             <div id="tiChartToggles" class="ti-toggle-grid"></div>
@@ -1579,6 +1592,10 @@
             </div>
           </fieldset>
           <fieldset>
+            <legend>Per-Project Weekly Targets (hours)</legend>
+            <div id="tiProjectGoalsList" class="stack" style="gap:6px"></div>
+          </fieldset>
+          <fieldset>
             <legend>This Device</legend>
             <div class="field">
               <label for="tiDeviceLabelInput">Friendly device label (e.g. Laptop, Desktop, Phone)</label>
@@ -1591,6 +1608,18 @@
               <label for="tiHoverIdleSeconds">Force-refresh hovered chart after idle (seconds)</label>
               <input id="tiHoverIdleSeconds" type="number" min="0" max="3600" step="10" />
               <p class="field-hint">0 = wait until your mouse leaves the chart.</p>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Data & Backup</legend>
+            <div class="row" style="align-items:center; justify-content:space-between; gap:12px">
+              <p class="text-muted text-sm grow" style="margin:0">
+                Export JSON/CSV backups, import archives, roll up expired sessions, or configure note compression.
+              </p>
+              <button id="tiBackupBtn" type="button" class="ti-pill-btn btn-primary" style="white-space:nowrap; flex-shrink:0">
+                <span class="material-icons" aria-hidden="true">download</span>
+                Export & Backup
+              </button>
             </div>
           </fieldset>
           <div class="actions">
@@ -1749,9 +1778,45 @@
           <div id="tiEntryError" class="field-error hidden"></div>
           <div class="actions">
             <button id="tiEntryDeleteBtn" type="button" class="btn-outline btn-danger hidden">Delete</button>
+            <button id="tiEntrySplitBtn" type="button" class="btn-outline hidden">Split in half</button>
             <span class="grow"></span>
             <button id="tiEntryCancelBtn" type="button" class="btn-text">Cancel</button>
             <button id="tiEntrySaveBtn" type="button" class="btn-primary">Save</button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="tiCompareDialog" class="ti-dialog" style="width:min(640px, 92vw)">
+        <div class="stack" style="gap:12px">
+          <h2 style="margin:0">Compare Two Periods</h2>
+          <div class="ti-type-toggle" role="group" aria-label="Comparison period">
+            <button type="button" data-compare-period="week" aria-pressed="true">7 Days</button>
+            <button type="button" data-compare-period="month" aria-pressed="false">Month</button>
+          </div>
+          <div class="ti-form-grid-2">
+            <div class="field">
+              <label>Period A</label>
+              <div class="ti-date-field">
+                <button id="tiCompareABtn" type="button" class="ti-date-trigger" aria-expanded="false" aria-haspopup="dialog">
+                  <span id="tiCompareALabel"></span>
+                  <span class="material-icons" aria-hidden="true">calendar_today</span>
+                </button>
+                <div id="tiCompareAPopover" class="ti-cal-popover ti-popover hidden" role="dialog" aria-label="Choose period A"></div>
+              </div>
+            </div>
+            <div class="field">
+              <label>Period B</label>
+              <div class="ti-date-field">
+                <button id="tiCompareBBtn" type="button" class="ti-date-trigger" aria-expanded="false" aria-haspopup="dialog">
+                  <span id="tiCompareBLabel"></span>
+                  <span class="material-icons" aria-hidden="true">calendar_today</span>
+                </button>
+                <div id="tiCompareBPopover" class="ti-cal-popover ti-popover hidden" role="dialog" aria-label="Choose period B"></div>
+              </div>
+            </div>
+          </div>
+          <div id="tiCompareResults" class="ti-table-scroll"></div>
+          <div class="actions">
+            <button id="tiCompareCloseBtn" type="button" class="btn-primary">Close</button>
           </div>
         </div>
       </dialog>

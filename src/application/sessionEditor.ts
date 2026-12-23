@@ -126,6 +126,72 @@ export function deleteSessionFromBlob(blob: DeviceBlob, key: string): void {
   blob.updatedAt = Date.now();
 }
 
+/** Splits an existing session at splitAtSec into two clean sessions (optionally separated by gapSec). */
+export function splitSessionInBlob(
+  blob: DeviceBlob,
+  key: string,
+  splitAtSec: number,
+  gapSec = 0,
+): boolean {
+  const target = blob.sessions.find((s) => sessionKey(s) === key);
+  if (!target) return false;
+  const [startSec, durSec, taskId, projectId, kind] = target;
+  const endSec = startSec + durSec;
+  const safeSplit = Math.round(splitAtSec);
+  const safeGap = Math.max(0, Math.round(gapSec));
+  if (safeSplit <= startSec + 60 || safeSplit + safeGap >= endSec - 60) return false;
+
+  deleteSessionFromBlob(blob, key);
+  upsertManualSession(blob, {
+    startSec,
+    durationSec: safeSplit - startSec,
+    taskId,
+    title: blob.taskTitles[taskId] || '',
+    projectId,
+    projectTitle: blob.projectTitles[projectId] || '',
+    kind,
+  });
+  upsertManualSession(blob, {
+    startSec: safeSplit + safeGap,
+    durationSec: endSec - (safeSplit + safeGap),
+    taskId,
+    title: blob.taskTitles[taskId] || '',
+    projectId,
+    projectTitle: blob.projectTitles[projectId] || '',
+    kind,
+  });
+  return true;
+}
+
+/** Merges two adjacent sessions sharing taskId and kind into one continuous session. */
+export function mergeSessionsInBlob(blob: DeviceBlob, keyA: string, keyB: string): boolean {
+  const a = blob.sessions.find((s) => sessionKey(s) === keyA);
+  const b = blob.sessions.find((s) => sessionKey(s) === keyB);
+  if (!a || !b) return false;
+  if (a[SESSION_IDX.KIND] !== b[SESSION_IDX.KIND] || a[SESSION_IDX.TASK_ID] !== b[SESSION_IDX.TASK_ID]) {
+    return false;
+  }
+  const startSec = Math.min(a[SESSION_IDX.START_SEC], b[SESSION_IDX.START_SEC]);
+  const endSec = Math.max(
+    a[SESSION_IDX.START_SEC] + a[SESSION_IDX.DURATION_SEC],
+    b[SESSION_IDX.START_SEC] + b[SESSION_IDX.DURATION_SEC],
+  );
+  const taskId = a[SESSION_IDX.TASK_ID];
+  const projectId = a[SESSION_IDX.PROJECT_ID] || b[SESSION_IDX.PROJECT_ID];
+  deleteSessionFromBlob(blob, keyA);
+  deleteSessionFromBlob(blob, keyB);
+  upsertManualSession(blob, {
+    startSec,
+    durationSec: endSec - startSec,
+    taskId,
+    title: blob.taskTitles[taskId] || '',
+    projectId,
+    projectTitle: blob.projectTitles[projectId] || '',
+    kind: a[SESSION_IDX.KIND],
+  });
+  return true;
+}
+
 export function upsertManualSession(blob: DeviceBlob, input: UpsertSessionInput): SessionTuple {
   if (input.originalKey) {
     deleteSessionFromBlob(blob, input.originalKey);

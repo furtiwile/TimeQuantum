@@ -55,6 +55,8 @@ function buildEntryRow(
   entry: ActivityLogEntry,
   onOpenNotes: (entry: ActivityLogEntry) => void,
   onEditEntry: (entry: ActivityLogEntry) => void,
+  mergePrevKey?: string,
+  onMergeSessions?: (keyA: string, keyB: string) => void,
 ): HTMLTableRowElement {
   const kindCls =
     entry.kind === 'break'
@@ -105,6 +107,18 @@ function buildEntryRow(
   );
 
   const actionsTd = el('td', 'ti-row-actions');
+  if (mergePrevKey && entry.sessionKey && onMergeSessions) {
+    const mergeBtn = el('button', 'btn-icon');
+    mergeBtn.type = 'button';
+    mergeBtn.title = 'Merge with previous identical session';
+    mergeBtn.setAttribute('aria-label', 'Merge with previous session');
+    mergeBtn.append(iconEl('call_merge'));
+    mergeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onMergeSessions(mergePrevKey, entry.sessionKey);
+    });
+    actionsTd.append(mergeBtn);
+  }
   if (entry.kind === 'work' || entry.kind === 'break') {
     const isDerivedBreak = entry.kind === 'break' && !entry.sessionKey;
     const editBtn = el('button', 'btn-icon');
@@ -129,6 +143,7 @@ function renderGroupedList(
   allEntries: ActivityLogEntry[],
   onOpenNotes: (entry: ActivityLogEntry) => void,
   onEditEntry: (entry: ActivityLogEntry) => void,
+  onMergeSessions?: (keyA: string, keyB: string) => void,
 ): void {
   const filtered = allEntries.filter(matchesActivityFilter);
   badge.textContent =
@@ -176,7 +191,7 @@ function renderGroupedList(
     headerBtn.addEventListener('click', () => {
       if (collapsedDays.has(dayKey)) collapsedDays.delete(dayKey);
       else collapsedDays.add(dayKey);
-      renderGroupedList(container, badge, allEntries, onOpenNotes, onEditEntry);
+      renderGroupedList(container, badge, allEntries, onOpenNotes, onEditEntry, onMergeSessions);
     });
     groupEl.append(headerBtn);
 
@@ -190,8 +205,19 @@ function renderGroupedList(
       const thead = el('thead');
       thead.append(headRow);
       const tbody = el('tbody');
-      for (const entry of items) {
-        tbody.append(buildEntryRow(entry, onOpenNotes, onEditEntry));
+      for (let i = 0; i < items.length; i++) {
+        const entry = items[i];
+        const prev = i > 0 ? items[i - 1] : undefined;
+        const canMerge = Boolean(
+          prev?.sessionKey &&
+            entry.sessionKey &&
+            prev.kind === entry.kind &&
+            prev.taskId === entry.taskId &&
+            (entry.kind === 'work' || entry.kind === 'break'),
+        );
+        tbody.append(
+          buildEntryRow(entry, onOpenNotes, onEditEntry, canMerge ? prev!.sessionKey : undefined, onMergeSessions),
+        );
       }
       table.append(thead, tbody);
       tableWrap.append(table);
@@ -209,6 +235,7 @@ export function renderActivityLog(
   onOpenNotes: (entry: ActivityLogEntry) => void,
   onAddEntry: () => void,
   onEditEntry: (entry: ActivityLogEntry) => void,
+  onMergeSessions?: (keyA: string, keyB: string) => void,
 ): void {
   const hidden = snapshot.prefs.activeTab !== 'activity';
   const logKey = hidden
@@ -277,7 +304,7 @@ export function renderActivityLog(
     btn.addEventListener('click', () => {
       activeFilter = key;
       syncPills();
-      renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry);
+      renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry, onMergeSessions);
     });
     pills.append(btn);
   }
@@ -286,24 +313,24 @@ export function renderActivityLog(
   expandBtn.type = 'button';
   expandBtn.addEventListener('click', () => {
     collapsedDays.clear();
-    renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry);
+    renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry, onMergeSessions);
   });
 
   const collapseBtn = el('button', 'btn-text', 'Collapse all');
   collapseBtn.type = 'button';
   collapseBtn.addEventListener('click', () => {
     for (const e of res.activityLog) collapsedDays.add(e.dayKey);
-    renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry);
+    renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry, onMergeSessions);
   });
 
   const scrollBox = el('div', 'ti-activity-scroll');
   searchInput.addEventListener('input', () => {
     searchQuery = searchInput.value;
-    renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry);
+    renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry, onMergeSessions);
   });
 
   controls.append(searchInput, pills, el('span', 'grow'), expandBtn, collapseBtn);
   host.append(controls, scrollBox);
-  renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry);
+  renderGroupedList(scrollBox, badge, res.activityLog, onOpenNotes, onEditEntry, onMergeSessions);
   if (prevScrollTop > 0) scrollBox.scrollTop = prevScrollTop;
 }

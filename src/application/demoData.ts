@@ -308,6 +308,7 @@ export function buildDemoDataset(todayStr = formatDayKey(Date.now(), 0)): DemoDa
     reschedules,
     recurringEvents,
     recurringTitles,
+    pendingRecurring: {},
     planSnapshots,
     deviceBuckets,
     ownDeviceId: DEMO_DEVICES[0].id,

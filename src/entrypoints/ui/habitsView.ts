@@ -9,12 +9,65 @@ export interface HabitsViewActions {
   onOpenHabitsTab(): void;
 }
 
+function buildHabitsTodayGrid(
+  items: AnalyticsResult['charts']['habits']['items'],
+  dayKey: string,
+  actions: HabitsViewActions,
+): HTMLElement {
+  const grid = el('div', 'ti-stat-chips');
+  grid.dataset.habitsTodayGrid = 'true';
+  for (const h of items) {
+    const val = h.values[0] || 0;
+    const chip = el('div', 'ti-stat-chip');
+    chip.style.display = 'flex';
+    chip.style.alignItems = 'center';
+    chip.style.justifyContent = 'space-between';
+    chip.style.gap = '10px';
+    const info = el('div');
+    info.append(
+      el('div', 'ti-stat-chip-val', h.isStopwatch ? formatDurationSeconds(val * 60) : String(val)),
+      el('div', 'ti-stat-chip-lbl', h.title),
+    );
+    const editBtn = el('button', 'ti-pill-btn', val > 0 ? 'Edit' : 'Log');
+    editBtn.type = 'button';
+    editBtn.addEventListener('click', () => actions.onEditHabit(h, dayKey));
+    chip.append(info, editBtn);
+    grid.append(chip);
+  }
+  return grid;
+}
+
+/** Updates habits subtitle, today chip grid, and summary table without tearing down charts. */
+export function updateHabitsCardInPlace(
+  res: AnalyticsResult,
+  actions: HabitsViewActions,
+): void {
+  const items = res.charts.habits.items;
+  const disabledCount = items.filter((h) => !h.isEnabled).length;
+  const enabledCount = items.length - disabledCount;
+  const sub = document.querySelector<HTMLElement>('[data-habits-sub]');
+  if (sub) {
+    sub.textContent = `${enabledCount} active · ${disabledCount} disabled · ${res.charts.habits.days.length}-day window · click any day to edit`;
+  }
+  if (res.charts.habits.period === 'today') {
+    const grid = document.querySelector<HTMLElement>('[data-habits-today-grid]');
+    if (grid && res.charts.habits.days[0]) {
+      grid.replaceWith(buildHabitsTodayGrid(items, res.charts.habits.days[0], actions));
+    }
+  }
+  const table = document.querySelector<HTMLElement>('[data-habits-table]');
+  if (table) {
+    table.replaceWith(buildHabitsTable(items, res.charts.habits.days.length, actions));
+  }
+}
+
 function buildHabitsTable(
   items: AnalyticsResult['charts']['habits']['items'],
   totalDays: number,
   actions: HabitsViewActions,
 ): HTMLElement {
   const wrap = el('div', 'ti-table-scroll');
+  wrap.dataset.habitsTable = 'true';
   const table = el('table', 'ti-table');
   const hr = el('tr');
   for (const lbl of ['Habit', 'Status', 'Consistency', 'Total', 'Streak / Best', 'Avg Focus (On / Off)', 'Delta', '']) {
@@ -107,10 +160,9 @@ export function renderHabitsCard(
   const card = el('div', 'card ti-span-12');
   const head = el('div', 'ti-card-head');
   const titleGroup = el('div', 'ti-card-title-group');
-  titleGroup.append(
-    el('h2', '', 'Habits & Focus Correlation'),
-    el('div', 'ti-card-sub', `${enabledCount} active · ${disabledCount} disabled · ${res.charts.habits.days.length}-day window · click any day to edit`),
-  );
+  const subEl = el('div', 'ti-card-sub', `${enabledCount} active · ${disabledCount} disabled · ${res.charts.habits.days.length}-day window · click any day to edit`);
+  subEl.dataset.habitsSub = 'true';
+  titleGroup.append(el('h2', '', 'Habits & Focus Correlation'), subEl);
   const headActions = el('div', 'row');
   if (disabledCount > 0) {
     const rmBtn = el('button', 'ti-pill-btn', `Remove disabled (${disabledCount})`);
@@ -141,27 +193,7 @@ export function renderHabitsCard(
       ),
     );
   } else if (res.charts.habits.period === 'today') {
-    const dayKey = res.charts.habits.days[0];
-    const grid = el('div', 'ti-stat-chips');
-    for (const h of items) {
-      const val = h.values[0] || 0;
-      const chip = el('div', 'ti-stat-chip');
-      chip.style.display = 'flex';
-      chip.style.alignItems = 'center';
-      chip.style.justifyContent = 'space-between';
-      chip.style.gap = '10px';
-      const info = el('div');
-      info.append(
-        el('div', 'ti-stat-chip-val', h.isStopwatch ? formatDurationSeconds(val * 60) : String(val)),
-        el('div', 'ti-stat-chip-lbl', h.title),
-      );
-      const editBtn = el('button', 'ti-pill-btn', val > 0 ? 'Edit' : 'Log');
-      editBtn.type = 'button';
-      editBtn.addEventListener('click', () => actions.onEditHabit(h, dayKey));
-      chip.append(info, editBtn);
-      grid.append(chip);
-    }
-    card.append(grid);
+    card.append(buildHabitsTodayGrid(items, res.charts.habits.days[0], actions));
     card.append(buildHabitsTable(items, res.charts.habits.days.length, actions));
   } else if (res.charts.habits.period === 'year') {
     const box = el('div', 'ti-chart-box--compact');

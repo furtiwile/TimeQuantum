@@ -51,7 +51,9 @@ export function normalizeConfig(raw: Record<string, unknown> | null | undefined)
     minActiveDayMinutes: num('minActiveDayMinutes', 1, 480),
     autoMonthlyBackup: bool('autoMonthlyBackup'),
     workdayDriftLines,
+    ganttRoundMinutes: num('ganttRoundMinutes', 1, 120),
     ganttPaddingMinutes: num('ganttPaddingMinutes', 0, 60),
+    ganttPaddingAmountMinutes: num('ganttPaddingAmountMinutes', 0, 120),
   };
 }
 
@@ -137,6 +139,7 @@ export function normalizePrefs(raw: unknown): UiPreferences {
     defaultProjectId: typeof r.defaultProjectId === 'string' ? r.defaultProjectId : 'all',
     defaultTagId: typeof r.defaultTagId === 'string' ? r.defaultTagId : 'all',
     topBarMode,
+    projectWeeklyGoals: sanitizeNumberMap(r.projectWeeklyGoals),
     groupBy,
     selectedProjectId: typeof r.selectedProjectId === 'string' ? r.selectedProjectId : 'all',
     selectedTagId: typeof r.selectedTagId === 'string' ? r.selectedTagId : 'all',

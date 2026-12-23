@@ -45,6 +45,8 @@ import {
 import {
   applyHabitEditToBlob,
   deleteSessionFromBlob,
+  mergeSessionsInBlob,
+  splitSessionInBlob,
   upsertManualSession,
 } from '../application/sessionEditor';
 import { serializeBackupJson } from '../application/exportService';
@@ -601,6 +603,18 @@ if (typeof PluginAPI.onMessage === 'function') {
         deleteSessionFromBlob(ownBlob, msg.key);
         await enqueuePersistOwnBlob();
         return { ok: true, snapshot: await buildHostSnapshot() };
+      }
+
+      case 'splitSession': {
+        const ok = splitSessionInBlob(ownBlob, msg.key, msg.splitAtSec, msg.gapSec ?? 0);
+        if (ok) await enqueuePersistOwnBlob();
+        return { ok, snapshot: await buildHostSnapshot() };
+      }
+
+      case 'mergeSessions': {
+        const ok = mergeSessionsInBlob(ownBlob, msg.keyA, msg.keyB);
+        if (ok) await enqueuePersistOwnBlob();
+        return { ok, snapshot: await buildHostSnapshot() };
       }
 
       case 'editHabit': {

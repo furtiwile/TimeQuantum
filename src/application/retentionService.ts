@@ -1,12 +1,17 @@
 import {
   BREAK_BUCKET_EDGES_SEC,
   BackupPayload,
+  CompletionTuple,
   DeviceBlob,
   HabitRecord,
   MergedStoreData,
   MonthlySummary,
+  PendingRecurringEntry,
   PLUGIN_VERSION,
   PluginConfig,
+  RECURRING_OUTCOME,
+  RecurringEventTuple,
+  RescheduleTuple,
   SESSION_BUCKET_EDGES_SEC,
   SESSION_IDX,
   SESSION_KIND,
@@ -300,6 +305,16 @@ export function buildBackupPayload(store: MergedStoreData, nowMs: number): Backu
     taskTitles: store.taskTitles,
     projectTitles: store.projectTitles,
     taskParents: store.taskParents,
+    taskTags: store.taskTags,
+    tagTitles: store.tagTitles,
+    dailyGoals: store.dailyGoals,
+    completions: store.completions,
+    reschedules: store.reschedules,
+    recurringEvents: store.recurringEvents,
+    recurringTitles: store.recurringTitles,
+    pendingRecurring: store.pendingRecurring,
+    planSnapshots: store.planSnapshots,
+    deviceBuckets: store.deviceBuckets,
     taskNotes: store.taskNotes,
     habits: store.habits,
     deletedHabitIds: store.deletedHabitIds,
@@ -333,6 +348,97 @@ export function mergeBackupIntoBlob(blob: DeviceBlob, payload: BackupPayload): {
   if (payload.taskParents) {
     if (!blob.taskParents) blob.taskParents = {};
     Object.assign(blob.taskParents, sanitizeStringMap(payload.taskParents));
+  }
+  if (payload.taskTags && typeof payload.taskTags === 'object') {
+    if (!blob.taskTags) blob.taskTags = {};
+    for (const [tid, tags] of Object.entries(payload.taskTags)) {
+      if (Array.isArray(tags)) blob.taskTags[tid] = sanitizeStringArray(tags);
+    }
+  }
+  if (payload.tagTitles) {
+    if (!blob.tagTitles) blob.tagTitles = {};
+    Object.assign(blob.tagTitles, sanitizeStringMap(payload.tagTitles));
+  }
+  if (payload.dailyGoals && typeof payload.dailyGoals === 'object') {
+    if (!blob.dailyGoals) blob.dailyGoals = {};
+    for (const [day, mins] of Object.entries(payload.dailyGoals)) {
+      if (typeof mins === 'number' && Number.isFinite(mins) && mins > 0) {
+        blob.dailyGoals[day] = Math.round(mins);
+      }
+    }
+  }
+  if (payload.recurringTitles) {
+    if (!blob.recurringTitles) blob.recurringTitles = {};
+    Object.assign(blob.recurringTitles, sanitizeStringMap(payload.recurringTitles));
+  }
+  if (payload.pendingRecurring && typeof payload.pendingRecurring === 'object') {
+    if (!blob.pendingRecurring) blob.pendingRecurring = {};
+    for (const [k, entry] of Object.entries(payload.pendingRecurring)) {
+      if (
+        entry &&
+        typeof entry === 'object' &&
+        typeof entry.taskId === 'string' &&
+        typeof entry.repeatCfgId === 'string' &&
+        typeof entry.dueDay === 'string'
+      ) {
+        const clean: PendingRecurringEntry = {
+          taskId: entry.taskId,
+          repeatCfgId: entry.repeatCfgId,
+          dueDay: entry.dueDay,
+          title: typeof entry.title === 'string' ? entry.title : entry.repeatCfgId,
+        };
+        if (!blob.pendingRecurring[k] || clean.dueDay > blob.pendingRecurring[k].dueDay) {
+          blob.pendingRecurring[k] = clean;
+        }
+      }
+    }
+  }
+  if (payload.planSnapshots && typeof payload.planSnapshots === 'object') {
+    if (!blob.planSnapshots) blob.planSnapshots = {};
+    for (const [day, ids] of Object.entries(payload.planSnapshots)) {
+      if (!blob.planSnapshots[day] && Array.isArray(ids)) {
+        blob.planSnapshots[day] = sanitizeStringArray(ids);
+      }
+    }
+  }
+  if (Array.isArray(payload.completions)) {
+    const map = new Map<string, CompletionTuple>();
+    for (const c of blob.completions || []) map.set(`${c[1]}:${c[0]}`, c);
+    for (const c of payload.completions) {
+      if (Array.isArray(c) && c.length >= 6) {
+        const k = `${c[1]}:${c[0]}`;
+        if (!map.has(k)) map.set(k, c);
+      }
+    }
+    blob.completions = Array.from(map.values());
+  }
+  if (Array.isArray(payload.reschedules)) {
+    const map = new Map<string, RescheduleTuple>();
+    for (const r of blob.reschedules || []) map.set(`${r[1]}:${r[3]}:${r[4]}`, r);
+    for (const r of payload.reschedules) {
+      if (Array.isArray(r) && r.length >= 5) {
+        const k = `${r[1]}:${r[3]}:${r[4]}`;
+        if (!map.has(k)) map.set(k, r);
+      }
+    }
+    blob.reschedules = Array.from(map.values());
+  }
+  if (Array.isArray(payload.recurringEvents)) {
+    const map = new Map<string, RecurringEventTuple>();
+    for (const e of blob.recurringEvents || []) map.set(`${e[0]}:${e[1]}`, e);
+    for (const e of payload.recurringEvents) {
+      if (!Array.isArray(e) || e.length < 3) continue;
+      const k = `${e[0]}:${e[1]}`;
+      const prev = map.get(k);
+      if (
+        !prev ||
+        e[2] === RECURRING_OUTCOME.DONE ||
+        (e[2] === RECURRING_OUTCOME.SKIPPED && prev[2] === RECURRING_OUTCOME.MISSED)
+      ) {
+        map.set(k, e);
+      }
+    }
+    blob.recurringEvents = Array.from(map.values());
   }
   blob.updatedAt = Date.now();
   return { addedSessions: Math.max(0, blob.sessions.length - before) };

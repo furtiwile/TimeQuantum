@@ -90,6 +90,7 @@ export function syncToolbarUi(snapshot: HostSnapshot, anchorDay: string): void {
   document.querySelectorAll<HTMLButtonElement>('[data-filter-group]').forEach((btn) => {
     btn.setAttribute('aria-pressed', String(btn.dataset.filterGroup === snapshot.prefs.groupBy));
   });
+  $('tiCompareBtn').classList.toggle('hidden', !snapshot.prefs.toggles.showFeatureComparePeriods);
 }
 
 export function stepAnchorDay(tab: ViewTab, anchorDay: string, direction: -1 | 1, selectedPeriod: RangePeriod = 'today'): string {

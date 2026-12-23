@@ -118,7 +118,9 @@ export interface PluginConfig {
   minActiveDayMinutes: number;
   autoMonthlyBackup: boolean;
   workdayDriftLines: WorkdayDriftLineMode;
+  ganttRoundMinutes: number;
   ganttPaddingMinutes: number;
+  ganttPaddingAmountMinutes: number;
 }
 
 export const DEFAULT_CONFIG: PluginConfig = {
@@ -131,7 +133,9 @@ export const DEFAULT_CONFIG: PluginConfig = {
   minActiveDayMinutes: 15,
   autoMonthlyBackup: false,
   workdayDriftLines: 'avg',
+  ganttRoundMinutes: 30,
   ganttPaddingMinutes: 15,
+  ganttPaddingAmountMinutes: 30,
 };
 
 export interface VisualToggles {
@@ -161,6 +165,15 @@ export interface VisualToggles {
   showInsightCallouts: boolean;
   showInsightPeriodComparison: boolean;
   showInsightWorkdaySpan: boolean;
+  showCalloutFragmentedFocus: boolean;
+  showCalloutLongStretch: boolean;
+  showCalloutHighSwitching: boolean;
+  showCalloutPeakWindow: boolean;
+  showCalloutBestDeepWindow: boolean;
+  showCalloutInterruptedTask: boolean;
+  showFeatureSessionSplitMerge: boolean;
+  showFeatureProjectGoals: boolean;
+  showFeatureComparePeriods: boolean;
 }
 
 export const DEFAULT_TOGGLES: VisualToggles = {
@@ -190,6 +203,15 @@ export const DEFAULT_TOGGLES: VisualToggles = {
   showInsightCallouts: true,
   showInsightPeriodComparison: true,
   showInsightWorkdaySpan: true,
+  showCalloutFragmentedFocus: true,
+  showCalloutLongStretch: true,
+  showCalloutHighSwitching: true,
+  showCalloutPeakWindow: true,
+  showCalloutBestDeepWindow: true,
+  showCalloutInterruptedTask: true,
+  showFeatureSessionSplitMerge: true,
+  showFeatureProjectGoals: true,
+  showFeatureComparePeriods: true,
 };
 
 export type RangePeriod = 'today' | 'week' | 'month' | 'year';
@@ -232,6 +254,7 @@ export interface UiPreferences {
   defaultProjectId: string;
   defaultTagId: string;
   topBarMode: TopBarMode;
+  projectWeeklyGoals: Record<string, number>;
   groupBy: GroupByMode;
   selectedProjectId: string;
   selectedTagId: string;
@@ -251,6 +274,7 @@ export const DEFAULT_PREFS: UiPreferences = {
   defaultProjectId: 'all',
   defaultTagId: 'all',
   topBarMode: 'sticky',
+  projectWeeklyGoals: {},
   groupBy: 'project',
   selectedProjectId: 'all',
   selectedTagId: 'all',
@@ -273,6 +297,7 @@ export interface MergedStoreData {
   reschedules: RescheduleTuple[];
   recurringEvents: RecurringEventTuple[];
   recurringTitles: Record<string, string>;
+  pendingRecurring: Record<string, PendingRecurringEntry>;
   planSnapshots: Record<string, string[]>;
   deviceBuckets: DeviceSessionBucket[];
   ownDeviceId: string;
@@ -297,6 +322,16 @@ export interface BackupPayload {
   taskTitles: Record<string, string>;
   projectTitles: Record<string, string>;
   taskParents?: Record<string, string>;
+  taskTags?: Record<string, string[]>;
+  tagTitles?: Record<string, string>;
+  dailyGoals?: Record<string, number>;
+  completions?: CompletionTuple[];
+  reschedules?: RescheduleTuple[];
+  recurringEvents?: RecurringEventTuple[];
+  recurringTitles?: Record<string, string>;
+  pendingRecurring?: Record<string, PendingRecurringEntry>;
+  planSnapshots?: Record<string, string[]>;
+  deviceBuckets?: DeviceSessionBucket[];
   taskNotes?: Record<string, string>;
   habits?: Record<string, HabitRecord>;
   deletedHabitIds?: string[];
@@ -337,6 +372,8 @@ export type HostMessage =
       note?: string;
     }
   | { type: 'deleteSession'; key: string }
+  | { type: 'splitSession'; key: string; splitAtSec: number; gapSec?: number }
+  | { type: 'mergeSessions'; keyA: string; keyB: string }
   | { type: 'editHabit'; habitId: string; title?: string; dayKey: string; value: number }
   | { type: 'estimateNotesStorage' }
   | { type: 'applyNotesCompression'; mode: NotesCompressionMode; days: number }

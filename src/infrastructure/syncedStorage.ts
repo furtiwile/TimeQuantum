@@ -6,6 +6,7 @@ import {
   MergedStoreData,
   MonthlySummary,
   NotesStorageInfo,
+  PendingRecurringEntry,
   PluginConfig,
   RECURRING_OUTCOME,
   RecurringEventTuple,
@@ -209,6 +210,7 @@ export async function loadMergedStore(
   const tagTitles: Record<string, string> = {};
   const dailyGoals: Record<string, number> = {};
   const recurringTitles: Record<string, string> = {};
+  const pendingRecurring: Record<string, PendingRecurringEntry> = {};
   const planSnapshots: Record<string, string[]> = {};
   const completionMap = new Map<string, CompletionTuple>();
   const rescheduleMap = new Map<string, RescheduleTuple>();
@@ -225,6 +227,13 @@ export async function loadMergedStore(
     if (b.tagTitles) Object.assign(tagTitles, b.tagTitles);
     if (b.dailyGoals) Object.assign(dailyGoals, b.dailyGoals);
     if (b.recurringTitles) Object.assign(recurringTitles, b.recurringTitles);
+    if (b.pendingRecurring) {
+      for (const [k, entry] of Object.entries(b.pendingRecurring)) {
+        if (!pendingRecurring[k] || entry.dueDay > pendingRecurring[k].dueDay) {
+          pendingRecurring[k] = { ...entry };
+        }
+      }
+    }
     if (b.planSnapshots) {
       for (const [d, ids] of Object.entries(b.planSnapshots)) {
         if (!planSnapshots[d]) planSnapshots[d] = [...ids];
@@ -278,6 +287,7 @@ export async function loadMergedStore(
     reschedules: Array.from(rescheduleMap.values()),
     recurringEvents: Array.from(recurringMap.values()),
     recurringTitles,
+    pendingRecurring,
     planSnapshots,
     deviceBuckets,
     ownDeviceId,

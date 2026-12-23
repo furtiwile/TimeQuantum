@@ -213,6 +213,7 @@ test('backup merge is idempotent and getDueAutoBackupMonth respects toggle/marke
       reschedules: [],
       recurringEvents: [],
       recurringTitles: {},
+      pendingRecurring: {},
       planSnapshots: {},
       deviceBuckets: [],
       ownDeviceId: 'dev1',
