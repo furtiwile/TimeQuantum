@@ -111,6 +111,7 @@ export interface TaskLike {
   timeSpentOnDay?: Record<string, number>;
   isDone?: boolean;
   doneOn?: number | null;
+  repeatCfgId?: string | null;
 }
 
 export interface ProjectLike {

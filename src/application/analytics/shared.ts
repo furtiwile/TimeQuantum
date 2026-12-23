@@ -242,6 +242,19 @@ export function computeSessionMetrics(sortedWork: SessionTuple[], config: Plugin
   };
 }
 
+/** Resolves the grouping ID and display label for a task (merges recurring instances when enabled). */
+export function resolveTaskGroup(taskId: string, ctx: LookupContext): { id: string; label: string } {
+  const task = ctx.allById.get(taskId);
+  const title = task?.title || ctx.store.taskTitles[taskId] || '(Deleted task)';
+  if (ctx.config.groupRecurringTasks && task?.repeatCfgId) {
+    return {
+      id: `repeat:${task.repeatCfgId}`,
+      label: ctx.store.recurringTitles[task.repeatCfgId] || title,
+    };
+  }
+  return { id: taskId || title, label: title };
+}
+
 /** Resolves display buckets for project, task, or tag grouping. */
 export function resolveGroupBuckets(
   taskId: string,
@@ -255,8 +268,8 @@ export function resolveGroupBuckets(
     return [{ id: pid, label, color: colorForKey(pid, proj?.theme?.primary), weight: 1 }];
   }
   if (ctx.query.groupBy === 'task') {
-    const label = ctx.allById.get(taskId)?.title || ctx.store.taskTitles[taskId] || '(Deleted task)';
-    return [{ id: taskId || label, label, color: colorForKey(taskId || label), weight: 1 }];
+    const { id, label } = resolveTaskGroup(taskId, ctx);
+    return [{ id, label, color: colorForKey(id), weight: 1 }];
   }
   const tagIds = ctx.allById.get(taskId)?.tagIds;
   const keys = tagIds?.length ? tagIds : ['__untagged__'];

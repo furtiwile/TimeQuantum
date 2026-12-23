@@ -19,6 +19,7 @@ import {
   matchesFilters,
   resolveDaySpan,
   resolveGroupBuckets,
+  resolveTaskGroup,
   stdDev,
 } from './shared';
 
@@ -100,7 +101,7 @@ export function buildGanttData(
       const title = ctx.allById.get(taskId)?.title || ctx.store.taskTitles[taskId] || '(Deleted task)';
       const color =
         ctx.query.groupBy === 'task'
-          ? colorForKey(taskId || title)
+          ? colorForKey(resolveTaskGroup(taskId, ctx).id)
           : colorForKey(projId || '__none__', ctx.projectById.get(projId)?.theme?.primary);
       pushClamped(
         dKey,

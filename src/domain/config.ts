@@ -50,6 +50,7 @@ export function normalizeConfig(raw: Record<string, unknown> | null | undefined)
     onlyActiveDaysInAverages: bool('onlyActiveDaysInAverages'),
     minActiveDayMinutes: num('minActiveDayMinutes', 1, 480),
     autoMonthlyBackup: bool('autoMonthlyBackup'),
+    groupRecurringTasks: bool('groupRecurringTasks'),
     workdayDriftLines,
     ganttRoundMinutes: num('ganttRoundMinutes', 1, 120),
     ganttPaddingMinutes: num('ganttPaddingMinutes', 0, 60),

@@ -117,6 +117,7 @@ export interface PluginConfig {
   onlyActiveDaysInAverages: boolean;
   minActiveDayMinutes: number;
   autoMonthlyBackup: boolean;
+  groupRecurringTasks: boolean;
   workdayDriftLines: WorkdayDriftLineMode;
   ganttRoundMinutes: number;
   ganttPaddingMinutes: number;
@@ -132,6 +133,7 @@ export const DEFAULT_CONFIG: PluginConfig = {
   onlyActiveDaysInAverages: true,
   minActiveDayMinutes: 15,
   autoMonthlyBackup: false,
+  groupRecurringTasks: true,
   workdayDriftLines: 'avg',
   ganttRoundMinutes: 30,
   ganttPaddingMinutes: 15,
