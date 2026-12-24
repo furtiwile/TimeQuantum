@@ -1467,14 +1467,13 @@
         gap: 8px;
         padding: 8px;
       }
+      .ti-mobile .ti-topbar.is-scrolled {
+        border-radius: 18px;
+      }
       .ti-mobile .ti-topbar-group {
         width: 100%;
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        scrollbar-width: none;
-      }
-      .ti-mobile .ti-topbar-group::-webkit-scrollbar {
-        display: none;
+        flex-wrap: wrap;
+        overflow-x: visible;
       }
       .ti-mobile .ti-topbar > .grow {
         display: none;
@@ -1538,14 +1537,13 @@
           gap: 8px;
           padding: 8px;
         }
+        html:not(.ti-desktop-forced) .ti-topbar.is-scrolled {
+          border-radius: 18px;
+        }
         html:not(.ti-desktop-forced) .ti-topbar-group {
           width: 100%;
-          flex-wrap: nowrap;
-          overflow-x: auto;
-          scrollbar-width: none;
-        }
-        html:not(.ti-desktop-forced) .ti-topbar-group::-webkit-scrollbar {
-          display: none;
+          flex-wrap: wrap;
+          overflow-x: visible;
         }
         html:not(.ti-desktop-forced) .ti-topbar > .grow {
           display: none;
