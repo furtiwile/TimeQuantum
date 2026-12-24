@@ -1,105 +1,105 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "TimeQuantum Settings",
-  "description": "Tracking rules, thresholds, and retention settings. Toggle individual charts and insights live from the Customize button inside the TimeQuantum dashboard.",
+  "title": "TimeQuantum — Tracking Rules",
+  "description": "Core tracking thresholds, averages, timeline spacing, and retention rules (synced with your workspace). Open the Settings icon inside TimeQuantum to customize charts, goals, mobile/laptop power modes, and backups.",
   "type": "object",
   "properties": {
-    "maxBreakGapMinutes": {
-      "type": "integer",
-      "title": "Max break gap (minutes)",
-      "description": "Gaps between consecutive work sessions on the same workday up to this duration are counted as breaks. Longer gaps split work shifts.",
-      "minimum": 10,
-      "maximum": 360,
-      "default": 90
-    },
-    "minSessionSeconds": {
-      "type": "integer",
-      "title": "Minimum session length (seconds)",
-      "description": "Work sessions shorter than this threshold are ignored as accidental clicks.",
-      "minimum": 0,
-      "maximum": 600,
-      "default": 30
-    },
     "dailyGoalMinutes": {
       "type": "integer",
       "title": "Daily focus goal (minutes)",
-      "description": "Target focus minutes per day shown as a reference line on daily charts (360 = 6 hours).",
+      "description": "Target focus time per day shown as a reference line on daily charts (e.g., 360 = 6 hours).",
       "minimum": 30,
       "maximum": 960,
       "default": 360
     },
     "deepWorkThresholdMinutes": {
       "type": "integer",
-      "title": "Deep-work session threshold (minutes)",
-      "description": "Minimum uninterrupted session duration counted as deep work (e.g., 25 or 45 minutes).",
+      "title": "Deep-work threshold (minutes)",
+      "description": "Minimum uninterrupted work session counted as deep work rather than shallow work (e.g., 25 or 45 minutes).",
       "minimum": 10,
       "maximum": 120,
       "default": 25
     },
-    "retentionMonths": {
+    "minSessionSeconds": {
       "type": "integer",
-      "title": "Raw session retention (months)",
-      "description": "Months of raw session logs kept in synced storage before auto-rolling into compact monthly summaries. Export JSON anytime to archive raw data.",
-      "minimum": 1,
-      "maximum": 60,
-      "default": 12
+      "title": "Ignore sessions shorter than (seconds)",
+      "description": "Discards accidental micro-clicks shorter than this duration.",
+      "minimum": 0,
+      "maximum": 600,
+      "default": 30
+    },
+    "maxBreakGapMinutes": {
+      "type": "integer",
+      "title": "Max break gap (minutes)",
+      "description": "Gaps between work sessions up to this length count as breaks. Longer gaps start a new work shift instead.",
+      "minimum": 10,
+      "maximum": 360,
+      "default": 90
     },
     "onlyActiveDaysInAverages": {
       "type": "boolean",
-      "title": "Average over active days only",
-      "description": "When enabled, daily averages and workday consistency ignore days below the active-day minimum (such as weekends or days off).",
+      "title": "Ignore days off in averages",
+      "description": "When enabled, daily averages and workday consistency skip days below your active-day minimum (like weekends or holidays).",
       "default": true
     },
     "minActiveDayMinutes": {
       "type": "integer",
-      "title": "Minimum tracked minutes for an active day",
-      "description": "Days with at least this many tracked minutes qualify as active workdays when 'Average over active days only' is enabled.",
+      "title": "Active-day minimum (minutes)",
+      "description": "Minimum tracked work time required for a day to count as active when 'Ignore days off in averages' is enabled.",
       "minimum": 1,
       "maximum": 480,
       "default": 15
     },
-    "autoMonthlyBackup": {
-      "type": "boolean",
-      "title": "Prompt for monthly JSON backup",
-      "description": "When enabled, checks once per month if this device has already backed up the previous month's sessions. If not, shows a notification with a 1-click Backup button (downloads to your default Downloads folder). If already backed up on this device, stays silent until next month.",
-      "default": false
-    },
     "groupRecurringTasks": {
       "type": "boolean",
       "title": "Group recurring task instances",
-      "description": "When enabled, recurring task occurrences that share the same repeat configuration are grouped together in 'By Task' views and charts instead of appearing separately.",
+      "description": "Combines repeated occurrences of the same recurring task into one entry in 'By Task' views and charts.",
       "default": true
     },
     "workdayDriftLines": {
       "type": "string",
       "title": "Workday drift reference lines",
-      "description": "Reference lines drawn on the Workday Start / End Drift chart.",
+      "description": "Summary lines overlaid on the Workday Start / End Drift chart.",
       "enum": ["avg", "median", "earliest_latest", "p25_p75", "none"],
       "default": "avg"
     },
     "ganttRoundMinutes": {
       "type": "integer",
-      "title": "Gantt X-axis rounding (minutes)",
-      "description": "Rounds the chart start down and end up to this interval (e.g., 30 turns 13:54–18:10 into 13:30–18:30; use 1 for exact minutes or 60 for full hours).",
+      "title": "Timeline rounding (minutes)",
+      "description": "Rounds the Gantt timeline start down and end up to this interval (e.g., 30 turns 13:54–18:10 into 13:30–18:30; use 1 for exact minutes or 60 for full hours).",
       "minimum": 1,
       "maximum": 120,
       "default": 30
     },
     "ganttPaddingMinutes": {
       "type": "integer",
-      "title": "Gantt edge padding threshold (minutes)",
-      "description": "Triggers extra space if your first or last activity sits closer than this many minutes to the rounded edge (e.g., with rounding 30 and threshold 5, 13:32 is only 2m from 13:30 so padding is added). Set to 0 to disable.",
+      "title": "Timeline edge buffer trigger (minutes)",
+      "description": "Adds extra breathing room when the first or last block sits closer than this to the rounded edge (e.g., with rounding 30 and trigger 5, 13:32 is 2m from 13:30 so padding is added). Set 0 to disable.",
       "minimum": 0,
       "maximum": 60,
       "default": 15
     },
     "ganttPaddingAmountMinutes": {
       "type": "integer",
-      "title": "Gantt edge padding amount (minutes)",
-      "description": "Extra space added before the start or after the end when the threshold triggers (e.g., 30 turns 13:30 into 13:00). Always clamped to your day-end cutoff in Super Productivity settings.",
+      "title": "Timeline edge buffer size (minutes)",
+      "description": "How much extra space to add when the buffer triggers (e.g., 30 extends 13:30 to 13:00). Always stays within your day-end cutoff.",
       "minimum": 0,
       "maximum": 120,
       "default": 30
+    },
+    "retentionMonths": {
+      "type": "integer",
+      "title": "Keep raw sessions for (months)",
+      "description": "Older sessions automatically roll up into compact monthly summaries (totals, hours, and histograms stay intact). Export JSON anytime to archive raw logs.",
+      "minimum": 1,
+      "maximum": 60,
+      "default": 12
+    },
+    "autoMonthlyBackup": {
+      "type": "boolean",
+      "title": "Remind to back up monthly",
+      "description": "Prompts once per month per device with a 1-click JSON backup button (saves to your Downloads folder). Silent once backed up for that month.",
+      "default": false
     }
   },
   "required": []

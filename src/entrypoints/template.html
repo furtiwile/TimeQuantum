@@ -1602,6 +1602,516 @@
           max-width: calc(100vw - 24px);
         }
       }
+      /* Modern 5-tab Settings dialog */
+      dialog.ti-dialog.ti-settings-dialog {
+        width: min(1140px, calc(100vw - 32px)) !important;
+        max-width: 1140px !important;
+        height: min(92vh, 880px) !important;
+        max-height: 92vh !important;
+        padding: 0 !important;
+        overflow: hidden;
+      }
+      dialog.ti-dialog.ti-settings-dialog[open] {
+        display: flex;
+        flex-direction: column;
+      }
+      .ti-settings-dialog .ti-type-toggle button {
+        white-space: nowrap;
+      }
+      .ti-settings-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 16px 22px;
+        border-bottom: 1px solid var(--divider-color, rgba(148, 163, 184, 0.2));
+        flex-shrink: 0;
+      }
+      .ti-settings-head h2 {
+        margin: 0;
+        font-size: 1.2rem;
+      }
+      .ti-settings-head-sub {
+        margin: 2px 0 0;
+        font-size: 0.8rem;
+        color: var(--text-color-muted, #94a3b8);
+      }
+      .ti-settings-head-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .ti-settings-search {
+        position: relative;
+        display: flex;
+        align-items: center;
+        width: min(300px, 38vw);
+      }
+      .ti-settings-search > .material-icons {
+        position: absolute;
+        left: 11px;
+        font-size: 18px;
+        color: var(--text-color-muted, #94a3b8);
+        pointer-events: none;
+      }
+      .ti-settings-search input {
+        width: 100%;
+        height: 36px;
+        padding: 0 32px 0 38px !important;
+        border-radius: 999px;
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.28));
+        background: color-mix(in srgb, var(--bg, #141414) 45%, var(--card-bg, #1f1f1f));
+        color: var(--text-color, inherit);
+        font-size: 0.85rem;
+        box-sizing: border-box;
+      }
+      .ti-settings-search input:focus {
+        outline: none;
+        border-color: var(--c-primary, #3b82f6);
+      }
+      .ti-settings-search-clear {
+        position: absolute;
+        right: 6px;
+        width: 24px;
+        height: 24px;
+        border: none;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--text-color-muted, #94a3b8);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+      }
+      .ti-settings-search-clear:hover {
+        background: var(--state-hover, rgba(148, 163, 184, 0.16));
+        color: var(--text-color, inherit);
+      }
+      .ti-settings-search-clear .material-icons {
+        font-size: 16px;
+      }
+      .ti-search-hidden {
+        display: none !important;
+      }
+      .ti-settings-body {
+        display: grid;
+        grid-template-columns: 224px minmax(0, 1fr);
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+      }
+      .ti-settings-nav {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 14px 12px;
+        border-right: 1px solid var(--divider-color, rgba(148, 163, 184, 0.2));
+        overflow-y: auto;
+        background: color-mix(in srgb, var(--bg, #141414) 30%, var(--card-bg, #1f1f1f));
+      }
+      .ti-settings-nav-btn {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 10px 13px;
+        border: none;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--text-color-muted, #94a3b8);
+        font-size: 0.9rem;
+        font-weight: 500;
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.14s ease, color 0.14s ease;
+      }
+      .ti-settings-nav-btn .material-icons {
+        font-size: 18px;
+        flex-shrink: 0;
+      }
+      .ti-settings-nav-btn:hover {
+        background: var(--state-hover, rgba(148, 163, 184, 0.12));
+        color: var(--text-color, inherit);
+      }
+      .ti-settings-nav-btn[aria-selected='true'] {
+        background: color-mix(in srgb, var(--c-primary, #3b82f6) 16%, transparent);
+        color: var(--c-primary, #3b82f6);
+        font-weight: 600;
+      }
+      .ti-settings-nav-btn .ti-warn-dot {
+        top: 9px;
+        right: 9px;
+      }
+      .ti-settings-pane {
+        padding: 22px 28px 32px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .ti-settings-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .ti-settings-section-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .ti-settings-section-head h3 {
+        margin: 0;
+        font-size: 1.05rem;
+      }
+      .ti-scope-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 9px;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.25));
+        color: var(--text-color-muted, #94a3b8);
+        background: color-mix(in srgb, var(--bg, #141414) 30%, var(--card-bg, #1f1f1f));
+        white-space: nowrap;
+      }
+      .ti-scope-pill .material-icons {
+        font-size: 13px;
+      }
+      .ti-scope-pill--local {
+        color: var(--c-primary, #3b82f6);
+        border-color: color-mix(in srgb, var(--c-primary, #3b82f6) 40%, transparent);
+        background: color-mix(in srgb, var(--c-primary, #3b82f6) 10%, transparent);
+      }
+      .ti-setting-card {
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.2));
+        border-radius: 12px;
+        background: color-mix(in srgb, var(--bg, #141414) 22%, var(--card-bg, #1f1f1f));
+        overflow: hidden;
+      }
+      .ti-setting-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--divider-color, rgba(148, 163, 184, 0.16));
+        font-size: 0.78rem;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        color: var(--text-color-muted, #94a3b8);
+      }
+      .ti-group-actions {
+        display: inline-flex;
+        gap: 8px;
+        text-transform: none;
+        letter-spacing: 0;
+        font-weight: 500;
+      }
+      .ti-link-btn {
+        border: none;
+        background: transparent;
+        color: var(--c-primary, #3b82f6);
+        font-size: 0.76rem;
+        font-weight: 600;
+        padding: 2px 4px;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      .ti-link-btn:hover {
+        background: color-mix(in srgb, var(--c-primary, #3b82f6) 14%, transparent);
+      }
+      .ti-setting-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 18px;
+        padding: 13px 16px;
+        transition: background 0.12s ease;
+      }
+      .ti-setting-row:hover {
+        background: color-mix(in srgb, var(--text-color, #ffffff) 3%, transparent);
+      }
+      .ti-setting-row + .ti-setting-row {
+        border-top: 1px solid var(--divider-color, rgba(148, 163, 184, 0.14));
+      }
+      .ti-setting-row--stack {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+      }
+      .ti-setting-info {
+        min-width: 0;
+        flex: 1;
+      }
+      .ti-setting-title {
+        font-size: 0.92rem;
+        font-weight: 500;
+        color: var(--text-color, inherit);
+        line-height: 1.3;
+      }
+      .ti-setting-desc {
+        margin-top: 3px;
+        font-size: 0.81rem;
+        line-height: 1.45;
+        color: var(--text-color-muted, #94a3b8);
+      }
+      .ti-setting-control {
+        flex-shrink: 0;
+      }
+      .ti-setting-control--wide {
+        width: 100%;
+      }
+      .ti-switch {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        flex-shrink: 0;
+        cursor: pointer;
+      }
+      .ti-switch input {
+        position: absolute;
+        opacity: 0;
+        width: 0;
+        height: 0;
+      }
+      .ti-switch-track {
+        width: 38px;
+        height: 22px;
+        border-radius: 999px;
+        background: var(--divider-color, rgba(148, 163, 184, 0.35));
+        position: relative;
+        transition: background 0.16s ease;
+      }
+      .ti-switch-track::after {
+        content: '';
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #ffffff;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+        transition: transform 0.16s ease;
+      }
+      .ti-switch input:checked + .ti-switch-track {
+        background: var(--c-primary, #3b82f6);
+      }
+      .ti-switch input:checked + .ti-switch-track::after {
+        transform: translateX(16px);
+      }
+      .ti-switch input:focus-visible + .ti-switch-track {
+        outline: 2px solid var(--c-primary, #3b82f6);
+        outline-offset: 2px;
+      }
+      .ti-subdetails {
+        border-top: 1px solid var(--divider-color, rgba(148, 163, 184, 0.14));
+      }
+      .ti-subdetails summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 9px 14px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: var(--text-color-muted, #94a3b8);
+        cursor: pointer;
+        user-select: none;
+        list-style: none;
+      }
+      .ti-subdetails summary::-webkit-details-marker {
+        display: none;
+      }
+      .ti-subdetails summary .material-icons {
+        font-size: 18px;
+        transition: transform 0.16s ease;
+      }
+      .ti-subdetails[open] summary .material-icons {
+        transform: rotate(180deg);
+      }
+      .ti-subdetails-body {
+        border-top: 1px solid var(--divider-color, rgba(148, 163, 184, 0.12));
+        background: color-mix(in srgb, var(--bg, #141414) 22%, transparent);
+      }
+      .ti-subdetails--dimmed .ti-subdetails-body {
+        opacity: 0.5;
+      }
+      .ti-preset-cards {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .ti-preset-card {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+        padding: 12px;
+        border-radius: 12px;
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.25));
+        background: color-mix(in srgb, var(--bg, #141414) 22%, var(--card-bg, #1f1f1f));
+        color: var(--text-color, inherit);
+        text-align: left;
+        cursor: pointer;
+        transition: border-color 0.14s ease, background 0.14s ease;
+      }
+      .ti-preset-card:hover {
+        border-color: color-mix(in srgb, var(--c-primary, #3b82f6) 55%, transparent);
+      }
+      .ti-preset-card[aria-pressed='true'] {
+        border-color: var(--c-primary, #3b82f6);
+        background: color-mix(in srgb, var(--c-primary, #3b82f6) 12%, var(--card-bg, #1f1f1f));
+      }
+      .ti-preset-card-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.9rem;
+        font-weight: 600;
+      }
+      .ti-preset-card-head .material-icons {
+        font-size: 18px;
+        color: var(--c-primary, #3b82f6);
+      }
+      .ti-preset-card-desc {
+        font-size: 0.75rem;
+        line-height: 1.35;
+        color: var(--text-color-muted, #94a3b8);
+      }
+      .ti-info-note {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--bg, #141414) 40%, var(--card-bg, #1f1f1f));
+        border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.18));
+        color: var(--text-color-muted, #94a3b8);
+        font-size: 0.79rem;
+        line-height: 1.4;
+      }
+      .ti-info-note .material-icons {
+        font-size: 16px;
+        flex-shrink: 0;
+        margin-top: 1px;
+      }
+      .ti-goal-name {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.89rem;
+        font-weight: 500;
+        min-width: 0;
+      }
+      .ti-goal-input-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.8rem;
+        color: var(--text-color-muted, #94a3b8);
+      }
+      .ti-mobile .ti-settings-dialog {
+        width: calc(100vw - 12px);
+        max-width: calc(100vw - 12px);
+        height: 94vh;
+        max-height: 94vh;
+        padding: 0;
+      }
+      .ti-mobile .ti-settings-head {
+        flex-wrap: wrap;
+        padding: 12px 14px;
+        gap: 10px;
+      }
+      .ti-mobile .ti-settings-head-actions {
+        width: 100%;
+        order: 3;
+      }
+      .ti-mobile .ti-settings-search {
+        width: 100%;
+      }
+      .ti-mobile .ti-settings-body {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto minmax(0, 1fr);
+      }
+      .ti-mobile .ti-settings-nav {
+        flex-direction: row;
+        border-right: none;
+        border-bottom: 1px solid var(--divider-color, rgba(148, 163, 184, 0.2));
+        padding: 8px 10px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .ti-mobile .ti-settings-nav::-webkit-scrollbar {
+        display: none;
+      }
+      .ti-mobile .ti-settings-nav-btn {
+        width: auto;
+        white-space: nowrap;
+        flex-shrink: 0;
+        padding: 8px 11px;
+      }
+      .ti-mobile .ti-settings-pane {
+        padding: 14px 14px 24px;
+      }
+      .ti-mobile .ti-preset-cards {
+        grid-template-columns: 1fr;
+      }
+      @media (max-width: 720px) {
+        html:not(.ti-desktop-forced) .ti-settings-dialog {
+          width: calc(100vw - 12px);
+          max-width: calc(100vw - 12px);
+          height: 94vh;
+          max-height: 94vh;
+          padding: 0;
+        }
+        html:not(.ti-desktop-forced) .ti-settings-head {
+          flex-wrap: wrap;
+          padding: 12px 14px;
+          gap: 10px;
+        }
+        html:not(.ti-desktop-forced) .ti-settings-head-actions {
+          width: 100%;
+          order: 3;
+        }
+        html:not(.ti-desktop-forced) .ti-settings-search {
+          width: 100%;
+        }
+        html:not(.ti-desktop-forced) .ti-settings-body {
+          grid-template-columns: 1fr;
+          grid-template-rows: auto minmax(0, 1fr);
+        }
+        html:not(.ti-desktop-forced) .ti-settings-nav {
+          flex-direction: row;
+          border-right: none;
+          border-bottom: 1px solid var(--divider-color, rgba(148, 163, 184, 0.2));
+          padding: 8px 10px;
+          overflow-x: auto;
+          scrollbar-width: none;
+        }
+        html:not(.ti-desktop-forced) .ti-settings-nav::-webkit-scrollbar {
+          display: none;
+        }
+        html:not(.ti-desktop-forced) .ti-settings-nav-btn {
+          width: auto;
+          white-space: nowrap;
+          flex-shrink: 0;
+          padding: 8px 11px;
+        }
+        html:not(.ti-desktop-forced) .ti-settings-pane {
+          padding: 14px 14px 24px;
+        }
+        html:not(.ti-desktop-forced) .ti-preset-cards {
+          grid-template-columns: 1fr;
+        }
+      }
     </style>
   </head>
   <body>
@@ -1702,241 +2212,438 @@
 
       <section id="tiActivityLog" class="card hidden"></section>
 
-      <dialog id="tiCustomizeDialog" class="ti-dialog">
-        <form method="dialog" class="stack">
+      <dialog id="tiCustomizeDialog" class="ti-dialog ti-settings-dialog">
+        <div class="ti-settings-head">
           <div>
-            <h2 style="margin:0">Settings</h2>
-            <p class="text-muted text-sm" style="margin:4px 0 0">
-              Customize dashboard, startup defaults, and backups. Tracking rules live in
-              <strong>Settings → Plugins → TimeQuantum</strong>.
-            </p>
+            <h2>Settings</h2>
+            <p class="ti-settings-head-sub">Changes save automatically. Synced settings apply across all devices; device settings stay local.</p>
           </div>
-          <fieldset class="stack" style="gap:10px">
-            <legend>Power &amp; Mobile (This Device)</legend>
-            <div class="field">
-              <label>Energy preset (saved locally on this device only)</label>
-              <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Energy preset">
-                <button type="button" data-power-preset="full" aria-pressed="true">Full</button>
-                <button type="button" data-power-preset="balanced" aria-pressed="false">Balanced</button>
-                <button type="button" data-power-preset="ultra" aria-pressed="false">Ultra-Low-Power</button>
-              </div>
-            </div>
-            <div id="tiHookReloadWarn" class="ti-warn-banner hidden" role="alert">
-              <span class="material-icons" aria-hidden="true">warning_amber</span>
-              <span id="tiHookReloadWarnText"></span>
-            </div>
-            <div class="field">
-              <label>UI layout mode</label>
-              <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="UI layout mode">
-                <button type="button" data-layout-mode="auto" aria-pressed="true">Auto</button>
-                <button type="button" data-layout-mode="desktop" aria-pressed="false">Desktop</button>
-                <button type="button" data-layout-mode="mobile" aria-pressed="false">Mobile</button>
-              </div>
-            </div>
-            <div class="field">
-              <label>Active-task heartbeat interval</label>
-              <div class="ti-type-toggle ti-type-toggle-5" role="group" aria-label="Heartbeat interval">
-                <button type="button" data-heartbeat-min="0" aria-pressed="false">Off</button>
-                <button type="button" data-heartbeat-min="5" aria-pressed="true">5m</button>
-                <button type="button" data-heartbeat-min="10" aria-pressed="false">10m</button>
-                <button type="button" data-heartbeat-min="15" aria-pressed="false">15m</button>
-                <button type="button" data-heartbeat-min="30" aria-pressed="false">30m</button>
-              </div>
-              <p class="field-hint">Only runs while a task timer is active. Off saves the most battery; local-only avoids syncing history mid-task.</p>
-            </div>
-            <div id="tiPowerToggles" class="ti-toggle-grid"></div>
-            <label class="row" style="align-items:center; gap:8px; cursor:pointer">
-              <input id="tiUseDeviceChartsCb" type="checkbox" />
-              <span class="text-sm">Use custom chart list on this device (won't affect other devices)</span>
-            </label>
-            <div id="tiDeviceChartPresets" class="row hidden" style="gap:6px; flex-wrap:wrap">
-              <button type="button" class="ti-pill-btn" data-chart-preset="mobile">Mobile Essentials (8 + Habits)</button>
-              <button type="button" class="ti-pill-btn" data-chart-preset="laptop">Laptop Balanced</button>
-              <button type="button" class="ti-pill-btn" data-chart-preset="all">All Charts</button>
-            </div>
-            <div class="field">
-              <label>Default grouping on this device</label>
-              <div class="ti-type-toggle ti-type-toggle-4" role="group" aria-label="Device default grouping">
-                <button type="button" data-device-group="inherit" aria-pressed="true">Inherit</button>
-                <button type="button" data-device-group="project" aria-pressed="false">Project</button>
-                <button type="button" data-device-group="tag" aria-pressed="false">Tag</button>
-                <button type="button" data-device-group="task" aria-pressed="false">Task</button>
-              </div>
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend style="display:flex; align-items:center; gap:8px">
-              Charts
-              <span id="tiChartsScopeBadge" class="chip text-sm hidden">This device only</span>
-            </legend>
-            <div id="tiChartToggles" class="ti-toggle-grid"></div>
-          </fieldset>
-          <fieldset>
-            <legend>Insights & KPIs</legend>
-            <div id="tiInsightToggles" class="ti-toggle-grid"></div>
-          </fieldset>
-          <fieldset class="stack" style="gap:10px">
-            <legend>Startup Defaults</legend>
-            <div class="field">
-              <label>Default view when opening TimeQuantum</label>
-              <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Default view">
-                <button type="button" data-default-view="overview" aria-pressed="true">Overview</button>
-                <button type="button" data-default-view="activity" aria-pressed="false">Activity</button>
-                <button type="button" data-default-view="habits" aria-pressed="false">Habits</button>
-              </div>
-            </div>
-            <div class="field">
-              <label>Default timeframe on boot</label>
-              <div class="ti-type-toggle ti-type-toggle-4" role="group" aria-label="Default timeframe">
-                <button type="button" data-default-period="today" aria-pressed="true">Today</button>
-                <button type="button" data-default-period="week" aria-pressed="false">7 Days</button>
-                <button type="button" data-default-period="month" aria-pressed="false">Month</button>
-                <button type="button" data-default-period="year" aria-pressed="false">Year</button>
-              </div>
-            </div>
-            <div class="field">
-              <label>Default grouping on boot</label>
-              <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Default grouping">
-                <button type="button" data-default-group="project" aria-pressed="true">Project</button>
-                <button type="button" data-default-group="tag" aria-pressed="false">Tag</button>
-                <button type="button" data-default-group="task" aria-pressed="false">Task</button>
-              </div>
-            </div>
-            <div class="ti-form-grid-2">
-              <div class="field">
-                <label>Default project filter</label>
-                <div id="tiDefaultProjectWrap"></div>
-              </div>
-              <div class="field">
-                <label>Default tag filter</label>
-                <div id="tiDefaultTagWrap"></div>
-              </div>
-            </div>
-          </fieldset>
-          <fieldset class="stack" style="gap:10px">
-            <legend>Top Bar Behavior</legend>
-            <div class="field">
-              <label>Behavior while scrolling</label>
-              <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Top bar behavior">
-                <button type="button" data-topbar-mode="static" aria-pressed="false">Static</button>
-                <button type="button" data-topbar-mode="sticky" aria-pressed="true">Sticky</button>
-                <button type="button" data-topbar-mode="smart_hide" aria-pressed="false">Smart Hide</button>
-              </div>
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>Per-Project Weekly Targets (hours)</legend>
-            <div id="tiProjectGoalsList" class="stack" style="gap:6px"></div>
-          </fieldset>
-          <fieldset>
-            <legend>This Device</legend>
-            <div class="field">
-              <label for="tiDeviceLabelInput">Friendly device label (e.g. Laptop, Desktop, Phone)</label>
-              <input id="tiDeviceLabelInput" type="text" maxlength="32" placeholder="Optional label…" />
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>Live Chart Refresh</legend>
-            <div class="field">
-              <label for="tiHoverIdleSeconds">Force-refresh hovered chart after idle (seconds)</label>
-              <input id="tiHoverIdleSeconds" type="number" min="0" max="3600" step="10" />
-              <p class="field-hint">0 = wait until your mouse leaves the chart.</p>
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>Data & Backup</legend>
-            <div class="row" style="align-items:center; justify-content:space-between; gap:12px">
-              <p class="text-muted text-sm grow" style="margin:0">
-                Export JSON/CSV backups, import archives, roll up expired sessions, or configure note compression.
-              </p>
-              <button id="tiBackupBtn" type="button" class="ti-pill-btn btn-primary" style="white-space:nowrap; flex-shrink:0">
-                <span class="material-icons" aria-hidden="true">download</span>
-                Export & Backup
+          <div class="ti-settings-head-actions">
+            <div class="ti-settings-search">
+              <span class="material-icons" aria-hidden="true">search</span>
+              <input id="tiSettingsSearchInput" type="search" placeholder="Search settings…" aria-label="Search settings" />
+              <button id="tiSettingsSearchClear" type="button" class="ti-settings-search-clear hidden" aria-label="Clear search">
+                <span class="material-icons" aria-hidden="true">close</span>
               </button>
             </div>
-          </fieldset>
-          <div class="actions">
-            <button type="submit" class="btn-primary">Done</button>
           </div>
-        </form>
-      </dialog>
+          <button id="tiSettingsCloseBtn" type="button" class="ti-circle-btn" title="Close settings" aria-label="Close settings">
+            <span class="material-icons" aria-hidden="true">close</span>
+          </button>
+        </div>
 
-      <dialog id="tiBackupDialog" class="ti-dialog">
-        <div class="stack" style="gap:12px">
-          <div>
-            <h2 style="margin:0">Export & Backup</h2>
-            <p class="text-muted text-sm" style="margin:4px 0 0">
-              Archive raw sessions locally, manage retention, and control note compression.
-            </p>
-          </div>
-          <div id="tiBackupStats" class="ti-stat-chips"></div>
+        <div class="ti-settings-body">
+          <nav class="ti-settings-nav" role="tablist" aria-label="Settings sections">
+            <button type="button" class="ti-settings-nav-btn" role="tab" data-settings-tab="general" aria-selected="true">
+              <span class="material-icons" aria-hidden="true">tune</span>
+              General
+            </button>
+            <button type="button" class="ti-settings-nav-btn" role="tab" data-settings-tab="dashboard" aria-selected="false">
+              <span class="material-icons" aria-hidden="true">dashboard_customize</span>
+              Dashboard
+            </button>
+            <button type="button" class="ti-settings-nav-btn" role="tab" data-settings-tab="goals" aria-selected="false">
+              <span class="material-icons" aria-hidden="true">flag</span>
+              Goals
+            </button>
+            <button type="button" class="ti-settings-nav-btn" role="tab" data-settings-tab="power" aria-selected="false">
+              <span class="material-icons" aria-hidden="true">bolt</span>
+              Power &amp; Device
+              <span id="tiPowerTabWarnDot" class="ti-warn-dot hidden" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="ti-settings-nav-btn" role="tab" data-settings-tab="data" aria-selected="false">
+              <span class="material-icons" aria-hidden="true">backup</span>
+              Data &amp; Backup
+            </button>
+          </nav>
 
-          <div class="ti-modal-card">
-            <div class="ti-modal-card-title">Export</div>
-            <div class="ti-export-grid">
-              <button id="tiExportJsonBtn" type="button" class="ti-export-tile ti-export-tile--primary">
-                <span class="ti-export-tile-head">
-                  <span class="material-icons" aria-hidden="true">download</span>
-                  JSON Backup
+          <div class="ti-settings-pane">
+            <div id="tiSettingsSearchEmpty" class="ti-info-note hidden">
+              <span class="material-icons" aria-hidden="true">search_off</span>
+              <span>No settings match your search. Try keywords like <strong>heartbeat</strong>, <strong>gantt</strong>, <strong>habits</strong>, <strong>backup</strong>, or <strong>mobile</strong>.</span>
+            </div>
+            <!-- GENERAL -->
+            <section class="ti-settings-panel" data-settings-panel="general">
+              <div class="ti-settings-section-head">
+                <h3>General</h3>
+                <span class="ti-scope-pill">
+                  <span class="material-icons" aria-hidden="true">cloud_done</span>
+                  Synced
                 </span>
-                <span class="ti-export-tile-sub">Full sessions, habits, notes & summaries</span>
-              </button>
-              <button id="tiExportCsvBtn" type="button" class="ti-export-tile">
-                <span class="ti-export-tile-head">
-                  <span class="material-icons" aria-hidden="true">table_view</span>
-                  CSV Table
-                </span>
-                <span class="ti-export-tile-sub">Spreadsheet-ready session rows</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="ti-modal-card">
-            <div class="ti-modal-card-title">Import & Maintenance</div>
-            <div class="row" style="gap:8px">
-              <label class="ti-pill-btn ti-file-trigger" for="tiImportFile">
-                <span class="material-icons" aria-hidden="true">upload_file</span>
-                Import JSON Backup
-              </label>
-              <input id="tiImportFile" type="file" accept=".json,application/json" class="hidden" />
-              <button id="tiPruneBtn" type="button" class="ti-pill-btn">
-                <span class="material-icons" aria-hidden="true">auto_delete</span>
-                Roll up expired
-              </button>
-            </div>
-          </div>
-
-          <div class="ti-modal-card">
-            <div class="ti-modal-card-title">Note Compression</div>
-            <div id="tiNotesStorageSummary" class="text-muted text-sm"></div>
-            <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Note compression mode">
-              <button type="button" data-notes-mode="off" aria-pressed="false">Off</button>
-              <button type="button" data-notes-mode="after_days" aria-pressed="true">After N days</button>
-              <button type="button" data-notes-mode="always" aria-pressed="false">Always</button>
-            </div>
-            <div id="tiNotesDaysRow" class="field">
-              <label for="tiNotesDaysSlider">Keep uncompressed for recent days (daily rollover compresses older notes)</label>
-              <div class="ti-slider-row">
-                <input id="tiNotesDaysSlider" type="range" min="1" max="30" step="1" value="7" />
-                <input id="tiNotesDaysInput" type="number" min="1" max="3650" step="1" value="7" aria-label="Custom days" />
               </div>
-            </div>
-            <div class="row" style="gap:8px">
-              <button id="tiNotesApplyBtn" type="button" class="ti-pill-btn btn-primary">
-                <span class="material-icons" aria-hidden="true">compress</span>
-                Apply now
-              </button>
-              <button id="tiNotesEstimateBtn" type="button" class="ti-pill-btn">
-                <span class="material-icons" aria-hidden="true">calculate</span>
-                Estimate savings
-              </button>
-            </div>
-            <div id="tiNotesEstimateContainer" class="hidden"></div>
-          </div>
 
-          <div id="tiBackupMsg" class="text-sm"></div>
-          <div class="actions">
-            <button id="tiBackupCloseBtn" type="button" class="btn-text">Close</button>
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Startup Defaults</div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Default view on open</div>
+                    <div class="ti-setting-desc">Choose whether TimeQuantum opens on the charts dashboard (Overview), the editable session list (Activity), or your habit streaks and correlations (Habits).</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Default view">
+                    <button type="button" data-default-view="overview" aria-pressed="true">Overview</button>
+                    <button type="button" data-default-view="activity" aria-pressed="false">Activity</button>
+                    <button type="button" data-default-view="habits" aria-pressed="false">Habits</button>
+                  </div>
+                </div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Default timeframe</div>
+                    <div class="ti-setting-desc">Initial date range loaded when you open the plugin — pick Today for quick check-ins or 7 Days / Month for broader trends.</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-4" role="group" aria-label="Default timeframe">
+                    <button type="button" data-default-period="today" aria-pressed="true">Today</button>
+                    <button type="button" data-default-period="week" aria-pressed="false">7 Days</button>
+                    <button type="button" data-default-period="month" aria-pressed="false">Month</button>
+                    <button type="button" data-default-period="year" aria-pressed="false">Year</button>
+                  </div>
+                </div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Default grouping</div>
+                    <div class="ti-setting-desc">Controls how the Daily Focus bars, Breakdown donut, and Gantt colors organize your work across all devices (can be overridden per device in Dashboard).</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Default grouping">
+                    <button type="button" data-default-group="project" aria-pressed="true">Project</button>
+                    <button type="button" data-default-group="tag" aria-pressed="false">Tag</button>
+                    <button type="button" data-default-group="task" aria-pressed="false">Task</button>
+                  </div>
+                </div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Default filters</div>
+                    <div class="ti-setting-desc">Automatically narrow every chart and KPI to a specific project or tag at startup. Leave on "All" to see everything.</div>
+                  </div>
+                  <div class="ti-form-grid-2">
+                    <div class="field">
+                      <label>Project</label>
+                      <div id="tiDefaultProjectWrap"></div>
+                    </div>
+                    <div class="field">
+                      <label>Tag</label>
+                      <div id="tiDefaultTagWrap"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Interface &amp; Refresh</div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Top bar while scrolling</div>
+                    <div class="ti-setting-desc"><strong>Static</strong> stays at the top of the page. <strong>Sticky</strong> stays pinned as you scroll. <strong>Smart Hide</strong> tucks away when scrolling down and reappears as soon as you scroll up.</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Top bar behavior">
+                    <button type="button" data-topbar-mode="static" aria-pressed="false">Static</button>
+                    <button type="button" data-topbar-mode="sticky" aria-pressed="true">Sticky</button>
+                    <button type="button" data-topbar-mode="smart_hide" aria-pressed="false">Smart Hide</button>
+                  </div>
+                </div>
+                <div class="ti-setting-row">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Refresh hovered chart after idle</div>
+                    <div class="ti-setting-desc">Prevents tooltips from jumping under your mouse during live updates. After this many idle seconds, the pending refresh applies automatically (0 = wait until your mouse leaves).</div>
+                  </div>
+                  <div class="ti-goal-input-wrap">
+                    <input id="tiHoverIdleSeconds" type="number" min="0" max="3600" step="10" style="width:76px" />
+                    <span>s</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ti-info-note">
+                <span class="material-icons" aria-hidden="true">info</span>
+                <span>
+                  Tracking rules (daily focus goal, deep-work minutes, break gap, recurring grouping, timeline rounding, and raw retention) live in
+                  <strong>Super Productivity → Settings → Plugins → TimeQuantum</strong>.
+                </span>
+              </div>
+            </section>
+
+            <!-- DASHBOARD -->
+            <section class="ti-settings-panel hidden" data-settings-panel="dashboard">
+              <div class="ti-settings-section-head">
+                <h3>Dashboard</h3>
+                <span id="tiChartsScopeBadge" class="ti-scope-pill">
+                  <span class="material-icons" aria-hidden="true">cloud_done</span>
+                  Synced
+                </span>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">
+                  <span>Device Override</span>
+                  <span class="ti-scope-pill ti-scope-pill--local">
+                    <span class="material-icons" aria-hidden="true">devices</span>
+                    This device only
+                  </span>
+                </div>
+                <div class="ti-setting-row">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Use a custom chart list on this device</div>
+                    <div class="ti-setting-desc">When on, the chart switches below only affect this screen — useful for keeping a leaner dashboard on your phone or laptop without hiding charts on desktop.</div>
+                  </div>
+                  <label class="ti-switch">
+                    <input id="tiUseDeviceChartsCb" type="checkbox" />
+                    <span class="ti-switch-track"></span>
+                  </label>
+                </div>
+                <div id="tiDeviceChartPresets" class="ti-setting-row ti-setting-row--stack hidden">
+                  <div class="ti-setting-desc">Apply a starting set of charts for this device (you can still toggle individual charts below):</div>
+                  <div class="row" style="gap:6px; flex-wrap:wrap">
+                    <button type="button" class="ti-pill-btn" data-chart-preset="mobile">Mobile Essentials (8 + Habits)</button>
+                    <button type="button" class="ti-pill-btn" data-chart-preset="laptop">Laptop Balanced</button>
+                    <button type="button" class="ti-pill-btn" data-chart-preset="all">All Charts</button>
+                  </div>
+                </div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Default grouping on this device</div>
+                    <div class="ti-setting-desc">Choose "Inherit" to follow your synced default from General, or pin Project / Tag / Task specifically on this device.</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-4" role="group" aria-label="Device default grouping">
+                    <button type="button" data-device-group="inherit" aria-pressed="true">Inherit</button>
+                    <button type="button" data-device-group="project" aria-pressed="false">Project</button>
+                    <button type="button" data-device-group="tag" aria-pressed="false">Tag</button>
+                    <button type="button" data-device-group="task" aria-pressed="false">Task</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="tiChartToggles" class="stack" style="gap:12px"></div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">KPIs &amp; Features</div>
+                <div id="tiInsightToggles"></div>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Smart Coaching Callouts</div>
+                <div class="ti-setting-row">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Show smart coaching callouts</div>
+                    <div class="ti-setting-desc">Master switch for all insight banners shown above the charts. Turn off to hide them all at once, or expand below to pick individual ones.</div>
+                  </div>
+                  <label class="ti-switch">
+                    <input id="tiMasterCalloutsCb" type="checkbox" />
+                    <span class="ti-switch-track"></span>
+                  </label>
+                </div>
+                <details id="tiCalloutDetails" class="ti-subdetails">
+                  <summary>
+                    <span>Individual callouts</span>
+                    <span class="material-icons" aria-hidden="true">expand_more</span>
+                  </summary>
+                  <div id="tiCalloutToggles" class="ti-subdetails-body"></div>
+                </details>
+              </div>
+            </section>
+
+            <!-- GOALS -->
+            <section class="ti-settings-panel hidden" data-settings-panel="goals">
+              <div class="ti-settings-section-head">
+                <h3>Goals</h3>
+                <span class="ti-scope-pill">
+                  <span class="material-icons" aria-hidden="true">cloud_done</span>
+                  Synced
+                </span>
+              </div>
+
+              <div class="ti-info-note">
+                <span class="material-icons" aria-hidden="true">track_changes</span>
+                <span>
+                  Set optional weekly hour targets per project. TimeQuantum draws a mini progress bar under each project in the <strong>Breakdown</strong> card, automatically scaled to the selected timeframe (Today, 7 Days, Month, or Year).
+                </span>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Per-Project Weekly Targets</div>
+                <div id="tiProjectGoalsList"></div>
+              </div>
+
+              <div class="ti-info-note">
+                <span class="material-icons" aria-hidden="true">info</span>
+                <span>
+                  Your overall <strong>Daily Focus Goal</strong> (used as the horizontal target line on daily bars and Daily Goal History) is configured in
+                  <strong>Super Productivity → Settings → Plugins → TimeQuantum</strong>.
+                </span>
+              </div>
+            </section>
+
+            <!-- POWER & DEVICE -->
+            <section class="ti-settings-panel hidden" data-settings-panel="power">
+              <div class="ti-settings-section-head">
+                <h3>Power &amp; Device</h3>
+                <span class="ti-scope-pill ti-scope-pill--local">
+                  <span class="material-icons" aria-hidden="true">devices</span>
+                  This device only
+                </span>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Device Identity</div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Friendly device label</div>
+                    <div class="ti-setting-desc">Replaces the raw device ID on the <strong>Per-Device Breakdown</strong> chart and in JSON backups (e.g. Phone, Work Laptop, Home Desktop).</div>
+                  </div>
+                  <input id="tiDeviceLabelInput" type="text" maxlength="32" placeholder="Optional label…" />
+                </div>
+              </div>
+
+              <div class="stack" style="gap:8px">
+                <div class="ti-setting-desc" style="font-weight:600; text-transform:uppercase; letter-spacing:0.03em">Energy Presets</div>
+                <div class="ti-preset-cards" role="group" aria-label="Energy preset">
+                  <button type="button" class="ti-preset-card" data-power-preset="full" aria-pressed="true">
+                    <span class="ti-preset-card-head">
+                      <span class="material-icons" aria-hidden="true">speed</span>
+                      Full
+                    </span>
+                    <span class="ti-preset-card-desc">All background hooks enabled, 5m local crash-recovery checkpoint, live UI refresh, and animated full-resolution charts. Best on plugged-in desktops.</span>
+                  </button>
+                  <button type="button" class="ti-preset-card" data-power-preset="balanced" aria-pressed="false">
+                    <span class="ti-preset-card-head">
+                      <span class="material-icons" aria-hidden="true">battery_5_bar</span>
+                      Balanced
+                    </span>
+                    <span class="ti-preset-card-desc">10m local checkpoint, defers startup scans until you open TimeQuantum, lazy-loads charts on scroll, and disables animations. Ideal for laptops &amp; phones.</span>
+                  </button>
+                  <button type="button" class="ti-preset-card" data-power-preset="ultra" aria-pressed="false">
+                    <span class="ti-preset-card-head">
+                      <span class="material-icons" aria-hidden="true">battery_saver</span>
+                      Ultra-Low-Power
+                    </span>
+                    <span class="ti-preset-card-desc">Tracks start/stop sessions only — zero timers, no ACTION/task-event hooks, no notes sync, no live refresh, and 1× chart rendering for maximum battery life.</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="tiHookReloadWarn" class="ti-warn-banner hidden" role="alert">
+                <span class="material-icons" aria-hidden="true">warning_amber</span>
+                <span id="tiHookReloadWarnText"></span>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Display &amp; Rendering</div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">UI layout mode</div>
+                    <div class="ti-setting-desc"><strong>Auto</strong> uses the compact single-column mobile layout on screens under 720px. Force <strong>Desktop</strong> or <strong>Mobile</strong> anytime if you prefer one layout.</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="UI layout mode">
+                    <button type="button" data-layout-mode="auto" aria-pressed="true">Auto</button>
+                    <button type="button" data-layout-mode="desktop" aria-pressed="false">Desktop</button>
+                    <button type="button" data-layout-mode="mobile" aria-pressed="false">Mobile</button>
+                  </div>
+                </div>
+                <div id="tiDisplayPowerToggles"></div>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Background &amp; Tracking</div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Active-task heartbeat interval</div>
+                    <div class="ti-setting-desc">Saves a tiny crash-recovery checkpoint only while a task timer is actively running. Setting <strong>Off</strong> disables the only background timer (normal start/pause/switch tracking stays 100% intact; only force-kill recovery mid-task is skipped).</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-5" role="group" aria-label="Heartbeat interval">
+                    <button type="button" data-heartbeat-min="0" aria-pressed="false">Off</button>
+                    <button type="button" data-heartbeat-min="5" aria-pressed="true">5m</button>
+                    <button type="button" data-heartbeat-min="10" aria-pressed="false">10m</button>
+                    <button type="button" data-heartbeat-min="15" aria-pressed="false">15m</button>
+                    <button type="button" data-heartbeat-min="30" aria-pressed="false">30m</button>
+                  </div>
+                </div>
+                <div id="tiBackgroundPowerToggles"></div>
+              </div>
+            </section>
+
+            <!-- DATA & BACKUP -->
+            <section class="ti-settings-panel hidden" data-settings-panel="data">
+              <div class="ti-settings-section-head">
+                <h3>Data &amp; Backup</h3>
+                <span class="ti-scope-pill">
+                  <span class="material-icons" aria-hidden="true">cloud_done</span>
+                  All synced devices
+                </span>
+              </div>
+
+              <div id="tiBackupStats" class="ti-stat-chips"></div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Export</div>
+                <div class="stack" style="padding:14px; gap:10px">
+                  <div class="ti-setting-desc">Downloads merge data from <strong>every synced device</strong> (sessions, habits, notes, goals, completions, reschedules, recurring outcomes, and per-device labels).</div>
+                  <div class="ti-export-grid">
+                    <button id="tiExportJsonBtn" type="button" class="ti-export-tile ti-export-tile--primary">
+                      <span class="ti-export-tile-head">
+                        <span class="material-icons" aria-hidden="true">download</span>
+                        JSON Backup
+                      </span>
+                      <span class="ti-export-tile-sub">Complete restorable archive across all devices</span>
+                    </button>
+                    <button id="tiExportCsvBtn" type="button" class="ti-export-tile">
+                      <span class="ti-export-tile-head">
+                        <span class="material-icons" aria-hidden="true">table_view</span>
+                        CSV Table
+                      </span>
+                      <span class="ti-export-tile-sub">Spreadsheet-ready session rows for Excel / Sheets</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Import &amp; Maintenance</div>
+                <div class="stack" style="padding:14px; gap:10px">
+                  <div class="ti-setting-desc">Importing merges safely with deduplication (no duplicates created). <strong>Roll up expired</strong> folds raw sessions older than your retention window into compact monthly summaries while preserving all totals and histograms.</div>
+                  <div class="row" style="gap:8px; flex-wrap:wrap">
+                    <label class="ti-pill-btn ti-file-trigger" for="tiImportFile">
+                      <span class="material-icons" aria-hidden="true">upload_file</span>
+                      Import JSON Backup
+                    </label>
+                    <input id="tiImportFile" type="file" accept=".json,application/json" class="hidden" />
+                    <button id="tiPruneBtn" type="button" class="ti-pill-btn">
+                      <span class="material-icons" aria-hidden="true">auto_delete</span>
+                      Roll up expired
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Note Compression</div>
+                <div class="stack" style="padding:14px; gap:10px">
+                  <div class="ti-setting-desc">Keep recent task notes uncompressed for fast daily sync, and DEFLATE-compress older notes once per day to shrink synced storage.</div>
+                  <div id="tiNotesStorageSummary" class="text-muted text-sm"></div>
+                  <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Note compression mode">
+                    <button type="button" data-notes-mode="off" aria-pressed="false">Off</button>
+                    <button type="button" data-notes-mode="after_days" aria-pressed="true">After N days</button>
+                    <button type="button" data-notes-mode="always" aria-pressed="false">Always</button>
+                  </div>
+                  <div id="tiNotesDaysRow" class="field">
+                    <label for="tiNotesDaysSlider">Keep uncompressed for recent days (daily rollover compresses older notes)</label>
+                    <div class="ti-slider-row">
+                      <input id="tiNotesDaysSlider" type="range" min="1" max="30" step="1" value="7" />
+                      <input id="tiNotesDaysInput" type="number" min="1" max="3650" step="1" value="7" aria-label="Custom days" />
+                    </div>
+                  </div>
+                  <div class="row" style="gap:8px; flex-wrap:wrap">
+                    <button id="tiNotesApplyBtn" type="button" class="ti-pill-btn btn-primary">
+                      <span class="material-icons" aria-hidden="true">compress</span>
+                      Apply now
+                    </button>
+                    <button id="tiNotesEstimateBtn" type="button" class="ti-pill-btn">
+                      <span class="material-icons" aria-hidden="true">calculate</span>
+                      Estimate savings
+                    </button>
+                  </div>
+                  <div id="tiNotesEstimateContainer" class="hidden"></div>
+                </div>
+              </div>
+
+              <div id="tiBackupMsg" class="text-sm"></div>
+            </section>
           </div>
         </div>
       </dialog>

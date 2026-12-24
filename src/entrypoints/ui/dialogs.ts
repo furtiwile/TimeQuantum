@@ -32,8 +32,27 @@ import { sendHostMessage } from './hostClient';
 import { createCustomSelect, CustomSelectController } from './customControls';
 import { syncTopBarMode } from './toolbar';
 
+type SettingsTabId = 'general' | 'dashboard' | 'goals' | 'power' | 'data';
+
+interface ToggleDef {
+  key: keyof VisualToggles;
+  title: string;
+  desc: string;
+}
+
+interface ChartGroupDef {
+  label: string;
+  items: ReadonlyArray<ToggleDef>;
+}
+
 let defaultProjSelect: CustomSelectController | null = null;
 let defaultTagSelect: CustomSelectController | null = null;
+let activeSettingsTab: SettingsTabId = 'general';
+let refreshDataTabFn: ((snap: HostSnapshot | null) => void) | null = null;
+let deviceSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let idleSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let customizeBackdropWired = false;
+let settingsTabsWired = false;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -41,49 +60,77 @@ function formatBytes(bytes: number): string {
   return kb < 1024 ? `${kb.toFixed(1)} KB` : `${(kb / 1024).toFixed(2)} MB`;
 }
 
-export const CHART_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> = [
-  ['showChartGantt', 'Daily / 7-day Gantt timeline'],
-  ['showChartDailyBars', 'Stacked daily bar chart (with goal line)'],
-  ['showChartFocusRatio', 'Focus ratio donut (deep / shallow / break / idle)'],
-  ['showChartTopTasks', 'Breakdown donut & ranked list'],
-  ['showChartWeeklyTrend', 'Last 12 weeks trend'],
-  ['showChartFocusTrend', 'Focus vs. fragmentation trend line'],
-  ['showChartFatigueCurve', 'Break timing & fatigue curve'],
-  ['showChartWorkdayDrift', 'Start/end workday drift'],
-  ['showChartHistograms', 'Session & break length histograms'],
-  ['showChartHourHeatmap', 'Hour-of-day productivity heatmap'],
-  ['showChartEstimateAccuracy', 'Estimate vs. actual accuracy'],
-  ['showChartMonthCalendar', 'Monthly calendar heatmap (Month tab)'],
-  ['showChartYearOverview', 'Year overview (Year tab)'],
-  ['showChartHabits', 'Habits & focus correlation'],
-  ['showChartVelocity', 'Task completion & velocity'],
-  ['showChartTagTrend', 'Historical tag breakdown'],
-  ['showChartReschedule', 'Reschedules & recurring tasks'],
-  ['showChartGoalHistory', 'Daily goal history'],
-  ['showChartDeviceBreakdown', 'Per-device breakdown'],
-  ['showChartPlanAdherence', 'Plan adherence'],
+export const CHART_GROUPS: ReadonlyArray<ChartGroupDef> = [
+  {
+    label: 'Timelines & Daily',
+    items: [
+      { key: 'showChartGantt', title: 'Timeline (Gantt)', desc: 'Shows each work block, break, and idle span on a clock axis so you can see exactly when you focused during Today or the last 7 days.' },
+      { key: 'showChartDailyBars', title: 'Daily Focus Bars', desc: 'Stacked bar chart of total tracked work per day, colored by Project, Tag, or Task, with your daily focus goal line overlaid.' },
+      { key: 'showChartMonthCalendar', title: 'Monthly Calendar Heatmap', desc: 'Day-by-day color intensity grid shown on the Month tab to spot strong weeks, gaps, and rest days.' },
+      { key: 'showChartYearOverview', title: 'Year Overview', desc: '12-month bar totals plus a full-year GitHub-style calendar heatmap shown on the Year tab.' },
+    ],
+  },
+  {
+    label: 'Focus & Patterns',
+    items: [
+      { key: 'showChartFocusRatio', title: 'Focus Ratio', desc: 'Donut split between Deep Work (at or above your deep-work threshold), Shallow Work, Breaks, and discarded Idle time.' },
+      { key: 'showChartTopTasks', title: 'Breakdown', desc: 'Ranked list and donut showing where your time went, grouped by Project, Tag, or Task (with weekly target bars if set).' },
+      { key: 'showChartHistograms', title: 'Session & Break Lengths', desc: 'Distribution histograms showing how long your focus blocks and breaks usually last.' },
+      { key: 'showChartFatigueCurve', title: 'Break Timing & Fatigue Curve', desc: 'Plots average session length by hour of day and compares break recovery after deep vs. shallow blocks.' },
+      { key: 'showChartWorkdayDrift', title: 'Workday Start / End Drift', desc: 'Tracks when you start and finish each day over time, with configurable reference lines (avg, median, p25/p75, or earliest/latest).' },
+      { key: 'showChartHourHeatmap', title: 'Hour-of-Day Heatmap', desc: 'Highlights which hours across the day consistently produce your highest focused minutes.' },
+    ],
+  },
+  {
+    label: 'Trends & Habits',
+    items: [
+      { key: 'showChartWeeklyTrend', title: 'Last 12 Weeks', desc: 'Long-term weekly focus totals compared against your weekly target (daily goal × workdays).' },
+      { key: 'showChartFocusTrend', title: 'Focus vs. Fragmentation Trend', desc: 'Tracks deep-work percentage, average session length, and context switches per hour over time.' },
+      { key: 'showChartHabits', title: 'Habits & Focus Correlation', desc: 'Displays habit streaks, clickable day heatmaps, and how much more or less you focus on active vs. inactive habit days.' },
+    ],
+  },
+  {
+    label: 'Planning & Telemetry',
+    items: [
+      { key: 'showChartEstimateAccuracy', title: 'Estimate vs. Actual Accuracy', desc: 'Compares your planned task time estimates against actual tracked time to calibrate future estimates.' },
+      { key: 'showChartVelocity', title: 'Task Completion & Velocity', desc: 'Shows how many tasks you complete each day and your average creation-to-completion cycle time.' },
+      { key: 'showChartGoalHistory', title: 'Daily Goal History', desc: 'Records which past days hit your daily focus goal snapshot (even if you later change your goal) plus streaks.' },
+      { key: 'showChartPlanAdherence', title: 'Plan Adherence', desc: 'Snapshots tasks planned for today once per day and compares planned completions against unplanned work.' },
+      { key: 'showChartReschedule', title: 'Reschedules & Recurring Tasks', desc: 'Counts tasks pushed to later days plus recurring task outcomes (done, skipped/"won\'t do", or auto-replaced missed).' },
+      { key: 'showChartTagTrend', title: 'Historical Tag Breakdown', desc: 'Tracks time per tag using frozen tag snapshots so renaming or removing tags later never rewrites history.' },
+      { key: 'showChartDeviceBreakdown', title: 'Per-Device Breakdown', desc: 'Splits tracked focus time across your synced devices using the friendly labels set in Power & Device.' },
+    ],
+  },
+];
+
+export const CHART_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> = CHART_GROUPS.flatMap((g) =>
+  g.items.map((item) => [item.key, item.title] as [keyof VisualToggles, string]),
+);
+
+const KPI_FEATURE_DEFS: ReadonlyArray<ToggleDef> = [
+  { key: 'showInsightContextSwitches', title: 'Context-switch counter', desc: 'Shows total task switches and average switches per focused hour in the KPI row.' },
+  { key: 'showInsightDeepWork', title: 'Deep-work & longest session KPI', desc: 'Displays the percentage of time spent in deep-work blocks and your longest uninterrupted session.' },
+  { key: 'showInsightPeriodComparison', title: 'Period-over-period delta', desc: 'Adds green/red % change badges comparing the current range to the previous matching period.' },
+  { key: 'showInsightWorkdaySpan', title: 'Workday span & consistency', desc: 'Shows your average start–end workday hours and a 0–100 schedule consistency score.' },
+  { key: 'showFeatureSessionSplitMerge', title: 'Session split & merge controls', desc: 'Adds "Split in half" in the Edit Entry dialog and a merge button between adjacent Activity log rows.' },
+  { key: 'showFeatureProjectGoals', title: 'Per-project weekly target bars', desc: 'Shows mini goal progress bars under projects inside the Breakdown list (configure targets in Goals).' },
+  { key: 'showFeatureComparePeriods', title: 'Compare two periods button', desc: 'Shows the side-by-side period comparison icon in the top bar.' },
+];
+
+const CALLOUT_TOGGLE_DEFS: ReadonlyArray<ToggleDef> = [
+  { key: 'showCalloutFragmentedFocus', title: 'Fragmented focus / strong deep work', desc: 'Highlights days with strong deep-work ratio (60%+) or warns when most time is fragmented into short blocks.' },
+  { key: 'showCalloutLongStretch', title: 'Long stretch without break', desc: 'Alerts when a single session or back-to-back run goes long without a pause.' },
+  { key: 'showCalloutHighSwitching', title: 'High context switching', desc: 'Flags periods where rapid task switching may be hurting sustained focus.' },
+  { key: 'showCalloutPeakWindow', title: 'Peak focus window', desc: 'Calls out the clock window where you accumulate the most focused minutes.' },
+  { key: 'showCalloutBestDeepWindow', title: 'Best deep-work window', desc: 'Identifies the time of day that produces your longest uninterrupted deep-work sessions.' },
+  { key: 'showCalloutInterruptedTask', title: 'Interrupted task alert', desc: 'Highlights tasks repeatedly paused early or switched away from.' },
 ];
 
 export const INSIGHT_TOGGLE_DEFS: ReadonlyArray<[keyof VisualToggles, string]> = [
-  ['showInsightContextSwitches', 'Context-switch counter'],
-  ['showInsightDeepWork', 'Deep-work & longest session KPI'],
-  ['showInsightCallouts', 'Smart coaching callouts (all)'],
-  ['showCalloutFragmentedFocus', 'Callout: fragmented focus / deep work'],
-  ['showCalloutLongStretch', 'Callout: long stretch without break'],
-  ['showCalloutHighSwitching', 'Callout: high context switching'],
-  ['showCalloutPeakWindow', 'Callout: peak focus window'],
-  ['showCalloutBestDeepWindow', 'Callout: best deep-work window'],
-  ['showCalloutInterruptedTask', 'Callout: interrupted task alert'],
-  ['showInsightPeriodComparison', 'Period-over-period delta'],
-  ['showInsightWorkdaySpan', 'Workday span & consistency'],
-  ['showFeatureSessionSplitMerge', 'Session split & merge controls'],
-  ['showFeatureProjectGoals', 'Per-project weekly target bars'],
-  ['showFeatureComparePeriods', 'Compare two periods button'],
-];
-
-let deviceSaveTimer: ReturnType<typeof setTimeout> | null = null;
-let idleSaveTimer: ReturnType<typeof setTimeout> | null = null;
-let customizeBackdropWired = false;
+  ...KPI_FEATURE_DEFS,
+  { key: 'showInsightCallouts' as keyof VisualToggles, title: 'Smart coaching callouts (all)', desc: '' },
+  ...CALLOUT_TOGGLE_DEFS,
+].map((item): [keyof VisualToggles, string] => [item.key, item.title]);
 
 type PowerBoolKey =
   | 'localOnlyHeartbeat'
@@ -96,17 +143,148 @@ type PowerBoolKey =
   | 'disableChartAnimations'
   | 'capChartDpr';
 
-const POWER_TOGGLE_DEFS: ReadonlyArray<[PowerBoolKey, string]> = [
-  ['localOnlyHeartbeat', 'Local-only heartbeat checkpoint (zero sync writes while tracking)'],
-  ['deferMaintenanceToUiOpen', 'Defer startup & daily scans until TimeQuantum opens'],
-  ['enableActionHook', 'Track breaks & reschedules in background (ACTION hook)'],
-  ['enableTaskEventHooks', 'Track task completions & recurring skips in background'],
-  ['syncNotesOnDevice', 'Sync & compress task notes on this device'],
-  ['liveUiRefresh', 'Live auto-refresh while dashboard is open'],
-  ['lazyMountCharts', 'Lazy-load charts on scroll'],
-  ['disableChartAnimations', 'Disable chart animations'],
-  ['capChartDpr', 'Cap chart resolution to 1× (saves GPU/battery)'],
+const DISPLAY_POWER_DEFS: ReadonlyArray<{ key: PowerBoolKey; title: string; desc: string }> = [
+  { key: 'lazyMountCharts', title: 'Lazy-load charts on scroll', desc: 'Defers creating ECharts canvases until a card approaches the viewport. Significantly cuts initial open time and memory on phones and laptops.' },
+  { key: 'disableChartAnimations', title: 'Disable chart animations', desc: 'Renders charts immediately without transition frames for snappier switches and lower GPU/CPU draw.' },
+  { key: 'capChartDpr', title: 'Cap chart resolution to 1×', desc: 'Draws canvases at 1× pixel density instead of 2×–3× Retina scaling (4×–9× fewer pixels per chart — major GPU & battery win).' },
+  { key: 'liveUiRefresh', title: 'Live auto-refresh while open', desc: 'Ticks the active timer banner every 15s and auto-refreshes when SP data changes. Turn off to refresh manually via the Refresh button.' },
 ];
+
+const BACKGROUND_POWER_DEFS: ReadonlyArray<{ key: PowerBoolKey; title: string; desc: string }> = [
+  { key: 'localOnlyHeartbeat', title: 'Local-only heartbeat checkpoint', desc: 'Writes only a ~150B local checkpoint instead of stringifying, gzipping, and syncing your entire history while a timer is running.' },
+  { key: 'deferMaintenanceToUiOpen', title: 'Defer startup & daily scans', desc: 'Skips cold-start archive, habits, telemetry, and rollup scans until you open TimeQuantum — keeps app boot fast on mobile and laptops.' },
+  { key: 'enableActionHook', title: 'Track breaks & reschedules (ACTION hook)', desc: 'Biggest idle battery win when turned off. Loses explicit SP break clicks and real-time reschedules; derived break gaps between sessions still work.' },
+  { key: 'enableTaskEventHooks', title: 'Track completions & recurring skips', desc: 'Records task completion velocity and recurring "won\'t do" deletions immediately. Session tracking and time totals stay unaffected when off.' },
+  { key: 'syncNotesOnDevice', title: 'Sync & compress task notes here', desc: 'When off, this device skips loading and DEFLATE-compressing task notes. Notes edited here still sync normally from your other devices.' },
+];
+
+function createSwitchRow(
+  title: string,
+  desc: string,
+  checked: boolean,
+  onChange: (next: boolean) => void,
+): HTMLElement {
+  const row = el('div', 'ti-setting-row');
+  const info = el('div', 'ti-setting-info');
+  info.append(el('div', 'ti-setting-title', title));
+  if (desc) info.append(el('div', 'ti-setting-desc', desc));
+
+  const sw = el('label', 'ti-switch');
+  const cb = el('input');
+  cb.type = 'checkbox';
+  cb.checked = checked;
+  cb.setAttribute('aria-label', title);
+  cb.addEventListener('change', () => onChange(cb.checked));
+  sw.append(cb, el('span', 'ti-switch-track'));
+
+  row.append(info, sw);
+  return row;
+}
+
+let searchWired = false;
+
+function clearSearchClasses(dialog: HTMLElement): void {
+  dialog.querySelectorAll('.ti-search-hidden').forEach((node) => node.classList.remove('ti-search-hidden'));
+}
+
+function applySettingsSearch(query: string, getSnapshot: () => HostSnapshot | null): void {
+  const q = query.trim().toLowerCase();
+  const dialog = $('tiCustomizeDialog');
+  const clearBtn = $('tiSettingsSearchClear');
+  const emptyEl = $('tiSettingsSearchEmpty');
+
+  clearSearchClasses(dialog);
+  clearBtn.classList.toggle('hidden', q.length === 0);
+
+  if (!q) {
+    emptyEl.classList.add('hidden');
+    selectSettingsTab(activeSettingsTab, getSnapshot);
+    return;
+  }
+
+  let matchedPanels = 0;
+  document.querySelectorAll<HTMLElement>('[data-settings-panel]').forEach((panel) => {
+    let panelMatch = false;
+
+    panel.querySelectorAll<HTMLElement>('.ti-setting-card').forEach((card) => {
+      const headText = (card.querySelector('.ti-setting-card-head')?.textContent || '').toLowerCase();
+      const headMatches = headText.includes(q);
+      const rows = Array.from(card.querySelectorAll<HTMLElement>('.ti-setting-row'));
+
+      if (rows.length === 0) {
+        const match = (card.textContent || '').toLowerCase().includes(q);
+        card.classList.toggle('ti-search-hidden', !match);
+        if (match) panelMatch = true;
+        return;
+      }
+
+      let anyRowMatch = false;
+      for (const row of rows) {
+        const match = headMatches || (row.textContent || '').toLowerCase().includes(q);
+        row.classList.toggle('ti-search-hidden', !match);
+        if (match) anyRowMatch = true;
+      }
+      card.classList.toggle('ti-search-hidden', !anyRowMatch);
+      if (anyRowMatch) {
+        panelMatch = true;
+        const details = card.querySelector<HTMLDetailsElement>('.ti-subdetails');
+        if (details && details.querySelector('.ti-setting-row:not(.ti-search-hidden)')) {
+          details.open = true;
+        }
+      }
+    });
+
+    panel.querySelectorAll<HTMLElement>('.ti-preset-cards').forEach((grid) => {
+      const cards = Array.from(grid.querySelectorAll<HTMLElement>('.ti-preset-card'));
+      let anyPreset = false;
+      for (const pc of cards) {
+        const match = (pc.textContent || '').toLowerCase().includes(q);
+        pc.classList.toggle('ti-search-hidden', !match);
+        if (match) anyPreset = true;
+      }
+      const wrapper = grid.parentElement;
+      if (wrapper && wrapper !== panel) {
+        wrapper.classList.toggle('ti-search-hidden', !anyPreset);
+      } else {
+        grid.classList.toggle('ti-search-hidden', !anyPreset);
+      }
+      if (anyPreset) panelMatch = true;
+    });
+
+    panel.querySelectorAll<HTMLElement>(':scope > .ti-info-note').forEach((note) => {
+      const match = (note.textContent || '').toLowerCase().includes(q);
+      note.classList.toggle('ti-search-hidden', !match);
+      if (match) panelMatch = true;
+    });
+
+    panel.querySelectorAll<HTMLElement>(':scope > .ti-stat-chips, :scope > .ti-warn-banner').forEach((elItem) => {
+      elItem.classList.toggle('ti-search-hidden', !(elItem.textContent || '').toLowerCase().includes(q));
+    });
+
+    panel.classList.toggle('hidden', !panelMatch);
+    if (panelMatch) {
+      matchedPanels += 1;
+      if (panel.dataset.settingsPanel === 'data') {
+        refreshDataTabFn?.(getSnapshot());
+      }
+    }
+  });
+
+  emptyEl.classList.toggle('hidden', matchedPanels > 0);
+}
+
+function selectSettingsTab(tab: SettingsTabId, getSnapshot: () => HostSnapshot | null): void {
+  activeSettingsTab = tab;
+  document.querySelectorAll<HTMLButtonElement>('[data-settings-tab]').forEach((btn) => {
+    btn.setAttribute('aria-selected', String(btn.dataset.settingsTab === tab));
+  });
+  document.querySelectorAll<HTMLElement>('[data-settings-panel]').forEach((panel) => {
+    panel.classList.toggle('hidden', panel.dataset.settingsPanel !== tab);
+  });
+  if (tab === 'data') {
+    refreshDataTabFn?.(getSnapshot());
+  }
+}
 
 export function openCustomizeDialog(
   getSnapshot: () => HostSnapshot | null,
@@ -119,11 +297,55 @@ export function openCustomizeDialog(
   const snap = getSnapshot();
   if (!snap) return;
 
+  const dialog = $<HTMLDialogElement>('tiCustomizeDialog');
+  if (!customizeBackdropWired) {
+    customizeBackdropWired = true;
+    dialog.addEventListener('click', (e) => {
+      if (e.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      const inside =
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom;
+      if (!inside) dialog.close();
+    });
+    $('tiSettingsCloseBtn').addEventListener('click', () => dialog.close());
+  }
+
+  if (!settingsTabsWired) {
+    settingsTabsWired = true;
+    document.querySelectorAll<HTMLButtonElement>('[data-settings-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const searchInput = $<HTMLInputElement>('tiSettingsSearchInput');
+        if (searchInput.value) {
+          searchInput.value = '';
+          clearSearchClasses(dialog);
+          $('tiSettingsSearchClear').classList.add('hidden');
+          $('tiSettingsSearchEmpty').classList.add('hidden');
+        }
+        selectSettingsTab(btn.dataset.settingsTab as SettingsTabId, getSnapshot);
+      });
+    });
+  }
+
+  if (!searchWired) {
+    searchWired = true;
+    const searchInput = $<HTMLInputElement>('tiSettingsSearchInput');
+    const clearBtn = $('tiSettingsSearchClear');
+    searchInput.addEventListener('input', () => applySettingsSearch(searchInput.value, getSnapshot));
+    clearBtn.addEventListener('click', () => {
+      searchInput.value = '';
+      applySettingsSearch('', getSnapshot);
+      searchInput.focus();
+    });
+  }
+
   const persistPower = async (nextPower: DevicePowerPrefs) => {
     const cur = getSnapshot();
     if (cur) cur.powerPrefs = nextPower;
     syncPowerUi();
-    renderChartToggleList();
+    renderChartGroups();
     try {
       const res = await sendHostMessage<{ ok: boolean; snapshot: HostSnapshot }>({
         type: 'saveDevicePowerPrefs',
@@ -136,77 +358,135 @@ export function openCustomizeDialog(
     }
   };
 
-  const renderChartToggleList = () => {
+  const setScopeBadge = (isLocal: boolean) => {
+    const badge = $('tiChartsScopeBadge');
+    badge.classList.toggle('ti-scope-pill--local', isLocal);
+    badge.replaceChildren(
+      el('span', 'material-icons', isLocal ? 'devices' : 'cloud_done'),
+      document.createTextNode(isLocal ? 'This device only' : 'Synced'),
+    );
+  };
+
+  const renderChartGroups = () => {
     const cur = getSnapshot();
     if (!cur) return;
     const isLocal = cur.powerPrefs.useDeviceChartOverrides;
     const effective = resolveEffectiveToggles(cur.prefs.toggles, cur.powerPrefs);
-    $('tiChartsScopeBadge').classList.toggle('hidden', !isLocal);
-    const container = $('tiChartToggles');
-    container.replaceChildren();
-    for (const [key, label] of CHART_TOGGLE_DEFS) {
-      const wrap = el('label');
-      const cb = el('input');
-      cb.type = 'checkbox';
-      cb.checked = effective[key];
-      cb.addEventListener('change', () => {
+    setScopeBadge(isLocal);
+
+    const host = $('tiChartToggles');
+    host.replaceChildren();
+    for (const group of CHART_GROUPS) {
+      const card = el('div', 'ti-setting-card');
+      const head = el('div', 'ti-setting-card-head');
+      head.append(el('span', '', group.label));
+
+      const actions = el('div', 'ti-group-actions');
+      const setAll = (val: boolean) => {
         const latest = getSnapshot();
         if (!latest) return;
         if (latest.powerPrefs.useDeviceChartOverrides) {
-          const nextPower: DevicePowerPrefs = {
-            ...latest.powerPrefs,
-            preset: 'custom',
-            deviceChartToggles: { ...latest.powerPrefs.deviceChartToggles, [key]: cb.checked },
-          };
-          void persistPower(nextPower);
+          const patch: Partial<VisualToggles> = { ...latest.powerPrefs.deviceChartToggles };
+          for (const item of group.items) patch[item.key] = val;
+          void persistPower({ ...latest.powerPrefs, preset: 'custom', deviceChartToggles: patch });
         } else {
-          latest.prefs.toggles[key] = cb.checked;
+          for (const item of group.items) latest.prefs.toggles[item.key] = val;
           onChange();
+          renderChartGroups();
           void onSavePrefs();
         }
-      });
-      wrap.append(cb, document.createTextNode(label));
-      container.append(wrap);
+      };
+      const allBtn = el('button', 'ti-link-btn', 'All');
+      allBtn.type = 'button';
+      allBtn.addEventListener('click', () => setAll(true));
+      const noneBtn = el('button', 'ti-link-btn', 'None');
+      noneBtn.type = 'button';
+      noneBtn.addEventListener('click', () => setAll(false));
+      actions.append(allBtn, noneBtn);
+      head.append(actions);
+      card.append(head);
+
+      for (const item of group.items) {
+        card.append(
+          createSwitchRow(item.title, item.desc, effective[item.key], (checked) => {
+            const latest = getSnapshot();
+            if (!latest) return;
+            if (latest.powerPrefs.useDeviceChartOverrides) {
+              void persistPower({
+                ...latest.powerPrefs,
+                preset: 'custom',
+                deviceChartToggles: { ...latest.powerPrefs.deviceChartToggles, [item.key]: checked },
+              });
+            } else {
+              latest.prefs.toggles[item.key] = checked;
+              onChange();
+              void onSavePrefs();
+            }
+          }),
+        );
+      }
+      host.append(card);
     }
   };
 
-  const fillInsights = () => {
-    const container = $('tiInsightToggles');
-    container.replaceChildren();
-    for (const [key, label] of INSIGHT_TOGGLE_DEFS) {
-      const wrap = el('label');
-      const cb = el('input');
-      cb.type = 'checkbox';
-      cb.checked = snap.prefs.toggles[key];
-      cb.addEventListener('change', () => {
-        const cur = getSnapshot();
-        if (!cur) return;
-        cur.prefs.toggles[key] = cb.checked;
-        onChange();
-        void onSavePrefs();
-      });
-      wrap.append(cb, document.createTextNode(label));
-      container.append(wrap);
-    }
-  };
-
-  const renderPowerToggleList = () => {
+  const renderInsightsAndCallouts = () => {
     const cur = getSnapshot();
     if (!cur) return;
-    const host = $('tiPowerToggles');
+    const insightHost = $('tiInsightToggles');
+    insightHost.replaceChildren();
+    for (const item of KPI_FEATURE_DEFS) {
+      insightHost.append(
+        createSwitchRow(item.title, item.desc, cur.prefs.toggles[item.key], (checked) => {
+          const latest = getSnapshot();
+          if (!latest) return;
+          latest.prefs.toggles[item.key] = checked;
+          onChange();
+          void onSavePrefs();
+        }),
+      );
+    }
+
+    const masterCb = $<HTMLInputElement>('tiMasterCalloutsCb');
+    const details = $<HTMLDetailsElement>('tiCalloutDetails');
+    masterCb.checked = cur.prefs.toggles.showInsightCallouts;
+    details.classList.toggle('ti-subdetails--dimmed', !masterCb.checked);
+    masterCb.onchange = () => {
+      const latest = getSnapshot();
+      if (!latest) return;
+      latest.prefs.toggles.showInsightCallouts = masterCb.checked;
+      details.classList.toggle('ti-subdetails--dimmed', !masterCb.checked);
+      onChange();
+      void onSavePrefs();
+    };
+
+    const calloutHost = $('tiCalloutToggles');
+    calloutHost.replaceChildren();
+    for (const item of CALLOUT_TOGGLE_DEFS) {
+      calloutHost.append(
+        createSwitchRow(item.title, item.desc, cur.prefs.toggles[item.key], (checked) => {
+          const latest = getSnapshot();
+          if (!latest) return;
+          latest.prefs.toggles[item.key] = checked;
+          onChange();
+          void onSavePrefs();
+        }),
+      );
+    }
+  };
+
+  const renderPowerRows = (hostId: string, defs: ReadonlyArray<{ key: PowerBoolKey; title: string; desc: string }>) => {
+    const cur = getSnapshot();
+    if (!cur) return;
+    const host = $(hostId);
     host.replaceChildren();
-    for (const [key, label] of POWER_TOGGLE_DEFS) {
-      const wrap = el('label');
-      const cb = el('input');
-      cb.type = 'checkbox';
-      cb.checked = cur.powerPrefs[key];
-      cb.addEventListener('change', () => {
-        const latest = getSnapshot();
-        if (!latest) return;
-        void persistPower({ ...latest.powerPrefs, preset: 'custom', [key]: cb.checked });
-      });
-      wrap.append(cb, document.createTextNode(label));
-      host.append(wrap);
+    for (const item of defs) {
+      host.append(
+        createSwitchRow(item.title, item.desc, cur.powerPrefs[item.key], (checked) => {
+          const latest = getSnapshot();
+          if (!latest) return;
+          void persistPower({ ...latest.powerPrefs, preset: 'custom', [item.key]: checked });
+        }),
+      );
     }
   };
 
@@ -228,19 +508,20 @@ export function openCustomizeDialog(
     });
     $<HTMLInputElement>('tiUseDeviceChartsCb').checked = pp.useDeviceChartOverrides;
     $('tiDeviceChartPresets').classList.toggle('hidden', !pp.useDeviceChartOverrides);
-    $('tiChartsScopeBadge').classList.toggle('hidden', !pp.useDeviceChartOverrides);
+    setScopeBadge(pp.useDeviceChartOverrides);
 
     const pending = hasPendingHookDetach(pp, cur.registeredHooks);
-    const warnBox = $('tiHookReloadWarn');
-    const warnText = $('tiHookReloadWarnText');
-    warnBox.classList.toggle('hidden', !pending.any);
+    $('tiHookReloadWarn').classList.toggle('hidden', !pending.any);
+    $('tiPowerTabWarnDot').classList.toggle('hidden', !pending.any);
     if (pending.any) {
       const names: string[] = [];
       if (pending.action) names.push('ACTION hook');
       if (pending.taskEvents) names.push('Task completion/delete hooks');
-      warnText.textContent = `${names.join(' and ')} muted now — reload the app/plugin to fully detach from Super Productivity for zero bridge overhead.`;
+      $('tiHookReloadWarnText').textContent = `${names.join(' and ')} muted now — reload the app/plugin to fully detach from Super Productivity for zero bridge overhead.`;
     }
-    renderPowerToggleList();
+
+    renderPowerRows('tiDisplayPowerToggles', DISPLAY_POWER_DEFS);
+    renderPowerRows('tiBackgroundPowerToggles', BACKGROUND_POWER_DEFS);
   };
 
   const isNarrow = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 720;
@@ -316,10 +597,6 @@ export function openCustomizeDialog(
       });
     };
   });
-
-  syncPowerUi();
-  renderChartToggleList();
-  fillInsights();
 
   const syncBootButtons = () => {
     const cur = getSnapshot();
@@ -416,28 +693,12 @@ export function openCustomizeDialog(
     void onSavePrefs();
   });
 
-  const dialog = $<HTMLDialogElement>('tiCustomizeDialog');
-  if (!customizeBackdropWired) {
-    customizeBackdropWired = true;
-    dialog.addEventListener('click', (e) => {
-      if (e.target !== dialog) return;
-      const rect = dialog.getBoundingClientRect();
-      const inside =
-        e.clientX >= rect.left &&
-        e.clientX <= rect.right &&
-        e.clientY >= rect.top &&
-        e.clientY <= rect.bottom;
-      if (!inside) dialog.close();
-    });
-  }
-
   const idleInput = $<HTMLInputElement>('tiHoverIdleSeconds');
   idleInput.value = String(snap.prefs.hoverIdleRefreshSeconds);
   const saveIdle = () => {
     const cur = getSnapshot();
     if (!cur) return;
-    const clamped = clampHoverIdleSeconds(Number(idleInput.value));
-    cur.prefs.hoverIdleRefreshSeconds = clamped;
+    cur.prefs.hoverIdleRefreshSeconds = clampHoverIdleSeconds(Number(idleInput.value));
     void onSavePrefs();
   };
   idleInput.oninput = () => {
@@ -474,33 +735,52 @@ export function openCustomizeDialog(
 
   const goalsHost = $('tiProjectGoalsList');
   goalsHost.replaceChildren();
-  for (const p of spData?.projects || []) {
-    const row = el('div', 'row');
-    row.style.alignItems = 'center';
-    row.style.justifyContent = 'space-between';
-    const lbl = el('span', 'text-sm', p.title || p.id);
-    const input = el('input');
-    input.type = 'number';
-    input.min = '0';
-    input.max = '168';
-    input.step = '0.5';
-    input.placeholder = '0h';
-    input.style.width = '88px';
-    input.value = snap.prefs.projectWeeklyGoals?.[p.id] ? String(snap.prefs.projectWeeklyGoals[p.id]) : '';
-    input.onchange = () => {
-      const cur = getSnapshot();
-      if (!cur) return;
-      const val = Number(input.value);
-      if (!cur.prefs.projectWeeklyGoals) cur.prefs.projectWeeklyGoals = {};
-      if (Number.isFinite(val) && val > 0) cur.prefs.projectWeeklyGoals[p.id] = val;
-      else delete cur.prefs.projectWeeklyGoals[p.id];
-      onChange();
-      void onSavePrefs();
-    };
-    row.append(lbl, input);
-    goalsHost.append(row);
+  const projects = spData?.projects || [];
+  if (projects.length === 0) {
+    const empty = el('div', 'ti-setting-row');
+    empty.append(el('span', 'text-muted text-sm', 'No projects found yet. Create projects in Super Productivity to set weekly targets.'));
+    goalsHost.append(empty);
+  } else {
+    for (const p of projects) {
+      const row = el('div', 'ti-setting-row');
+      const nameWrap = el('span', 'ti-goal-name');
+      const dot = el('span', 'ti-breakdown-dot');
+      dot.style.background = colorForKey(p.id, p.theme?.primary);
+      nameWrap.append(dot, el('span', '', p.title || p.id));
+
+      const inputWrap = el('span', 'ti-goal-input-wrap');
+      const input = el('input');
+      input.type = 'number';
+      input.min = '0';
+      input.max = '168';
+      input.step = '0.5';
+      input.placeholder = '0';
+      input.style.width = '76px';
+      input.value = snap.prefs.projectWeeklyGoals?.[p.id] ? String(snap.prefs.projectWeeklyGoals[p.id]) : '';
+      input.onchange = () => {
+        const cur = getSnapshot();
+        if (!cur) return;
+        const val = Number(input.value);
+        if (!cur.prefs.projectWeeklyGoals) cur.prefs.projectWeeklyGoals = {};
+        if (Number.isFinite(val) && val > 0) cur.prefs.projectWeeklyGoals[p.id] = val;
+        else delete cur.prefs.projectWeeklyGoals[p.id];
+        onChange();
+        void onSavePrefs();
+      };
+      inputWrap.append(input, el('span', '', 'h / wk'));
+      row.append(nameWrap, inputWrap);
+      goalsHost.append(row);
+    }
   }
 
+  syncPowerUi();
+  renderChartGroups();
+  renderInsightsAndCallouts();
+  $<HTMLInputElement>('tiSettingsSearchInput').value = '';
+  clearSearchClasses(dialog);
+  $('tiSettingsSearchClear').classList.add('hidden');
+  $('tiSettingsSearchEmpty').classList.add('hidden');
+  selectSettingsTab(activeSettingsTab, getSnapshot);
   dialog.showModal();
 }
 
@@ -517,10 +797,8 @@ export function wireBackupDialog(
       btn.setAttribute('aria-pressed', btn.dataset.notesMode === draftMode ? 'true' : 'false');
     });
     $('tiNotesDaysRow').classList.toggle('hidden', draftMode !== 'after_days');
-    const slider = $<HTMLInputElement>('tiNotesDaysSlider');
-    const num = $<HTMLInputElement>('tiNotesDaysInput');
-    slider.value = String(Math.min(30, draftDays));
-    num.value = String(draftDays);
+    $<HTMLInputElement>('tiNotesDaysSlider').value = String(Math.min(30, draftDays));
+    $<HTMLInputElement>('tiNotesDaysInput').value = String(draftDays);
   };
 
   const renderBackupStatsAndNotes = (snap: HostSnapshot | null) => {
@@ -554,8 +832,7 @@ export function wireBackupDialog(
     }
   };
 
-  $('tiBackupBtn').addEventListener('click', () => {
-    const snap = getSnapshot();
+  refreshDataTabFn = (snap) => {
     renderBackupStatsAndNotes(snap);
     if (snap) {
       draftMode = normalizeNotesCompressionMode(snap.prefs.notesCompressionMode);
@@ -565,9 +842,7 @@ export function wireBackupDialog(
     $('tiNotesEstimateContainer').classList.add('hidden');
     $('tiNotesEstimateContainer').replaceChildren();
     $('tiBackupMsg').textContent = '';
-    $<HTMLDialogElement>('tiBackupDialog').showModal();
-  });
-  $('tiBackupCloseBtn').addEventListener('click', () => $<HTMLDialogElement>('tiBackupDialog').close());
+  };
 
   document.querySelectorAll<HTMLButtonElement>('[data-notes-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -687,6 +962,7 @@ export function wireBackupDialog(
         payload: parseBackupJson(await file.text()),
       });
       onSnapshotUpdated(res.snapshot);
+      renderBackupStatsAndNotes(res.snapshot);
       $('tiBackupMsg').textContent = `Imported! Added ${res.addedSessions} new session(s) after deduplication.`;
     } catch (err) {
       $('tiBackupMsg').textContent = `Import failed: ${String(err)}`;
@@ -699,6 +975,7 @@ export function wireBackupDialog(
     try {
       const res = await sendHostMessage<{ ok: boolean; rolledUp: number; snapshot: HostSnapshot }>({ type: 'pruneNow' });
       onSnapshotUpdated(res.snapshot);
+      renderBackupStatsAndNotes(res.snapshot);
       $('tiBackupMsg').textContent = `Rolled up ${res.rolledUp} expired session(s) into monthly summaries.`;
     } catch (err) {
       $('tiBackupMsg').textContent = `Rollup failed: ${String(err)}`;

@@ -662,7 +662,7 @@ function subscribeDataChanged(): void {
         dirtyWhileHidden = true;
         return;
       }
-      if ($<HTMLDialogElement>('tiCustomizeDialog').open || $<HTMLDialogElement>('tiBackupDialog').open) return;
+      if ($<HTMLDialogElement>('tiCustomizeDialog').open) return;
       lastRefreshAt = Date.now();
       void fetchAllData(true);
     };
