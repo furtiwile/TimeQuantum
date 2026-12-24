@@ -7,6 +7,8 @@ import {
   deleteSessionFromBlob,
   findAvailableTimeSlots,
   findDayGaps,
+  mergeSessionsInBlob,
+  splitSessionInBlob,
   upsertManualSession,
 } from '../src/application/tracking/sessionEditor';
 
@@ -102,4 +104,70 @@ test('findAvailableTimeSlots returns before-first, open gap, and after-last slot
   const emptyDay = findAvailableTimeSlots([], '2026-12-21', 0, nowMs);
   assert.equal(emptyDay.length, 1);
   assert.equal(emptyDay[0].kind, 'after');
+});
+
+test('splitSessionInBlob splits cleanly with optional gap and rejects invalid splits', () => {
+  const blob = createEmptyDeviceBlob('dev1');
+  const start = 1766300000;
+  const tuple = upsertManualSession(blob, {
+    startSec: start,
+    durationSec: 3600,
+    taskId: 't1',
+    title: 'Long Work',
+    projectId: 'p1',
+    projectTitle: 'Proj',
+    kind: SESSION_KIND.WORK,
+  });
+  const key = sessionKey(tuple);
+
+  assert.equal(splitSessionInBlob(blob, 'missing:key', start + 1800), false);
+  assert.equal(splitSessionInBlob(blob, key, start + 30), false); // too close to start
+  assert.equal(splitSessionInBlob(blob, key, start + 3570), false); // too close to end
+
+  assert.equal(splitSessionInBlob(blob, key, start + 1800, 300), true);
+  assert.equal(blob.sessions.length, 2);
+  const sorted = [...blob.sessions].sort((a, b) => a[0] - b[0]);
+  assert.equal(sorted[0][1], 1800);
+  assert.equal(sorted[1][0], start + 2100);
+  assert.equal(sorted[1][1], 1500);
+});
+
+test('mergeSessionsInBlob merges matching task/kind sessions and rejects mismatches', () => {
+  const blob = createEmptyDeviceBlob('dev1');
+  const s1 = upsertManualSession(blob, {
+    startSec: 1766300000,
+    durationSec: 1200,
+    taskId: 't1',
+    title: 'Focus',
+    projectId: 'p1',
+    projectTitle: 'Proj',
+    kind: SESSION_KIND.WORK,
+  });
+  const s2 = upsertManualSession(blob, {
+    startSec: 1766301500,
+    durationSec: 1800,
+    taskId: 't1',
+    title: 'Focus',
+    projectId: 'p1',
+    projectTitle: 'Proj',
+    kind: SESSION_KIND.WORK,
+  });
+  const sOther = upsertManualSession(blob, {
+    startSec: 1766304000,
+    durationSec: 600,
+    taskId: 't2',
+    title: 'Other',
+    projectId: 'p1',
+    projectTitle: 'Proj',
+    kind: SESSION_KIND.WORK,
+  });
+
+  assert.equal(mergeSessionsInBlob(blob, 'missing', sessionKey(s1)), false);
+  assert.equal(mergeSessionsInBlob(blob, sessionKey(s1), sessionKey(sOther)), false);
+  assert.equal(mergeSessionsInBlob(blob, sessionKey(s1), sessionKey(s2)), true);
+  assert.equal(blob.sessions.length, 2);
+  const merged = blob.sessions.find((s) => s[2] === 't1');
+  assert.ok(merged);
+  assert.equal(merged[0], 1766300000);
+  assert.equal(merged[1], 3300);
 });

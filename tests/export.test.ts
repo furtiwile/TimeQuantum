@@ -19,6 +19,49 @@ test('serializeBackupJson and parseBackupJson validate schema & sessions', () =>
   assert.throws(() => parseBackupJson('{"schema":1}'), /missing sessions array/);
 });
 
+test('parseBackupJson sanitizes and filters malformed optional telemetry collections', () => {
+  const raw = JSON.stringify({
+    schema: 1,
+    exportedAt: '2026-12-24T12:00:00.000Z',
+    pluginVersion: '0.2.0',
+    sessions: [
+      [1766300000, 1800, 't1', 'p1', 0],
+      ['bad', 1800, 't2', 'p1', 0],
+    ],
+    taskTags: { t1: ['a', '', 123], t2: 'not-array' },
+    dailyGoals: { '2026-12-24': 240.4, '2026-12-23': -10, '2026-12-22': 'bad' },
+    planSnapshots: { '2026-12-24': ['t1', 't1', 5] },
+    completions: [[1766300000, 't1', 'p1', 60, 60, 1766290000], ['bad']],
+    reschedules: [[1766300000, 't1', 'p1', '2026-12-22', '2026-12-23'], [123]],
+    recurringEvents: [
+      ['2026-12-24', 'r1', 0],
+      ['2026-12-24', 'r2', 99],
+    ],
+    deviceBuckets: [
+      { deviceId: 'd1', label: 'Desk', sessions: [[1766300000, 600, 't1', 'p1', 0]] },
+      { deviceId: 'd2', sessions: [] },
+      { label: 'MissingId', sessions: [] },
+    ],
+    pendingRecurring: {
+      ok: { taskId: 'tr1', repeatCfgId: 'r1', dueDay: '2026-12-24', title: 'Standup' },
+      noTitle: { taskId: 'tr2', repeatCfgId: 'r2', dueDay: '2026-12-24' },
+      bad: { taskId: 123 },
+    },
+  });
+  const parsed = parseBackupJson(raw);
+  assert.equal(parsed.sessions.length, 1);
+  assert.deepEqual(parsed.taskTags, { t1: ['a'] });
+  assert.deepEqual(parsed.dailyGoals, { '2026-12-24': 240 });
+  assert.deepEqual(parsed.planSnapshots, { '2026-12-24': ['t1'] });
+  assert.equal(parsed.completions?.length, 1);
+  assert.equal(parsed.reschedules?.length, 1);
+  assert.equal(parsed.recurringEvents?.length, 1);
+  assert.equal(parsed.deviceBuckets?.length, 2);
+  assert.equal(parsed.deviceBuckets?.[1].label, 'd2');
+  assert.equal(parsed.pendingRecurring?.noTitle.title, 'r2');
+  assert.equal(parsed.pendingRecurring?.bad, undefined);
+});
+
 test('buildSessionsCsv escapes commas/quotes and labels work, break, and idle rows', () => {
   const sessions: SessionTuple[] = [
     [1766300000, 1800, 't1', 'p1', 0],

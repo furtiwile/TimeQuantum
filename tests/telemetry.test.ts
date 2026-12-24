@@ -118,3 +118,49 @@ test('telemetryAnalytics computes all 6 views accurately', () => {
   const plan = buildPlanAdherenceData(store, days, 0);
   assert.equal(plan.adherencePct, 50);
 });
+
+test('reconcilePendingRecurring handles completed, live, new open, and archived recurring tasks', () => {
+  const blob = createEmptyDeviceBlob('dev1');
+  blob.pendingRecurring = {
+    doneArchived: { taskId: 'tArch', repeatCfgId: 'rArch', dueDay: '2026-12-20', title: 'Old Review' },
+    stillOpen: { taskId: 'tOpen', repeatCfgId: 'rOpen', dueDay: '2026-12-21', title: 'Still Here' },
+    vanishedPast: { taskId: 'tGone', repeatCfgId: 'rGone', dueDay: '2026-12-20', title: 'Auto Deleted' },
+  };
+  const openTasks = [
+    { id: 'tOpen', repeatCfgId: 'rOpen', dueDay: '2026-12-21', title: 'Still Here', isDone: false },
+    { id: 'tNew', repeatCfgId: 'rNew', dueDay: '2026-12-22', title: 'New Habit', isDone: false },
+    { id: 'tNewDone', repeatCfgId: 'rDone', dueDay: '2026-12-22', title: 'Done Today', isDone: true },
+  ];
+  const archivedTasks = [
+    { id: 'tArch', repeatCfgId: 'rArch', dueDay: '2026-12-20', isDone: true, doneOn: Date.UTC(2026, 11, 20, 18, 0) },
+  ];
+
+  const changed = reconcilePendingRecurring(
+    blob,
+    openTasks,
+    archivedTasks,
+    { rNew: { id: 'rNew', title: 'New Habit' } },
+    '2026-12-22',
+  );
+  assert.equal(changed, true);
+  assert.ok(blob.recurringEvents?.some((e) => e[0] === '2026-12-20' && e[1] === 'rArch' && e[2] === RECURRING_OUTCOME.DONE));
+  assert.ok(blob.recurringEvents?.some((e) => e[0] === '2026-12-20' && e[1] === 'rGone' && e[2] === RECURRING_OUTCOME.MISSED));
+  assert.ok(blob.recurringEvents?.some((e) => e[0] === '2026-12-22' && e[1] === 'rDone' && e[2] === RECURRING_OUTCOME.DONE));
+  assert.ok(blob.pendingRecurring?.tOpen);
+  assert.ok(blob.pendingRecurring?.tNew);
+  assert.equal(blob.pendingRecurring?.tArch, undefined);
+  assert.equal(blob.pendingRecurring?.tGone, undefined);
+  assert.equal(blob.pendingRecurring?.tNewDone, undefined);
+});
+
+test('telemetryTracker handles empty/invalid inputs cleanly', () => {
+  const blob = createEmptyDeviceBlob('dev1');
+  assert.equal(recordDailyGoalSnapshot(blob, '', 360), false);
+  assert.equal(recordDailyGoalSnapshot(blob, '2026-12-22', 0), false);
+  assert.equal(recordTaskCompletion(blob, { id: '' }, Date.now(), '2026-12-22'), false);
+  assert.equal(recordRescheduleIfLater(blob, 't1', 'p1', null, '2026-12-23', Date.now()), false);
+  assert.equal(recordRescheduleIfLater(blob, 't1', 'p1', '2026-12-22', '2026-12-22', Date.now()), false);
+  assert.equal(recordRecurringOutcome(blob, '', 'r1', 'Title', RECURRING_OUTCOME.DONE), false);
+  assert.equal(snapshotDailyPlan(blob, [], '2026-12-22'), false);
+  assert.equal(snapshotDailyPlan(blob, [{ id: 't1', dueDay: '2026-12-22', isDone: false }], ''), false);
+});

@@ -528,3 +528,45 @@ test('computes habit streaks, stopwatch conversion, tombstones, isEnabled, and f
   assert.equal(res.charts.habits.items.some((h) => h.title === 'Exercise' && h.isEnabled), true);
   assert.equal(res.charts.habits.items.some((h) => h.title === 'Meditation' && !h.isEnabled), true);
 });
+
+test('groupRecurringTasks merges recurring instances when enabled and splits them when disabled', () => {
+  const s1: SessionTuple = [Math.floor(new Date(2026, 11, 20, 9, 0).getTime() / 1000), 1800, 'r1', 'p1', 0];
+  const s2: SessionTuple = [Math.floor(new Date(2026, 11, 21, 9, 0).getTime() / 1000), 1200, 'r2', 'p1', 0];
+  const store = makeStore([s1, s2], {
+    taskTitles: { r1: 'Daily Standup', r2: 'Daily Standup' },
+    recurringTitles: { cfg_standup: 'Standup (Recurring)' },
+  });
+  const sp = {
+    tasks: [
+      { id: 'r1', title: 'Daily Standup', projectId: 'p1', repeatCfgId: 'cfg_standup' },
+      { id: 'r2', title: 'Daily Standup', projectId: 'p1', repeatCfgId: 'cfg_standup' },
+    ],
+    archivedTasks: [],
+    projects: [{ id: 'p1', title: 'Alpha' }],
+    tags: [],
+  };
+
+  const grouped = computeAnalytics(store, sp, { ...DEFAULT_CONFIG, groupRecurringTasks: true }, {
+    tab: 'week',
+    anchorDay: '2026-12-21',
+    groupBy: 'task',
+    selectedProjectId: 'all',
+    selectedTagId: 'all',
+    startOfNextDayDiffMs: 0,
+    nowMs: new Date(2026, 11, 21, 12, 0).getTime(),
+  });
+  assert.equal(grouped.charts.topTasks.items.length, 1);
+  assert.equal(grouped.charts.topTasks.items[0].label, 'Standup (Recurring)');
+  assert.equal(grouped.charts.topTasks.items[0].totalMin, 50);
+
+  const separate = computeAnalytics(store, sp, { ...DEFAULT_CONFIG, groupRecurringTasks: false }, {
+    tab: 'week',
+    anchorDay: '2026-12-21',
+    groupBy: 'task',
+    selectedProjectId: 'all',
+    selectedTagId: 'all',
+    startOfNextDayDiffMs: 0,
+    nowMs: new Date(2026, 11, 21, 12, 0).getTime(),
+  });
+  assert.equal(separate.charts.topTasks.items.length, 2);
+});

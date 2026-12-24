@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_CONFIG, DEFAULT_PREFS, DEFAULT_TOGGLES, STORAGE_KEYS, SessionTuple } from '../src/domain/types';
+import { DEFAULT_CONFIG, DEFAULT_PREFS, DEFAULT_TOGGLES, RECURRING_OUTCOME, STORAGE_KEYS, SessionTuple } from '../src/domain/types';
 import type { DeviceStoragePort } from '../src/domain/interfaces';
 import {
   MOBILE_ESSENTIALS_TOGGLES,
@@ -357,4 +357,114 @@ test('createPowerPreset, normalizeDevicePowerPrefs, resolveEffectiveToggles, and
     hasPendingHookDetach(ultra, { actionHook: true, taskEventHooks: true }),
     { action: true, taskEvents: true, any: true },
   );
+});
+
+test('full backup round-trip preserves all telemetry fields, pendingRecurring, and recurring outcome precedence', () => {
+  const blob = createEmptyDeviceBlob('dev1');
+  blob.recurringEvents = [
+    ['2026-12-20', 'rc1', RECURRING_OUTCOME.MISSED],
+    ['2026-12-21', 'rc1', RECURRING_OUTCOME.DONE],
+  ];
+  const s: SessionTuple = [1766300000, 1800, 't1', 'p1', 0];
+  const payload = buildBackupPayload(
+    {
+      sessions: [s],
+      summaries: {},
+      taskTitles: { t1: 'Standup' },
+      projectTitles: { p1: 'Team' },
+      taskParents: {},
+      taskTags: { t1: ['tag1'] },
+      tagTitles: { tag1: 'meeting' },
+      dailyGoals: { '2026-12-21': 300 },
+      completions: [[1766301800, 't1', 'p1', 1800_000, 1800_000, 1766300000]],
+      reschedules: [[1766300100, 't1', 'p1', '2026-12-20', '2026-12-21']],
+      recurringEvents: [
+        ['2026-12-20', 'rc1', RECURRING_OUTCOME.SKIPPED],
+        ['2026-12-21', 'rc1', RECURRING_OUTCOME.MISSED],
+      ],
+      recurringTitles: { rc1: 'Daily Standup' },
+      pendingRecurring: { t2: { taskId: 't2', repeatCfgId: 'rc1', dueDay: '2026-12-24', title: 'Daily Standup' } },
+      planSnapshots: { '2026-12-24': ['t1', 't2'] },
+      deviceBuckets: [{ deviceId: 'dev2', label: 'Phone', sessions: [s] }],
+      ownDeviceId: 'dev1',
+      ownDeviceLabel: 'Laptop',
+      taskNotes: { t1: 'Sync note' },
+      habits: {},
+      deletedHabitIds: [],
+      deletedSessionKeys: [],
+      activeSession: null,
+      deviceCount: 2,
+      pendingRollupCount: 0,
+      oldestSessionMonth: '2026-12',
+    },
+    1766300000 * 1000,
+  );
+
+  const result = mergeBackupIntoBlob(blob, payload);
+  assert.equal(result.addedSessions, 1);
+  assert.deepEqual(blob.taskTags?.t1, ['tag1']);
+  assert.equal(blob.tagTitles?.tag1, 'meeting');
+  assert.equal(blob.dailyGoals?.['2026-12-21'], 300);
+  assert.equal(blob.completions?.length, 1);
+  assert.equal(blob.reschedules?.length, 1);
+  assert.equal(blob.recurringTitles?.rc1, 'Daily Standup');
+  assert.equal(blob.pendingRecurring?.t2?.dueDay, '2026-12-24');
+  assert.deepEqual(blob.planSnapshots?.['2026-12-24'], ['t1', 't2']);
+
+  // SKIPPED beats MISSED, DONE stays above MISSED
+  const rc20 = blob.recurringEvents?.find((e) => e[0] === '2026-12-20');
+  const rc21 = blob.recurringEvents?.find((e) => e[0] === '2026-12-21');
+  assert.equal(rc20?.[2], RECURRING_OUTCOME.SKIPPED);
+  assert.equal(rc21?.[2], RECURRING_OUTCOME.DONE);
+});
+
+test('loadMergedStore skips remote notes when includeNotes is false and deduplicates remote note keys', async () => {
+  const remoteArchiveKey = `${STORAGE_KEYS.NOTES_KEY_PREFIX}dev2`;
+  const remoteRecentKey = `${STORAGE_KEYS.NOTES_RECENT_KEY_PREFIX}dev2`;
+  const loadCounts = new Map<string, number>();
+  const baseBackend = createMemoryBackend({
+    [remoteArchiveKey]: JSON.stringify({ tOld: 'Archive note' }),
+    [remoteRecentKey]: JSON.stringify({ tNew: 'Recent note' }),
+  });
+  const countingBackend: DeviceStoragePort = {
+    ...baseBackend,
+    loadSyncedData: async (key) => {
+      const k = key || '';
+      loadCounts.set(k, (loadCounts.get(k) || 0) + 1);
+      return baseBackend.loadSyncedData(key);
+    },
+  };
+
+  const ownBlob = createEmptyDeviceBlob('dev1');
+  const withoutNotes = await loadMergedStore(
+    countingBackend,
+    'dev1',
+    ownBlob,
+    DEFAULT_CONFIG,
+    1766300000 * 1000,
+    0,
+    { tOwn: 'Local' },
+    undefined,
+    false,
+  );
+  assert.deepEqual(withoutNotes.taskNotes, { tOwn: 'Local' });
+  assert.equal(loadCounts.get(remoteArchiveKey) ?? 0, 0);
+  assert.equal(loadCounts.get(remoteRecentKey) ?? 0, 0);
+
+  const withNotes = await loadMergedStore(
+    countingBackend,
+    'dev1',
+    ownBlob,
+    DEFAULT_CONFIG,
+    1766300000 * 1000,
+    0,
+    { tOwn: 'Local' },
+    undefined,
+    true,
+  );
+  assert.equal(withNotes.taskNotes.tOld, 'Archive note');
+  assert.equal(withNotes.taskNotes.tNew, 'Recent note');
+  assert.equal(withNotes.taskNotes.tOwn, 'Local');
+  assert.equal(loadCounts.get(remoteArchiveKey), 1);
+  assert.equal(loadCounts.get(remoteRecentKey), 1);
 });

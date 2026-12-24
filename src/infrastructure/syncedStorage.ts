@@ -147,9 +147,12 @@ export async function loadMergedNotes(
       }
     };
     try {
-      const allKeys = await backend.listSyncedDataKeys(STORAGE_KEYS.NOTES_KEY_PREFIX);
+      const [archiveKeys, recentKeys] = await Promise.all([
+        backend.listSyncedDataKeys(STORAGE_KEYS.NOTES_KEY_PREFIX),
+        backend.listSyncedDataKeys(STORAGE_KEYS.NOTES_RECENT_KEY_PREFIX),
+      ]);
       const uniqueKeys = Array.from(
-        new Set(allKeys.filter((k) => k !== ownArchiveKey && k !== ownRecentKey)),
+        new Set([...archiveKeys, ...recentKeys].filter((k) => k !== ownArchiveKey && k !== ownRecentKey)),
       );
       const loaded = await Promise.all(uniqueKeys.map(readKey));
       for (const parsed of loaded) {
