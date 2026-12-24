@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_CONFIG, DEFAULT_PREFS, STORAGE_KEYS, SessionTuple } from '../src/domain/types';
+import { DEFAULT_CONFIG, DEFAULT_PREFS, DEFAULT_TOGGLES, STORAGE_KEYS, SessionTuple } from '../src/domain/types';
 import type { DeviceStoragePort } from '../src/domain/interfaces';
 import {
+  MOBILE_ESSENTIALS_TOGGLES,
   bucketIndex,
   createEmptyDeviceBlob,
+  createPowerPreset,
+  hasPendingHookDetach,
   isValidSessionTuple,
   normalizeConfig,
+  normalizeDevicePowerPrefs,
   normalizePrefs,
   parseDeviceBlob,
+  resolveEffectiveToggles,
   sanitizeStringArray,
   sanitizeStringMap,
 } from '../src/domain/config';
@@ -284,4 +289,68 @@ test('habit deletion, restoration, disabled cleanup, and tombstone merge', () =>
   assert.equal(blob.habits.hDisabled, undefined);
   assert.deepEqual(blob.deletedHabitIds, ['hDisabled']);
   assert.equal(deleteDisabledHabitsFromBlob(blob), 0);
+});
+
+test('createPowerPreset, normalizeDevicePowerPrefs, resolveEffectiveToggles, and hasPendingHookDetach', () => {
+  const full = createPowerPreset('full', false);
+  assert.equal(full.heartbeatMinutes, 5);
+  assert.equal(full.enableActionHook, true);
+  assert.equal(full.lazyMountCharts, false);
+  assert.equal(full.useDeviceChartOverrides, false);
+
+  const balancedMobile = createPowerPreset('balanced', true);
+  assert.equal(balancedMobile.heartbeatMinutes, 10);
+  assert.equal(balancedMobile.deferMaintenanceToUiOpen, true);
+  assert.equal(balancedMobile.capChartDpr, true);
+  assert.equal(balancedMobile.useDeviceChartOverrides, true);
+  assert.equal(balancedMobile.deviceDefaultGroupBy, 'task');
+  assert.equal(balancedMobile.deviceChartToggles.showChartGantt, true);
+  assert.equal(balancedMobile.deviceChartToggles.showChartPlanAdherence, false);
+
+  const ultra = createPowerPreset('ultra', true);
+  assert.equal(ultra.heartbeatMinutes, 0);
+  assert.equal(ultra.enableActionHook, false);
+  assert.equal(ultra.enableTaskEventHooks, false);
+  assert.equal(ultra.syncNotesOnDevice, false);
+  assert.equal(ultra.layoutMode, 'mobile');
+
+  const normalized = normalizeDevicePowerPrefs(
+    {
+      preset: 'custom',
+      layoutMode: 'invalid',
+      heartbeatMinutes: 99,
+      deviceDefaultGroupBy: 'invalid',
+      enableActionHook: false,
+      deviceChartToggles: { showChartGantt: false, showChartVelocity: 'yes' as unknown as boolean },
+    },
+    true,
+  );
+  assert.equal(normalized.preset, 'custom');
+  assert.equal(normalized.layoutMode, 'auto');
+  assert.equal(normalized.heartbeatMinutes, 10);
+  assert.equal(normalized.deviceDefaultGroupBy, 'task');
+  assert.equal(normalized.enableActionHook, false);
+  assert.deepEqual(normalized.deviceChartToggles, { showChartGantt: false });
+
+  const synced = { ...DEFAULT_TOGGLES, showChartVelocity: true, showChartGantt: true };
+  assert.equal(resolveEffectiveToggles(synced, full).showChartVelocity, true);
+  const effectiveMobile = resolveEffectiveToggles(synced, {
+    ...balancedMobile,
+    deviceChartToggles: { ...MOBILE_ESSENTIALS_TOGGLES },
+  });
+  assert.equal(effectiveMobile.showChartGantt, true);
+  assert.equal(effectiveMobile.showChartVelocity, false);
+
+  assert.deepEqual(
+    hasPendingHookDetach(ultra, { actionHook: false, taskEventHooks: false }),
+    { action: false, taskEvents: false, any: false },
+  );
+  assert.deepEqual(
+    hasPendingHookDetach(ultra, { actionHook: true, taskEventHooks: false }),
+    { action: true, taskEvents: false, any: true },
+  );
+  assert.deepEqual(
+    hasPendingHookDetach(ultra, { actionHook: true, taskEventHooks: true }),
+    { action: true, taskEvents: true, any: true },
+  );
 });

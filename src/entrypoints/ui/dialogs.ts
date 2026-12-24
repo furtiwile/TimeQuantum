@@ -1,20 +1,30 @@
 import {
   BackupPayload,
   BootView,
+  DEFAULT_TOGGLES,
+  DeviceLayoutMode,
+  DevicePowerPrefs,
   GroupByMode,
+  HeartbeatIntervalMinutes,
   HostSnapshot,
   NotesCompressionMode,
   NotesStorageEstimateReport,
+  PowerPresetId,
   RangePeriod,
   TopBarMode,
   VisualToggles,
 } from '../../domain/types';
 import type { FileDownloadPort, SpDataInput } from '../../domain/interfaces';
 import {
+  LAPTOP_ESSENTIALS_TOGGLES,
+  MOBILE_ESSENTIALS_TOGGLES,
   clampHoverIdleSeconds,
   clampNotesCompressionDays,
   colorForKey,
+  createPowerPreset,
+  hasPendingHookDetach,
   normalizeNotesCompressionMode,
+  resolveEffectiveToggles,
 } from '../../domain/config';
 import { buildSessionsCsv, parseBackupJson, serializeBackupJson } from '../../application/exportService';
 import { $, el } from './dom';
@@ -75,20 +85,95 @@ let deviceSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let idleSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let customizeBackdropWired = false;
 
+type PowerBoolKey =
+  | 'localOnlyHeartbeat'
+  | 'deferMaintenanceToUiOpen'
+  | 'enableActionHook'
+  | 'enableTaskEventHooks'
+  | 'syncNotesOnDevice'
+  | 'liveUiRefresh'
+  | 'lazyMountCharts'
+  | 'disableChartAnimations'
+  | 'capChartDpr';
+
+const POWER_TOGGLE_DEFS: ReadonlyArray<[PowerBoolKey, string]> = [
+  ['localOnlyHeartbeat', 'Local-only heartbeat checkpoint (zero sync writes while tracking)'],
+  ['deferMaintenanceToUiOpen', 'Defer startup & daily scans until TimeQuantum opens'],
+  ['enableActionHook', 'Track breaks & reschedules in background (ACTION hook)'],
+  ['enableTaskEventHooks', 'Track task completions & recurring skips in background'],
+  ['syncNotesOnDevice', 'Sync & compress task notes on this device'],
+  ['liveUiRefresh', 'Live auto-refresh while dashboard is open'],
+  ['lazyMountCharts', 'Lazy-load charts on scroll'],
+  ['disableChartAnimations', 'Disable chart animations'],
+  ['capChartDpr', 'Cap chart resolution to 1× (saves GPU/battery)'],
+];
+
 export function openCustomizeDialog(
   getSnapshot: () => HostSnapshot | null,
   onChange: () => void,
   onSavePrefs: () => Promise<void>,
   spData: SpDataInput | null = null,
   onDeviceLabelSaved?: (next: HostSnapshot) => void,
+  onPowerPrefsSaved?: (next: HostSnapshot) => void,
 ): void {
   const snap = getSnapshot();
   if (!snap) return;
 
-  const fill = (containerId: string, defs: ReadonlyArray<[keyof VisualToggles, string]>) => {
-    const container = $(containerId);
+  const persistPower = async (nextPower: DevicePowerPrefs) => {
+    const cur = getSnapshot();
+    if (cur) cur.powerPrefs = nextPower;
+    syncPowerUi();
+    renderChartToggleList();
+    try {
+      const res = await sendHostMessage<{ ok: boolean; snapshot: HostSnapshot }>({
+        type: 'saveDevicePowerPrefs',
+        powerPrefs: nextPower,
+      });
+      onPowerPrefsSaved?.(res.snapshot);
+      syncPowerUi();
+    } catch {
+      onChange();
+    }
+  };
+
+  const renderChartToggleList = () => {
+    const cur = getSnapshot();
+    if (!cur) return;
+    const isLocal = cur.powerPrefs.useDeviceChartOverrides;
+    const effective = resolveEffectiveToggles(cur.prefs.toggles, cur.powerPrefs);
+    $('tiChartsScopeBadge').classList.toggle('hidden', !isLocal);
+    const container = $('tiChartToggles');
     container.replaceChildren();
-    for (const [key, label] of defs) {
+    for (const [key, label] of CHART_TOGGLE_DEFS) {
+      const wrap = el('label');
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.checked = effective[key];
+      cb.addEventListener('change', () => {
+        const latest = getSnapshot();
+        if (!latest) return;
+        if (latest.powerPrefs.useDeviceChartOverrides) {
+          const nextPower: DevicePowerPrefs = {
+            ...latest.powerPrefs,
+            preset: 'custom',
+            deviceChartToggles: { ...latest.powerPrefs.deviceChartToggles, [key]: cb.checked },
+          };
+          void persistPower(nextPower);
+        } else {
+          latest.prefs.toggles[key] = cb.checked;
+          onChange();
+          void onSavePrefs();
+        }
+      });
+      wrap.append(cb, document.createTextNode(label));
+      container.append(wrap);
+    }
+  };
+
+  const fillInsights = () => {
+    const container = $('tiInsightToggles');
+    container.replaceChildren();
+    for (const [key, label] of INSIGHT_TOGGLE_DEFS) {
       const wrap = el('label');
       const cb = el('input');
       cb.type = 'checkbox';
@@ -104,8 +189,137 @@ export function openCustomizeDialog(
       container.append(wrap);
     }
   };
-  fill('tiChartToggles', CHART_TOGGLE_DEFS);
-  fill('tiInsightToggles', INSIGHT_TOGGLE_DEFS);
+
+  const renderPowerToggleList = () => {
+    const cur = getSnapshot();
+    if (!cur) return;
+    const host = $('tiPowerToggles');
+    host.replaceChildren();
+    for (const [key, label] of POWER_TOGGLE_DEFS) {
+      const wrap = el('label');
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.checked = cur.powerPrefs[key];
+      cb.addEventListener('change', () => {
+        const latest = getSnapshot();
+        if (!latest) return;
+        void persistPower({ ...latest.powerPrefs, preset: 'custom', [key]: cb.checked });
+      });
+      wrap.append(cb, document.createTextNode(label));
+      host.append(wrap);
+    }
+  };
+
+  const syncPowerUi = () => {
+    const cur = getSnapshot();
+    if (!cur) return;
+    const pp = cur.powerPrefs;
+    document.querySelectorAll<HTMLButtonElement>('[data-power-preset]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.powerPreset === pp.preset));
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-layout-mode]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.layoutMode === pp.layoutMode));
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-heartbeat-min]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(Number(btn.dataset.heartbeatMin) === pp.heartbeatMinutes));
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-device-group]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.deviceGroup === pp.deviceDefaultGroupBy));
+    });
+    $<HTMLInputElement>('tiUseDeviceChartsCb').checked = pp.useDeviceChartOverrides;
+    $('tiDeviceChartPresets').classList.toggle('hidden', !pp.useDeviceChartOverrides);
+    $('tiChartsScopeBadge').classList.toggle('hidden', !pp.useDeviceChartOverrides);
+
+    const pending = hasPendingHookDetach(pp, cur.registeredHooks);
+    const warnBox = $('tiHookReloadWarn');
+    const warnText = $('tiHookReloadWarnText');
+    warnBox.classList.toggle('hidden', !pending.any);
+    if (pending.any) {
+      const names: string[] = [];
+      if (pending.action) names.push('ACTION hook');
+      if (pending.taskEvents) names.push('Task completion/delete hooks');
+      warnText.textContent = `${names.join(' and ')} muted now — reload the app/plugin to fully detach from Super Productivity for zero bridge overhead.`;
+    }
+    renderPowerToggleList();
+  };
+
+  const isNarrow = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 720;
+  document.querySelectorAll<HTMLButtonElement>('[data-power-preset]').forEach((btn) => {
+    btn.onclick = () => {
+      const preset = btn.dataset.powerPreset as Exclude<PowerPresetId, 'custom'>;
+      void persistPower(createPowerPreset(preset, isNarrow));
+    };
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-layout-mode]').forEach((btn) => {
+    btn.onclick = () => {
+      const cur = getSnapshot();
+      if (!cur) return;
+      void persistPower({ ...cur.powerPrefs, preset: 'custom', layoutMode: btn.dataset.layoutMode as DeviceLayoutMode });
+    };
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-heartbeat-min]').forEach((btn) => {
+    btn.onclick = () => {
+      const cur = getSnapshot();
+      if (!cur) return;
+      void persistPower({
+        ...cur.powerPrefs,
+        preset: 'custom',
+        heartbeatMinutes: Number(btn.dataset.heartbeatMin) as HeartbeatIntervalMinutes,
+      });
+    };
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-device-group]').forEach((btn) => {
+    btn.onclick = () => {
+      const cur = getSnapshot();
+      if (!cur) return;
+      void persistPower({
+        ...cur.powerPrefs,
+        preset: 'custom',
+        deviceDefaultGroupBy: btn.dataset.deviceGroup as GroupByMode | 'inherit',
+      });
+    };
+  });
+  const useDeviceChartsCb = $<HTMLInputElement>('tiUseDeviceChartsCb');
+  useDeviceChartsCb.onchange = () => {
+    const cur = getSnapshot();
+    if (!cur) return;
+    const enabled = useDeviceChartsCb.checked;
+    const seeded =
+      enabled && Object.keys(cur.powerPrefs.deviceChartToggles).length === 0
+        ? { ...cur.prefs.toggles }
+        : cur.powerPrefs.deviceChartToggles;
+    void persistPower({
+      ...cur.powerPrefs,
+      preset: 'custom',
+      useDeviceChartOverrides: enabled,
+      deviceChartToggles: seeded,
+    });
+  };
+  document.querySelectorAll<HTMLButtonElement>('[data-chart-preset]').forEach((btn) => {
+    btn.onclick = () => {
+      const cur = getSnapshot();
+      if (!cur) return;
+      const mode = btn.dataset.chartPreset;
+      const allCharts: Partial<VisualToggles> = {};
+      for (const [k] of CHART_TOGGLE_DEFS) allCharts[k] = DEFAULT_TOGGLES[k];
+      const nextToggles =
+        mode === 'mobile'
+          ? { ...MOBILE_ESSENTIALS_TOGGLES }
+          : mode === 'laptop'
+            ? { ...LAPTOP_ESSENTIALS_TOGGLES }
+            : allCharts;
+      void persistPower({
+        ...cur.powerPrefs,
+        preset: 'custom',
+        useDeviceChartOverrides: true,
+        deviceChartToggles: nextToggles,
+      });
+    };
+  });
+
+  syncPowerUi();
+  renderChartToggleList();
+  fillInsights();
 
   const syncBootButtons = () => {
     const cur = getSnapshot();

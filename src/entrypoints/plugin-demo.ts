@@ -1,6 +1,6 @@
 import type { PluginAPI as PluginAPIType } from '@super-productivity/plugin-api';
-import type { HostMessage, HostSnapshot } from '../domain/types';
-import { normalizePrefs, sessionKey } from '../domain/config';
+import type { DevicePowerPrefs, HostMessage, HostSnapshot } from '../domain/types';
+import { createPowerPreset, normalizeDevicePowerPrefs, normalizePrefs, sessionKey } from '../domain/config';
 import { formatDayKey } from '../domain/time';
 import { buildBackupPayload, deleteDisabledHabitsFromBlob, deleteHabitFromBlob, restoreHabitInBlob } from '../application/retentionService';
 import { buildDemoDataset } from '../application/demoData';
@@ -9,14 +9,23 @@ import { mergeSessionsInBlob, splitSessionInBlob } from '../application/sessionE
 
 declare const PluginAPI: PluginAPIType;
 
+function detectMobileRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean(window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 720);
+}
+
 const todayStr = formatDayKey(Date.now(), 0);
 const dataset = buildDemoDataset(todayStr);
+let demoPowerPrefs: DevicePowerPrefs = createPowerPreset(detectMobileRuntime() ? 'balanced' : 'full', detectMobileRuntime());
+const demoRegisteredHooks = { actionHook: true, taskEventHooks: true };
 let snackShown = false;
 
 function currentSnapshot(): HostSnapshot {
   return {
     config: dataset.config,
     prefs: dataset.prefs,
+    powerPrefs: demoPowerPrefs,
+    registeredHooks: { ...demoRegisteredHooks },
     dayContext: { todayStr, startOfNextDayDiffMs: 0 },
     store: dataset.store,
   };
@@ -56,6 +65,10 @@ if (typeof PluginAPI.onMessage === 'function') {
       case 'savePrefs':
         dataset.prefs = normalizePrefs(msg.prefs);
         return { ok: true, prefs: dataset.prefs };
+
+      case 'saveDevicePowerPrefs':
+        demoPowerPrefs = normalizeDevicePowerPrefs(msg.powerPrefs, detectMobileRuntime());
+        return { ok: true, snapshot: currentSnapshot() };
 
       case 'exportBackup':
         return buildBackupPayload(dataset.store, Date.now());

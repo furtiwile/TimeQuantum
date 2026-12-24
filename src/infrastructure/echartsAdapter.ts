@@ -138,21 +138,39 @@ function chartKey(data: unknown, theme: ChartTheme): string {
   return `${fastHash(data).toString(36)}:${themeTag}`;
 }
 
+export interface ChartRenderOptions {
+  disableAnimations: boolean;
+  capDpr: boolean;
+  lazyMount: boolean;
+}
+
+const DEFAULT_RENDER_OPTIONS: ChartRenderOptions = {
+  disableAnimations: false,
+  capDpr: false,
+  lazyMount: false,
+};
+
 function createManagedChart<T>(
   el: HTMLElement,
   initialData: T,
   initialTheme: ChartTheme,
   buildOption: (data: T, theme: ChartTheme) => echarts.EChartsCoreOption,
   getIdleHoverRefreshMs: () => number,
+  getRenderOptions: () => ChartRenderOptions,
   onClick?: (params: unknown, data: T) => void,
   onZrClick?: (instance: echarts.ECharts, data: T, offsetX: number, offsetY: number) => void,
 ): ChartHandle<T> {
-  const instance = echarts.init(el, undefined, { renderer: 'canvas' });
+  let instance: echarts.ECharts | null = null;
   let lastKey = '';
   let isHovered = false;
   let lastPointerMoveAt = 0;
   let pending: { data: T; theme: ChartTheme; key: string } | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let resizeObserver: ResizeObserver | null = null;
+  let intersectionObserver: IntersectionObserver | null = null;
+  let disposed = false;
+  let currentData: T = initialData;
+  let currentTheme: ChartTheme = initialTheme;
 
   const clearIdleTimer = () => {
     if (idleTimer !== null) {
@@ -162,8 +180,12 @@ function createManagedChart<T>(
   };
 
   const applyImmediate = (data: T, theme: ChartTheme, key: string, animate: boolean) => {
+    if (!instance) {
+      pending = { data, theme, key };
+      return;
+    }
     const opt = buildOption(data, theme);
-    if (!animate) {
+    if (!animate || getRenderOptions().disableAnimations) {
       opt.animation = false;
       opt.animationDuration = 0;
       opt.animationDurationUpdate = 0;
@@ -177,7 +199,7 @@ function createManagedChart<T>(
   const scheduleIdleFlush = () => {
     clearIdleTimer();
     const idleMs = getIdleHoverRefreshMs();
-    if (!isHovered || !pending || idleMs <= 0) return;
+    if (!isHovered || !pending || idleMs <= 0 || !instance) return;
     const remaining = Math.max(0, idleMs - (Date.now() - lastPointerMoveAt));
     idleTimer = setTimeout(() => {
       idleTimer = null;
@@ -204,29 +226,59 @@ function createManagedChart<T>(
   el.addEventListener('pointermove', onPointerMove);
   el.addEventListener('pointerleave', onPointerLeave);
 
-  let currentData: T = initialData;
-  applyImmediate(initialData, initialTheme, chartKey(initialData, initialTheme), true);
-
-  if (onClick) {
-    instance.on('click', (params: unknown) => onClick(params, currentData));
-  }
-  if (onZrClick) {
-    instance.getZr().on('click', (evt: { target?: unknown; offsetX: number; offsetY: number }) => {
-      if (evt.target) return;
-      onZrClick(instance, currentData, evt.offsetX, evt.offsetY);
+  const mountInstance = () => {
+    if (disposed || instance) return;
+    const opts = getRenderOptions();
+    const inst = echarts.init(el, undefined, {
+      renderer: 'canvas',
+      devicePixelRatio: opts.capDpr ? 1 : undefined,
     });
-  }
+    instance = inst;
+    const targetData = pending ? pending.data : currentData;
+    const targetTheme = pending ? pending.theme : currentTheme;
+    const targetKey = pending ? pending.key : chartKey(targetData, targetTheme);
+    applyImmediate(targetData, targetTheme, targetKey, !opts.disableAnimations);
 
-  let resizeObserver: ResizeObserver | null = null;
-  if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => instance.resize());
-    resizeObserver.observe(el);
+    if (onClick) {
+      inst.on('click', (params: unknown) => onClick(params, currentData));
+    }
+    if (onZrClick) {
+      inst.getZr().on('click', (evt: { target?: unknown; offsetX: number; offsetY: number }) => {
+        if (evt.target) return;
+        onZrClick(inst, currentData, evt.offsetX, evt.offsetY);
+      });
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => inst.resize());
+      resizeObserver.observe(el);
+    }
+  };
+
+  if (getRenderOptions().lazyMount && typeof IntersectionObserver !== 'undefined') {
+    intersectionObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          intersectionObserver?.disconnect();
+          intersectionObserver = null;
+          mountInstance();
+        }
+      },
+      { rootMargin: '250px' },
+    );
+    intersectionObserver.observe(el);
+  } else {
+    mountInstance();
   }
 
   return {
     update: (data: T, theme: ChartTheme) => {
       currentData = data;
+      currentTheme = theme;
       const key = chartKey(data, theme);
+      if (!instance) {
+        pending = { data, theme, key };
+        return;
+      }
       if (key === lastKey) return;
       const idleMs = getIdleHoverRefreshMs();
       if (isHovered && (idleMs <= 0 || Date.now() - lastPointerMoveAt < idleMs)) {
@@ -236,16 +288,20 @@ function createManagedChart<T>(
       }
       applyImmediate(data, theme, key, false);
     },
-    resize: () => instance.resize(),
+    resize: () => instance?.resize(),
     dispose: () => {
+      disposed = true;
       clearIdleTimer();
-      if (onClick) instance.off('click', onClick);
+      intersectionObserver?.disconnect();
+      intersectionObserver = null;
+      if (instance && onClick) instance.off('click', onClick);
       el.removeEventListener('pointerenter', onPointerEnter);
       el.removeEventListener('pointermove', onPointerMove);
       el.removeEventListener('pointerleave', onPointerLeave);
       resizeObserver?.disconnect();
       resizeObserver = null;
-      instance.dispose();
+      instance?.dispose();
+      instance = null;
     },
   };
 }
@@ -1070,7 +1126,10 @@ function buildPlanAdherenceOption(data: PlanAdherenceData, theme: ChartTheme): e
   };
 }
 
-export function createEChartsAdapter(getIdleHoverRefreshMs: () => number = () => 180_000): ChartAdapter {
+export function createEChartsAdapter(
+  getIdleHoverRefreshMs: () => number = () => 180_000,
+  getRenderOptions: () => ChartRenderOptions = () => DEFAULT_RENDER_OPTIONS,
+): ChartAdapter {
   const mount = <T>(
     el: HTMLElement,
     data: T,
@@ -1078,7 +1137,7 @@ export function createEChartsAdapter(getIdleHoverRefreshMs: () => number = () =>
     buildOption: (data: T, theme: ChartTheme) => echarts.EChartsCoreOption,
     onClick?: (params: unknown, data: T) => void,
     onZrClick?: (instance: echarts.ECharts, data: T, offsetX: number, offsetY: number) => void,
-  ) => createManagedChart(el, data, theme, buildOption, getIdleHoverRefreshMs, onClick, onZrClick);
+  ) => createManagedChart(el, data, theme, buildOption, getIdleHoverRefreshMs, getRenderOptions, onClick, onZrClick);
 
   return {
     mountGantt: (el, data, theme, onSegmentClick) =>

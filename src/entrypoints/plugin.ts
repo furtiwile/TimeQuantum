@@ -4,14 +4,24 @@ import {
   DEFAULT_PREFS,
   DayContext,
   DeviceBlob,
+  DevicePowerPrefs,
   HostMessage,
   HostSnapshot,
   MergedStoreData,
   PluginConfig,
+  RegisteredHooksState,
   STORAGE_KEYS,
   UiPreferences,
 } from '../domain/types';
-import { createEmptyDeviceBlob, normalizeConfig, normalizePrefs, parseDeviceBlob, sanitizeHabitsMap } from '../domain/config';
+import {
+  createEmptyDeviceBlob,
+  createPowerPreset,
+  normalizeConfig,
+  normalizeDevicePowerPrefs,
+  normalizePrefs,
+  parseDeviceBlob,
+  sanitizeHabitsMap,
+} from '../domain/config';
 import { formatDayKey } from '../domain/time';
 import {
   WATCHED_BREAK_ACTIONS,
@@ -70,22 +80,31 @@ import { createPluginLogger } from '../infrastructure/pluginLogger';
 
 declare const PluginAPI: PluginAPIType;
 
-const HEARTBEAT_MS = 5 * 60 * 1000;
 const logger = createPluginLogger('TimeQuantum', PluginAPI.log?.warn?.bind(PluginAPI.log));
+
+function detectMobileRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean(window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 720);
+}
 
 let deviceId = '';
 let ownBlob: DeviceBlob = createEmptyDeviceBlob('init');
 let ownRecentNotes: Record<string, string> = {};
 let ownArchiveNotes: Record<string, string> = {};
+let notesLoaded = false;
+let lastMaintDay: string | null = null;
 let lastPersistedRecentPayload = '';
 let lastPersistedArchivePayload = '';
 let lastNotesRollupDay: string | null = null;
 let config: PluginConfig = { ...DEFAULT_CONFIG };
 let prefs: UiPreferences = { ...DEFAULT_PREFS };
+let powerPrefs: DevicePowerPrefs = createPowerPreset('full', false);
+const registeredHooks: RegisteredHooksState = { actionHook: false, taskEventHooks: false };
 let dayContext: DayContext = { todayStr: formatDayKey(Date.now(), 0), startOfNextDayDiffMs: 0 };
 let projectTitles: Record<string, string> = {};
 const loggerState = createLoggerState();
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+let activeHeartbeatIntervalMs = 0;
 let initialized = false;
 let initPromise: Promise<void> | null = null;
 let saveQueue: Promise<void> = Promise.resolve();
@@ -130,20 +149,54 @@ function deviceAutoBackupKey(): string {
   return `${STORAGE_KEYS.LAST_AUTO_BACKUP_KEY}:${deviceId}`;
 }
 
+async function persistLocalCheckpoint(): Promise<void> {
+  if (!ownBlob.activeSession) {
+    await writeLocalMeta(PluginAPI, STORAGE_KEYS.ACTIVE_CHECKPOINT_KEY, '');
+    return;
+  }
+  await writeLocalMeta(PluginAPI, STORAGE_KEYS.ACTIVE_CHECKPOINT_KEY, JSON.stringify(ownBlob.activeSession));
+}
+
 function syncHeartbeatTimer(): void {
-  const shouldRun = initialized && Boolean(ownBlob.activeSession);
+  const intervalMs = powerPrefs.heartbeatMinutes * 60 * 1000;
+  const shouldRun = initialized && Boolean(ownBlob.activeSession) && intervalMs > 0;
+  if (heartbeatTimer !== null && (!shouldRun || activeHeartbeatIntervalMs !== intervalMs)) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+    activeHeartbeatIntervalMs = 0;
+  }
+  if (!ownBlob.activeSession && initialized && powerPrefs.localOnlyHeartbeat) {
+    void writeLocalMeta(PluginAPI, STORAGE_KEYS.ACTIVE_CHECKPOINT_KEY, '');
+  }
   if (shouldRun && heartbeatTimer === null) {
+    activeHeartbeatIntervalMs = intervalMs;
     heartbeatTimer = setInterval(() => {
       if (touchHeartbeat(ownBlob, Date.now())) {
-        void enqueuePersistOwnBlob();
+        if (powerPrefs.localOnlyHeartbeat) {
+          void persistLocalCheckpoint();
+        } else {
+          void enqueuePersistOwnBlob();
+        }
       } else {
         syncHeartbeatTimer();
       }
-    }, HEARTBEAT_MS);
-  } else if (!shouldRun && heartbeatTimer !== null) {
-    clearInterval(heartbeatTimer);
-    heartbeatTimer = null;
+    }, intervalMs);
   }
+}
+
+async function ensureNotesLoaded(): Promise<void> {
+  if (notesLoaded || !deviceId) return;
+  const [rawArchiveNotes, rawRecentNotes, storedRollupDay] = await Promise.all([
+    PluginAPI.loadSyncedData(ownNotesArchiveKey()),
+    PluginAPI.loadSyncedData(ownNotesRecentKey()),
+    readLocalMeta(PluginAPI, notesRollupMetaKey()),
+  ]);
+  ownArchiveNotes = decompressNotesMap(rawArchiveNotes);
+  ownRecentNotes = decompressNotesMap(rawRecentNotes);
+  lastPersistedArchivePayload = rawArchiveNotes || '';
+  lastPersistedRecentPayload = rawRecentNotes || '';
+  lastNotesRollupDay = storedRollupDay;
+  notesLoaded = true;
 }
 
 function enqueuePersistOwnBlob(): Promise<void> {
@@ -229,6 +282,7 @@ function enqueuePersistArchiveNotes(): Promise<void> {
 
 async function runNotesRollup(force = false): Promise<boolean> {
   if (!deviceId) return false;
+  await ensureNotesLoaded();
   const today = dayContext.todayStr;
   if (!force && lastNotesRollupDay === today) return false;
 
@@ -249,12 +303,24 @@ async function runNotesRollup(force = false): Promise<boolean> {
   return true;
 }
 
-async function syncNotesAndParentsSnapshot(): Promise<{ blobChanged: boolean; notesChanged: boolean }> {
+type TaskSnapshot = Awaited<ReturnType<PluginAPIType['getTasks']>>;
+type TagSnapshot = Awaited<ReturnType<PluginAPIType['getAllTags']>>;
+type AppStateSnapshot = Awaited<ReturnType<PluginAPIType['getAppState']>> | null;
+
+async function syncNotesAndParentsSnapshot(
+  prefetchedTasks?: TaskSnapshot,
+  prefetchedArchived?: TaskSnapshot,
+  syncNotes = true,
+): Promise<{ blobChanged: boolean; notesChanged: boolean }> {
   try {
-    const [tasks, archived] = await Promise.all([
-      PluginAPI.getTasks().catch(() => []),
-      PluginAPI.getArchivedTasks().catch(() => []),
-    ]);
+    if (syncNotes) await ensureNotesLoaded();
+    const [tasks, archived] =
+      prefetchedTasks && prefetchedArchived
+        ? [prefetchedTasks, prefetchedArchived]
+        : await Promise.all([
+            PluginAPI.getTasks().catch(() => []),
+            PluginAPI.getArchivedTasks().catch(() => []),
+          ]);
     const allTasks = [...archived, ...tasks];
     const taskById = new Map(allTasks.map((t) => [t.id, t]));
     const usedIds = collectUsedTaskIds(ownBlob);
@@ -276,17 +342,21 @@ async function syncNotesAndParentsSnapshot(): Promise<{ blobChanged: boolean; no
           blobChanged = true;
         }
       }
-      const note = (t as { notes?: string }).notes;
-      if (typeof note === 'string' && note.length > 0) {
-        incomingNotes[t.id] = note;
+      if (syncNotes) {
+        const note = (t as { notes?: string }).notes;
+        if (typeof note === 'string' && note.length > 0) {
+          incomingNotes[t.id] = note;
+        }
       }
     }
 
-    for (const [id, text] of Object.entries(incomingNotes)) {
-      const currentText = ownRecentNotes[id] ?? ownArchiveNotes[id];
-      if (currentText !== text) {
-        ownRecentNotes[id] = text;
-        notesChanged = true;
+    if (syncNotes) {
+      for (const [id, text] of Object.entries(incomingNotes)) {
+        const currentText = ownRecentNotes[id] ?? ownArchiveNotes[id];
+        if (currentText !== text) {
+          ownRecentNotes[id] = text;
+          notesChanged = true;
+        }
       }
     }
 
@@ -300,6 +370,7 @@ async function syncNotesAndParentsSnapshot(): Promise<{ blobChanged: boolean; no
 async function performDeviceMonthlyBackup(dueMonth: string): Promise<void> {
   if (typeof PluginAPI.downloadFile !== 'function') return;
   try {
+    await ensureNotesLoaded();
     const store = await loadMergedStore(
       PluginAPI,
       deviceId,
@@ -342,10 +413,10 @@ async function maybePromptAutoMonthlyBackup(): Promise<void> {
   });
 }
 
-async function syncHabitsSnapshot(): Promise<boolean> {
+async function syncHabitsSnapshot(prefetchedState?: AppStateSnapshot): Promise<boolean> {
   if (typeof PluginAPI.getAppState !== 'function') return false;
   try {
-    const state = await PluginAPI.getAppState();
+    const state = prefetchedState !== undefined ? prefetchedState : await PluginAPI.getAppState();
     const incoming = sanitizeHabitsMap(state?.simpleCounters);
     if (Object.keys(incoming).length === 0) return false;
     const { merged, changed } = mergeHabits(ownBlob.habits || {}, incoming, new Set(ownBlob.deletedHabitIds || []));
@@ -359,14 +430,22 @@ async function syncHabitsSnapshot(): Promise<boolean> {
   }
 }
 
-async function syncTelemetrySnapshot(): Promise<boolean> {
+async function syncTelemetrySnapshot(
+  prefetchedTasks?: TaskSnapshot,
+  prefetchedArchived?: TaskSnapshot,
+  prefetchedTags?: TagSnapshot,
+  prefetchedState?: AppStateSnapshot,
+): Promise<boolean> {
   try {
-    const [tasks, archived, tags, appState] = await Promise.all([
-      PluginAPI.getTasks().catch(() => []),
-      PluginAPI.getArchivedTasks().catch(() => []),
-      PluginAPI.getAllTags().catch(() => []),
-      typeof PluginAPI.getAppState === 'function' ? PluginAPI.getAppState().catch(() => null) : Promise.resolve(null),
-    ]);
+    const [tasks, archived, tags, appState] =
+      prefetchedTasks && prefetchedArchived && prefetchedTags && prefetchedState !== undefined
+        ? [prefetchedTasks, prefetchedArchived, prefetchedTags, prefetchedState]
+        : await Promise.all([
+            PluginAPI.getTasks().catch(() => []),
+            PluginAPI.getArchivedTasks().catch(() => []),
+            PluginAPI.getAllTags().catch(() => []),
+            typeof PluginAPI.getAppState === 'function' ? PluginAPI.getAppState().catch(() => null) : Promise.resolve(null),
+          ]);
     let changed = false;
     if (recordDailyGoalSnapshot(ownBlob, dayContext.todayStr, config.dailyGoalMinutes)) changed = true;
     if (snapshotTaskTags(ownBlob, [...archived, ...tasks], tags, collectUsedTaskIds(ownBlob))) changed = true;
@@ -389,18 +468,47 @@ async function syncTelemetrySnapshot(): Promise<boolean> {
   }
 }
 
+async function runMaintenance(force: boolean): Promise<void> {
+  if (!deviceId) return;
+  if (!force && lastMaintDay === dayContext.todayStr) return;
+
+  const syncNotes = powerPrefs.syncNotesOnDevice;
+  const [tasks, archived, tags, appState] = await Promise.all([
+    PluginAPI.getTasks().catch(() => []),
+    PluginAPI.getArchivedTasks().catch(() => []),
+    PluginAPI.getAllTags().catch(() => []),
+    typeof PluginAPI.getAppState === 'function' ? PluginAPI.getAppState().catch(() => null) : Promise.resolve(null),
+  ]);
+
+  let blobChanged = false;
+  if (applyRetentionRollup(ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs) > 0) {
+    blobChanged = true;
+  }
+  if (await syncHabitsSnapshot(appState)) blobChanged = true;
+  if (await syncTelemetrySnapshot(tasks, archived, tags, appState)) blobChanged = true;
+  const notesSync = await syncNotesAndParentsSnapshot(tasks, archived, syncNotes);
+  if (notesSync.blobChanged) blobChanged = true;
+
+  if (blobChanged) await enqueuePersistOwnBlob();
+  if (syncNotes) {
+    if (lastNotesRollupDay !== dayContext.todayStr) {
+      await runNotesRollup(true);
+    } else if (notesSync.notesChanged) {
+      await enqueuePersistRecentNotes();
+    }
+  }
+  lastMaintDay = dayContext.todayStr;
+  await writeLocalMeta(PluginAPI, STORAGE_KEYS.LAST_MAINT_DAY_KEY, lastMaintDay);
+  await maybePromptAutoMonthlyBackup();
+}
+
 async function buildHostSnapshot(isBackground = false): Promise<HostSnapshot> {
   if (!isBackground) {
     await Promise.all([refreshConfig(), refreshDayContext(), refreshPrefs()]);
-    const habitChanged = await syncHabitsSnapshot();
-    const telemetryChanged = await syncTelemetrySnapshot();
-    const { blobChanged, notesChanged } = await syncNotesAndParentsSnapshot();
-    if (habitChanged || telemetryChanged || blobChanged) {
-      await enqueuePersistOwnBlob();
-    }
-    if (notesChanged) {
-      await enqueuePersistRecentNotes();
-    }
+    await runMaintenance(true);
+  }
+  if (powerPrefs.syncNotesOnDevice) {
+    await ensureNotesLoaded();
   }
   if (!cachedMergedStore || mergedStoreDirty || !isBackground) {
     cachedMergedStore = await loadMergedStore(
@@ -415,7 +523,14 @@ async function buildHostSnapshot(isBackground = false): Promise<HostSnapshot> {
     );
     mergedStoreDirty = false;
   }
-  return { config, prefs, dayContext, store: cachedMergedStore };
+  return {
+    config,
+    prefs,
+    powerPrefs,
+    registeredHooks: { ...registeredHooks },
+    dayContext,
+    store: cachedMergedStore,
+  };
 }
 
 PluginAPI.registerHeaderButton({
@@ -438,68 +553,74 @@ PluginAPI.registerHook(PluginAPI.Hooks.CURRENT_TASK_CHANGE, async ({ previous, c
   syncHeartbeatTimer();
 });
 
-PluginAPI.registerHook(PluginAPI.Hooks.ACTION, ({ action }) => {
-  if (!initialized || !action) return;
-  if (WATCHED_BREAK_ACTIONS.has(action.type)) {
-    const { dirty } = handleWatchedAction(ownBlob, loggerState, action.type, Date.now(), config);
-    if (dirty) void enqueuePersistOwnBlob();
-    syncHeartbeatTimer();
-    return;
-  }
-  const act = action as unknown as {
-    type: string;
-    task?: { id?: string; projectId?: string; changes?: { dueDay?: string | null } };
-    id?: string;
-    targetDay?: string;
-  };
-  if (act.task?.id && act.task.changes && typeof act.task.changes.dueDay === 'string') {
-    const prevDue = ownBlob.pendingRecurring?.[act.task.id]?.dueDay || dayContext.todayStr;
-    if (recordRescheduleIfLater(ownBlob, act.task.id, act.task.projectId || '', prevDue, act.task.changes.dueDay, Date.now())) {
-      ownBlob.updatedAt = Date.now();
-      void enqueuePersistOwnBlob();
+function registerActionHookIfNeeded(): void {
+  if (registeredHooks.actionHook || !powerPrefs.enableActionHook) return;
+  registeredHooks.actionHook = true;
+  PluginAPI.registerHook(PluginAPI.Hooks.ACTION, ({ action }) => {
+    if (!initialized || !action || !powerPrefs.enableActionHook) return;
+    if (WATCHED_BREAK_ACTIONS.has(action.type)) {
+      const { dirty } = handleWatchedAction(ownBlob, loggerState, action.type, Date.now(), config);
+      if (dirty) void enqueuePersistOwnBlob();
+      syncHeartbeatTimer();
+      return;
     }
-  }
-});
-
-if (PluginAPI.Hooks.TASK_COMPLETE) {
-  PluginAPI.registerHook(PluginAPI.Hooks.TASK_COMPLETE, ({ task }) => {
-    if (!initialized || !task?.id) return;
-    let changed = recordTaskCompletion(ownBlob, task, Date.now(), dayContext.todayStr, dayContext.startOfNextDayDiffMs);
-    if (task.repeatCfgId) {
-      const due = task.dueDay || dayContext.todayStr;
-      if (recordRecurringOutcome(ownBlob, due, task.repeatCfgId, task.title || '', RECURRING_OUTCOME.DONE)) {
-        changed = true;
+    const act = action as unknown as {
+      type: string;
+      task?: { id?: string; projectId?: string; changes?: { dueDay?: string | null } };
+      id?: string;
+      targetDay?: string;
+    };
+    if (act.task?.id && act.task.changes && typeof act.task.changes.dueDay === 'string') {
+      const prevDue = ownBlob.pendingRecurring?.[act.task.id]?.dueDay || dayContext.todayStr;
+      if (recordRescheduleIfLater(ownBlob, act.task.id, act.task.projectId || '', prevDue, act.task.changes.dueDay, Date.now())) {
+        ownBlob.updatedAt = Date.now();
+        void enqueuePersistOwnBlob();
       }
-    }
-    if (changed) {
-      ownBlob.updatedAt = Date.now();
-      void enqueuePersistOwnBlob();
     }
   });
 }
 
-if (PluginAPI.Hooks.TASK_DELETE) {
-  PluginAPI.registerHook(PluginAPI.Hooks.TASK_DELETE, ({ taskId }) => {
-    if (!initialized || !taskId) return;
-    const pending = ownBlob.pendingRecurring?.[taskId];
-    if (!pending) return;
-    if (recordRecurringOutcome(ownBlob, pending.dueDay, pending.repeatCfgId, pending.title, RECURRING_OUTCOME.SKIPPED)) {
-      delete ownBlob.pendingRecurring?.[taskId];
-      ownBlob.updatedAt = Date.now();
-      void enqueuePersistOwnBlob();
-    }
-  });
+function registerTaskEventHooksIfNeeded(): void {
+  if (registeredHooks.taskEventHooks || !powerPrefs.enableTaskEventHooks) return;
+  registeredHooks.taskEventHooks = true;
+  if (PluginAPI.Hooks.TASK_COMPLETE) {
+    PluginAPI.registerHook(PluginAPI.Hooks.TASK_COMPLETE, ({ task }) => {
+      if (!initialized || !task?.id || !powerPrefs.enableTaskEventHooks) return;
+      let changed = recordTaskCompletion(ownBlob, task, Date.now(), dayContext.todayStr, dayContext.startOfNextDayDiffMs);
+      if (task.repeatCfgId) {
+        const due = task.dueDay || dayContext.todayStr;
+        if (recordRecurringOutcome(ownBlob, due, task.repeatCfgId, task.title || '', RECURRING_OUTCOME.DONE)) {
+          changed = true;
+        }
+      }
+      if (changed) {
+        ownBlob.updatedAt = Date.now();
+        void enqueuePersistOwnBlob();
+      }
+    });
+  }
+
+  if (PluginAPI.Hooks.TASK_DELETE) {
+    PluginAPI.registerHook(PluginAPI.Hooks.TASK_DELETE, ({ taskId }) => {
+      if (!initialized || !taskId || !powerPrefs.enableTaskEventHooks) return;
+      const pending = ownBlob.pendingRecurring?.[taskId];
+      if (!pending) return;
+      if (recordRecurringOutcome(ownBlob, pending.dueDay, pending.repeatCfgId, pending.title, RECURRING_OUTCOME.SKIPPED)) {
+        delete ownBlob.pendingRecurring?.[taskId];
+        ownBlob.updatedAt = Date.now();
+        void enqueuePersistOwnBlob();
+      }
+    });
+  }
 }
 
 if (PluginAPI.Hooks.DAY_CHANGE) {
   PluginAPI.registerHook(PluginAPI.Hooks.DAY_CHANGE, async ({ todayStr }) => {
     if (todayStr) dayContext = { ...dayContext, todayStr };
     await refreshDayContext();
-    const h = await syncHabitsSnapshot();
-    const t = await syncTelemetrySnapshot();
-    if (h || t) await enqueuePersistOwnBlob();
-    await runNotesRollup();
-    await maybePromptAutoMonthlyBackup();
+    if (!powerPrefs.deferMaintenanceToUiOpen) {
+      await runMaintenance(false);
+    }
   });
 }
 
@@ -526,6 +647,15 @@ if (typeof PluginAPI.onMessage === 'function') {
         await PluginAPI.persistDataSynced(JSON.stringify(prefs), STORAGE_KEYS.PREFS_KEY);
         return { ok: true, prefs };
 
+      case 'saveDevicePowerPrefs': {
+        powerPrefs = normalizeDevicePowerPrefs(msg.powerPrefs, detectMobileRuntime());
+        await writeLocalMeta(PluginAPI, STORAGE_KEYS.DEVICE_POWER_PREFS_KEY, JSON.stringify(powerPrefs));
+        registerActionHookIfNeeded();
+        registerTaskEventHooksIfNeeded();
+        syncHeartbeatTimer();
+        return { ok: true, snapshot: await buildHostSnapshot(true) };
+      }
+
       case 'exportBackup': {
         const snap = await buildHostSnapshot();
         return buildBackupPayload(snap.store, Date.now());
@@ -536,6 +666,7 @@ if (typeof PluginAPI.onMessage === 'function') {
         applyRetentionRollup(ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs);
         let notesChanged = false;
         if (msg.payload.taskNotes) {
+          await ensureNotesLoaded();
           const merged = mergeTaskNotes(ownRecentNotes, msg.payload.taskNotes);
           ownRecentNotes = merged.merged;
           notesChanged = merged.changed;
@@ -584,6 +715,7 @@ if (typeof PluginAPI.onMessage === 'function') {
         });
         await enqueuePersistOwnBlob();
         if (msg.taskId && typeof msg.note === 'string') {
+          await ensureNotesLoaded();
           if (msg.note.length > 0) {
             ownRecentNotes[msg.taskId] = msg.note;
             await enqueuePersistRecentNotes();
@@ -653,6 +785,7 @@ if (typeof PluginAPI.onMessage === 'function') {
       }
 
       case 'estimateNotesStorage': {
+        await ensureNotesLoaded();
         const report = estimateNotesStorage(
           combinedOwnNotes(),
           ownBlob.sessions,
@@ -663,6 +796,7 @@ if (typeof PluginAPI.onMessage === 'function') {
       }
 
       case 'applyNotesCompression': {
+        await ensureNotesLoaded();
         prefs = normalizePrefs({
           ...prefs,
           notesCompressionMode: msg.mode,
@@ -690,60 +824,76 @@ PluginAPI.onUnload?.(() => {
   if (heartbeatTimer !== null) {
     clearInterval(heartbeatTimer);
     heartbeatTimer = null;
+    activeHeartbeatIntervalMs = 0;
   }
   if (initialized && deviceId && ownBlob.activeSession) {
     touchHeartbeat(ownBlob, Date.now());
-    void PluginAPI.persistDataSynced(JSON.stringify(ownBlob), ownBlobKey());
+    if (powerPrefs.localOnlyHeartbeat) {
+      void persistLocalCheckpoint();
+    } else {
+      void PluginAPI.persistDataSynced(JSON.stringify(ownBlob), ownBlobKey());
+    }
   }
 });
 
 const init = async (): Promise<void> => {
+  const isMobile = detectMobileRuntime();
+  const [rawPowerPrefs, storedMaintDay] = await Promise.all([
+    readLocalMeta(PluginAPI, STORAGE_KEYS.DEVICE_POWER_PREFS_KEY),
+    readLocalMeta(PluginAPI, STORAGE_KEYS.LAST_MAINT_DAY_KEY),
+  ]);
+  if (rawPowerPrefs) {
+    try {
+      powerPrefs = normalizeDevicePowerPrefs(JSON.parse(rawPowerPrefs), isMobile);
+    } catch {
+      powerPrefs = createPowerPreset(isMobile ? 'balanced' : 'full', isMobile);
+    }
+  } else {
+    powerPrefs = createPowerPreset(isMobile ? 'balanced' : 'full', isMobile);
+  }
+  lastMaintDay = storedMaintDay;
+
   await Promise.all([refreshConfig(), refreshDayContext(), refreshProjectTitles(), refreshPrefs()]);
   deviceId = await getOrCreateDeviceId(PluginAPI);
   ownBlob = parseDeviceBlob(await PluginAPI.loadSyncedData(ownBlobKey()), deviceId);
-  const [rawArchiveNotes, rawRecentNotes, storedRollupDay] = await Promise.all([
-    PluginAPI.loadSyncedData(ownNotesArchiveKey()),
-    PluginAPI.loadSyncedData(ownNotesRecentKey()),
-    readLocalMeta(PluginAPI, notesRollupMetaKey()),
-  ]);
-  ownArchiveNotes = decompressNotesMap(rawArchiveNotes);
-  ownRecentNotes = decompressNotesMap(rawRecentNotes);
-  lastPersistedArchivePayload = rawArchiveNotes || '';
-  lastPersistedRecentPayload = rawRecentNotes || '';
-  lastNotesRollupDay = storedRollupDay;
 
   let needsSave = false;
-  let needsNotesSave = false;
   if (ownBlob.activeSession) {
+    const rawCheckpoint = await readLocalMeta(PluginAPI, STORAGE_KEYS.ACTIVE_CHECKPOINT_KEY);
+    if (rawCheckpoint) {
+      try {
+        const cp = JSON.parse(rawCheckpoint) as { taskId?: string; lastHeartbeatMs?: number };
+        if (
+          cp.taskId === ownBlob.activeSession.taskId &&
+          typeof cp.lastHeartbeatMs === 'number' &&
+          cp.lastHeartbeatMs > ownBlob.activeSession.lastHeartbeatMs
+        ) {
+          ownBlob.activeSession.lastHeartbeatMs = cp.lastHeartbeatMs;
+        }
+      } catch {
+        // Ignore malformed local checkpoint
+      }
+    }
     const [tasks, archived] = await Promise.all([
       PluginAPI.getTasks().catch(() => []),
       PluginAPI.getArchivedTasks().catch(() => []),
     ]);
     const byId = Object.fromEntries([...archived, ...tasks].map((t) => [t.id, t]));
-    if (recoverOrphanedSession(ownBlob, byId, config)) needsSave = true;
+    if (recoverOrphanedSession(ownBlob, byId, config)) {
+      needsSave = true;
+      await writeLocalMeta(PluginAPI, STORAGE_KEYS.ACTIVE_CHECKPOINT_KEY, '');
+    }
   }
-  if (applyRetentionRollup(ownBlob, config, Date.now(), dayContext.startOfNextDayDiffMs) > 0) {
-    needsSave = true;
-  }
-  if (await syncHabitsSnapshot()) {
-    needsSave = true;
-  }
-  if (await syncTelemetrySnapshot()) {
-    needsSave = true;
-  }
-  const notesSync = await syncNotesAndParentsSnapshot();
-  if (notesSync.blobChanged) needsSave = true;
-  if (notesSync.notesChanged) needsNotesSave = true;
 
+  registerActionHookIfNeeded();
+  registerTaskEventHooksIfNeeded();
   initialized = true;
   if (needsSave) await enqueuePersistOwnBlob();
-  if (lastNotesRollupDay !== dayContext.todayStr) {
-    await runNotesRollup(true);
-  } else if (needsNotesSave) {
-    await enqueuePersistRecentNotes();
-  }
   syncHeartbeatTimer();
-  await maybePromptAutoMonthlyBackup();
+
+  if (!powerPrefs.deferMaintenanceToUiOpen && lastMaintDay !== dayContext.todayStr) {
+    await runMaintenance(false);
+  }
 };
 
 if (typeof PluginAPI.onReady === 'function') {

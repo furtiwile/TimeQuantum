@@ -345,9 +345,38 @@ export interface DayContext {
   startOfNextDayDiffMs: number;
 }
 
+export type DeviceLayoutMode = 'auto' | 'desktop' | 'mobile';
+export type PowerPresetId = 'full' | 'balanced' | 'ultra' | 'custom';
+export type HeartbeatIntervalMinutes = 0 | 5 | 10 | 15 | 30;
+
+export interface DevicePowerPrefs {
+  preset: PowerPresetId;
+  layoutMode: DeviceLayoutMode;
+  heartbeatMinutes: HeartbeatIntervalMinutes;
+  localOnlyHeartbeat: boolean;
+  enableActionHook: boolean;
+  enableTaskEventHooks: boolean;
+  deferMaintenanceToUiOpen: boolean;
+  syncNotesOnDevice: boolean;
+  liveUiRefresh: boolean;
+  lazyMountCharts: boolean;
+  disableChartAnimations: boolean;
+  capChartDpr: boolean;
+  useDeviceChartOverrides: boolean;
+  deviceChartToggles: Partial<VisualToggles>;
+  deviceDefaultGroupBy: GroupByMode | 'inherit';
+}
+
+export interface RegisteredHooksState {
+  actionHook: boolean;
+  taskEventHooks: boolean;
+}
+
 export interface HostSnapshot {
   config: PluginConfig;
   prefs: UiPreferences;
+  powerPrefs: DevicePowerPrefs;
+  registeredHooks: RegisteredHooksState;
   dayContext: DayContext;
   store: MergedStoreData;
 }
@@ -355,6 +384,7 @@ export interface HostSnapshot {
 export type HostMessage =
   | { type: 'getSnapshot'; isBackground?: boolean }
   | { type: 'savePrefs'; prefs: UiPreferences }
+  | { type: 'saveDevicePowerPrefs'; powerPrefs: DevicePowerPrefs }
   | { type: 'importBackup'; payload: BackupPayload }
   | { type: 'pruneNow' }
   | { type: 'exportBackup' }
@@ -390,6 +420,9 @@ export const STORAGE_KEYS = {
   DEVICE_SECRET_KEY: 'ti_device_id_v1',
   LAST_AUTO_BACKUP_KEY: 'ti_last_auto_backup_month_v1',
   LAST_NOTES_ROLLUP_DAY_KEY: 'ti_last_notes_rollup_day_v1',
+  DEVICE_POWER_PREFS_KEY: 'ti_device_power_prefs_v1',
+  ACTIVE_CHECKPOINT_KEY: 'ti_active_checkpoint_v1',
+  LAST_MAINT_DAY_KEY: 'ti_last_maint_day_v1',
 } as const;
 
 declare const __PLUGIN_VERSION__: string | undefined;

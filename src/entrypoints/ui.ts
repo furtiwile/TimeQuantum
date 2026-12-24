@@ -9,7 +9,7 @@ import {
   ViewTab,
 } from '../domain/types';
 import type { ActivityLogEntry, AnalyticsResult, ChartAdapter, ChartHandle, GanttSegment, HabitAnalyticsItem, SpDataInput } from '../domain/interfaces';
-import { sanitizeHabitsMap } from '../domain/config';
+import { hasPendingHookDetach, resolveEffectiveToggles, sanitizeHabitsMap } from '../domain/config';
 import { formatClockFromMinutes, formatClockTime, formatDisplayDate, formatDurationMinutes } from '../domain/time';
 import { computeAnalytics } from '../application/analyticsService';
 import { createEChartsAdapter, readThemeFromCss } from '../infrastructure/echartsAdapter';
@@ -74,15 +74,35 @@ function handleChangeGroupBy(mode: GroupByMode): void {
   if (nextRes && mountedChartMap.has('breakdownDonut')) {
     lastResult = nextRes;
     updateGroupByInPlace(mountedChartMap, nextRes, mode);
-    lastStructuralSignature = structuralSignatureFromResult(snapshot, anchorDay, nextRes);
+    lastStructuralSignature = structuralSignatureFromResult(snapshot, anchorDay, nextRes, effectiveToggles(snapshot));
   } else {
     renderAll();
   }
   void savePrefs();
 }
 
+function effectiveToggles(snap: HostSnapshot) {
+  return resolveEffectiveToggles((snap.prefs || DEFAULT_PREFS).toggles, snap.powerPrefs);
+}
+
+function applyDeviceLayout(snap: HostSnapshot): void {
+  const root = document.documentElement;
+  const mode = snap.powerPrefs?.layoutMode || 'auto';
+  root.classList.toggle('ti-mobile', mode === 'mobile');
+  root.classList.toggle('ti-desktop-forced', mode === 'desktop');
+  const warnDot = document.getElementById('tiSettingsWarnDot');
+  if (warnDot) {
+    warnDot.classList.toggle('hidden', !hasPendingHookDetach(snap.powerPrefs, snap.registeredHooks).any);
+  }
+}
+
 const chartAdapter: ChartAdapter = createEChartsAdapter(
   () => (snapshot?.prefs.hoverIdleRefreshSeconds ?? DEFAULT_PREFS.hoverIdleRefreshSeconds) * 1000,
+  () => ({
+    disableAnimations: snapshot?.powerPrefs?.disableChartAnimations ?? false,
+    capDpr: snapshot?.powerPrefs?.capChartDpr ?? false,
+    lazyMount: snapshot?.powerPrefs?.lazyMountCharts ?? false,
+  }),
 );
 
 const habitActions = {
@@ -183,7 +203,7 @@ function computeCurrentAnalytics(): AnalyticsResult | null {
     selectedTagId: prefs.selectedTagId,
     startOfNextDayDiffMs: snapshot.dayContext.startOfNextDayDiffMs,
     nowMs: Date.now(),
-    toggles: prefs.toggles,
+    toggles: effectiveToggles(snapshot),
   });
 }
 
@@ -240,6 +260,7 @@ function syncLiveTimer(): void {
   }
   if (
     isViewVisible() &&
+    snapshot?.powerPrefs?.liveUiRefresh !== false &&
     snapshot?.store.activeSession &&
     snapshot.prefs.activeTab === 'today' &&
     anchorDay === snapshot.dayContext.todayStr
@@ -272,11 +293,12 @@ function renderDemoIndicators(): void {
 function renderAll(): void {
   if (!snapshot || !spData) return;
   differ.clear();
+  applyDeviceLayout(snapshot);
   syncToolbarUi(snapshot, anchorDay);
   syncTopBarMode(snapshot.prefs.topBarMode || 'sticky');
   lastResult = computeCurrentAnalytics();
   if (!lastResult) return;
-  const toggles = (snapshot.prefs || DEFAULT_PREFS).toggles;
+  const toggles = effectiveToggles(snapshot);
 
   updateStatusText(snapshot, differ);
   renderBanners(snapshot, lastResult, differ);
@@ -294,22 +316,23 @@ function renderAll(): void {
     handleEditActivityEntry,
     snapshot.prefs.toggles.showFeatureSessionSplitMerge ? handleMergeSessions : undefined,
   );
-  lastStructuralSignature = structuralSignatureFromResult(snapshot, anchorDay, lastResult);
+  lastStructuralSignature = structuralSignatureFromResult(snapshot, anchorDay, lastResult, toggles);
   syncLiveTimer();
 }
 
 function applyAnalyticsUpdate(shouldPopulateFilters = false): void {
   if (!snapshot || !spData) return;
+  applyDeviceLayout(snapshot);
   syncToolbarUi(snapshot, anchorDay);
   if (lastStructuralSignature) {
     const nextRes = computeCurrentAnalytics();
+    const toggles = effectiveToggles(snapshot);
     if (
       nextRes &&
-      structuralSignatureFromResult(snapshot, anchorDay, nextRes) === lastStructuralSignature &&
+      structuralSignatureFromResult(snapshot, anchorDay, nextRes, toggles) === lastStructuralSignature &&
       (mountedChartMap.size > 0 || snapshot.prefs.activeTab === 'activity' || snapshot.prefs.activeTab === 'habits')
     ) {
       lastResult = nextRes;
-      const toggles = snapshot.prefs.toggles;
       updateStatusText(snapshot, differ);
       renderBanners(snapshot, nextRes, differ);
       renderDemoIndicators();
@@ -396,7 +419,10 @@ async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
     const defView = hostSnap.prefs.defaultView || 'overview';
     hostSnap.prefs.selectedPeriod = defPeriod;
     hostSnap.prefs.activeTab = defView === 'activity' || defView === 'habits' ? defView : defPeriod;
-    hostSnap.prefs.groupBy = hostSnap.prefs.defaultGroupBy || 'project';
+    hostSnap.prefs.groupBy =
+      hostSnap.powerPrefs?.deviceDefaultGroupBy && hostSnap.powerPrefs.deviceDefaultGroupBy !== 'inherit'
+        ? hostSnap.powerPrefs.deviceDefaultGroupBy
+        : hostSnap.prefs.defaultGroupBy || 'project';
     hostSnap.prefs.selectedProjectId = hostSnap.prefs.defaultProjectId || 'all';
     hostSnap.prefs.selectedTagId = hostSnap.prefs.defaultTagId || 'all';
   }
@@ -565,6 +591,11 @@ function wireEvents(): void {
         }
         renderAll();
       },
+      (next) => {
+        snapshot = next;
+        applyDeviceLayout(next);
+        renderAll();
+      },
     ),
   );
   wireBackupDialog(
@@ -609,8 +640,9 @@ function observeThemeChanges(): void {
     const key = themeKey();
     if (key !== lastKey && lastResult && snapshot) {
       lastKey = key;
-      renderCharts(snapshot, lastResult, snapshot.prefs.toggles, chartAdapter, mountedChartMap, habitActions, handleGanttSegmentClick, handleChangeGroupBy);
-      lastStructuralSignature = structuralSignatureFromResult(snapshot, anchorDay, lastResult);
+      const toggles = effectiveToggles(snapshot);
+      renderCharts(snapshot, lastResult, toggles, chartAdapter, mountedChartMap, habitActions, handleGanttSegmentClick, handleChangeGroupBy);
+      lastStructuralSignature = structuralSignatureFromResult(snapshot, anchorDay, lastResult, toggles);
     }
   });
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
@@ -619,6 +651,7 @@ function observeThemeChanges(): void {
 function subscribeDataChanged(): void {
   if (typeof PluginAPI.registerHook !== 'function' || !PluginAPI.Hooks?.DATA_CHANGED) return;
   PluginAPI.registerHook(PluginAPI.Hooks.DATA_CHANGED, () => {
+    if (snapshot && snapshot.powerPrefs?.liveUiRefresh === false) return;
     if (!isViewVisible()) {
       dirtyWhileHidden = true;
       return;

@@ -1426,6 +1426,182 @@
         align-items: center;
         gap: 6px;
       }
+      .ti-circle-btn {
+        position: relative;
+      }
+      .ti-warn-dot {
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--color-warning, #f59e0b);
+        box-shadow: 0 0 0 2px var(--card-bg, #1f1f1f);
+      }
+      .ti-warn-banner {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid color-mix(in srgb, var(--color-warning, #f59e0b) 55%, transparent);
+        background: color-mix(in srgb, var(--color-warning, #f59e0b) 14%, transparent);
+        color: var(--text-color, inherit);
+        font-size: 0.84rem;
+        line-height: 1.4;
+      }
+      .ti-warn-banner .material-icons {
+        font-size: 18px;
+        color: var(--color-warning, #f59e0b);
+        flex-shrink: 0;
+        margin-top: 1px;
+      }
+      .ti-type-toggle-5 {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+      }
+      .ti-mobile .page {
+        padding: 10px;
+      }
+      .ti-mobile .ti-topbar {
+        gap: 8px;
+        padding: 8px;
+      }
+      .ti-mobile .ti-topbar-group {
+        width: 100%;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .ti-mobile .ti-topbar-group::-webkit-scrollbar {
+        display: none;
+      }
+      .ti-mobile .ti-topbar > .grow {
+        display: none;
+      }
+      .ti-mobile .ti-topbar > .ti-tabs {
+        width: 100%;
+        justify-content: space-between;
+      }
+      .ti-mobile .ti-topbar > .ti-tabs button {
+        flex: 1 1 0;
+      }
+      .ti-mobile .ti-circle-btn,
+      .ti-mobile .ti-pill-btn,
+      .ti-mobile .ti-range-btn,
+      .ti-mobile .ti-tabs {
+        height: 38px;
+      }
+      .ti-mobile .ti-circle-btn {
+        width: 38px;
+        flex-shrink: 0;
+      }
+      .ti-mobile .ti-tabs button {
+        height: 30px;
+        min-height: 30px;
+      }
+      .ti-mobile .ti-span-6 {
+        grid-column: span 12;
+      }
+      .ti-mobile .ti-kpis {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .ti-mobile .ti-focus-ratio-layout,
+      .ti-mobile .ti-breakdown-layout {
+        grid-template-columns: 1fr;
+        justify-items: center;
+      }
+      .ti-mobile .ti-breakdown-list {
+        width: 100%;
+      }
+      .ti-mobile .ti-toggle-grid,
+      .ti-mobile .ti-form-grid-2 {
+        grid-template-columns: 1fr;
+      }
+      .ti-mobile .ti-dialog {
+        width: calc(100vw - 16px);
+        max-width: calc(100vw - 16px);
+        max-height: 92vh;
+        padding: 14px;
+      }
+      .ti-mobile .ti-popover,
+      .ti-mobile .ti-popover--right {
+        left: 0;
+        right: auto;
+        max-width: calc(100vw - 24px);
+      }
+      @media (max-width: 720px) {
+        html:not(.ti-desktop-forced) .page {
+          padding: 10px;
+        }
+        html:not(.ti-desktop-forced) .ti-topbar {
+          gap: 8px;
+          padding: 8px;
+        }
+        html:not(.ti-desktop-forced) .ti-topbar-group {
+          width: 100%;
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          scrollbar-width: none;
+        }
+        html:not(.ti-desktop-forced) .ti-topbar-group::-webkit-scrollbar {
+          display: none;
+        }
+        html:not(.ti-desktop-forced) .ti-topbar > .grow {
+          display: none;
+        }
+        html:not(.ti-desktop-forced) .ti-topbar > .ti-tabs {
+          width: 100%;
+          justify-content: space-between;
+        }
+        html:not(.ti-desktop-forced) .ti-topbar > .ti-tabs button {
+          flex: 1 1 0;
+        }
+        html:not(.ti-desktop-forced) .ti-circle-btn,
+        html:not(.ti-desktop-forced) .ti-pill-btn,
+        html:not(.ti-desktop-forced) .ti-range-btn,
+        html:not(.ti-desktop-forced) .ti-tabs {
+          height: 38px;
+        }
+        html:not(.ti-desktop-forced) .ti-circle-btn {
+          width: 38px;
+          flex-shrink: 0;
+        }
+        html:not(.ti-desktop-forced) .ti-tabs button {
+          height: 30px;
+          min-height: 30px;
+        }
+        html:not(.ti-desktop-forced) .ti-span-6 {
+          grid-column: span 12;
+        }
+        html:not(.ti-desktop-forced) .ti-kpis {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        html:not(.ti-desktop-forced) .ti-focus-ratio-layout,
+        html:not(.ti-desktop-forced) .ti-breakdown-layout {
+          grid-template-columns: 1fr;
+          justify-items: center;
+        }
+        html:not(.ti-desktop-forced) .ti-breakdown-list {
+          width: 100%;
+        }
+        html:not(.ti-desktop-forced) .ti-toggle-grid,
+        html:not(.ti-desktop-forced) .ti-form-grid-2 {
+          grid-template-columns: 1fr;
+        }
+        html:not(.ti-desktop-forced) .ti-dialog {
+          width: calc(100vw - 16px);
+          max-width: calc(100vw - 16px);
+          max-height: 92vh;
+          padding: 14px;
+        }
+        html:not(.ti-desktop-forced) .ti-popover,
+        html:not(.ti-desktop-forced) .ti-popover--right {
+          left: 0;
+          right: auto;
+          max-width: calc(100vw - 24px);
+        }
+      }
     </style>
   </head>
   <body>
@@ -1507,6 +1683,7 @@
           </button>
           <button id="tiCustomizeBtn" type="button" class="ti-circle-btn" title="Settings" aria-label="Settings">
             <span class="material-icons" aria-hidden="true">settings</span>
+            <span id="tiSettingsWarnDot" class="ti-warn-dot hidden" aria-hidden="true"></span>
           </button>
         </div>
       </header>
@@ -1534,8 +1711,64 @@
               <strong>Settings → Plugins → TimeQuantum</strong>.
             </p>
           </div>
+          <fieldset class="stack" style="gap:10px">
+            <legend>Power &amp; Mobile (This Device)</legend>
+            <div class="field">
+              <label>Energy preset (saved locally on this device only)</label>
+              <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Energy preset">
+                <button type="button" data-power-preset="full" aria-pressed="true">Full</button>
+                <button type="button" data-power-preset="balanced" aria-pressed="false">Balanced</button>
+                <button type="button" data-power-preset="ultra" aria-pressed="false">Ultra-Low-Power</button>
+              </div>
+            </div>
+            <div id="tiHookReloadWarn" class="ti-warn-banner hidden" role="alert">
+              <span class="material-icons" aria-hidden="true">warning_amber</span>
+              <span id="tiHookReloadWarnText"></span>
+            </div>
+            <div class="field">
+              <label>UI layout mode</label>
+              <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="UI layout mode">
+                <button type="button" data-layout-mode="auto" aria-pressed="true">Auto</button>
+                <button type="button" data-layout-mode="desktop" aria-pressed="false">Desktop</button>
+                <button type="button" data-layout-mode="mobile" aria-pressed="false">Mobile</button>
+              </div>
+            </div>
+            <div class="field">
+              <label>Active-task heartbeat interval</label>
+              <div class="ti-type-toggle ti-type-toggle-5" role="group" aria-label="Heartbeat interval">
+                <button type="button" data-heartbeat-min="0" aria-pressed="false">Off</button>
+                <button type="button" data-heartbeat-min="5" aria-pressed="true">5m</button>
+                <button type="button" data-heartbeat-min="10" aria-pressed="false">10m</button>
+                <button type="button" data-heartbeat-min="15" aria-pressed="false">15m</button>
+                <button type="button" data-heartbeat-min="30" aria-pressed="false">30m</button>
+              </div>
+              <p class="field-hint">Only runs while a task timer is active. Off saves the most battery; local-only avoids syncing history mid-task.</p>
+            </div>
+            <div id="tiPowerToggles" class="ti-toggle-grid"></div>
+            <label class="row" style="align-items:center; gap:8px; cursor:pointer">
+              <input id="tiUseDeviceChartsCb" type="checkbox" />
+              <span class="text-sm">Use custom chart list on this device (won't affect other devices)</span>
+            </label>
+            <div id="tiDeviceChartPresets" class="row hidden" style="gap:6px; flex-wrap:wrap">
+              <button type="button" class="ti-pill-btn" data-chart-preset="mobile">Mobile Essentials (8 + Habits)</button>
+              <button type="button" class="ti-pill-btn" data-chart-preset="laptop">Laptop Balanced</button>
+              <button type="button" class="ti-pill-btn" data-chart-preset="all">All Charts</button>
+            </div>
+            <div class="field">
+              <label>Default grouping on this device</label>
+              <div class="ti-type-toggle ti-type-toggle-4" role="group" aria-label="Device default grouping">
+                <button type="button" data-device-group="inherit" aria-pressed="true">Inherit</button>
+                <button type="button" data-device-group="project" aria-pressed="false">Project</button>
+                <button type="button" data-device-group="tag" aria-pressed="false">Tag</button>
+                <button type="button" data-device-group="task" aria-pressed="false">Task</button>
+              </div>
+            </div>
+          </fieldset>
           <fieldset>
-            <legend>Charts</legend>
+            <legend style="display:flex; align-items:center; gap:8px">
+              Charts
+              <span id="tiChartsScopeBadge" class="chip text-sm hidden">This device only</span>
+            </legend>
             <div id="tiChartToggles" class="ti-toggle-grid"></div>
           </fieldset>
           <fieldset>

@@ -298,8 +298,11 @@ export function structuralSignatureFromResult(
   snapshot: HostSnapshot,
   _anchorDay: string,
   res: AnalyticsResult,
+  effectiveToggles?: VisualToggles,
 ): string {
   const prefs = snapshot.prefs || DEFAULT_PREFS;
+  const toggles = effectiveToggles || prefs.toggles;
+  const pp = snapshot.powerPrefs;
   latestBreakdownRes = res;
   latestBreakdownSnapshot = snapshot;
   const theme = readThemeFromCss();
@@ -312,13 +315,16 @@ export function structuralSignatureFromResult(
     groupBy: prefs.groupBy,
     p: prefs.selectedProjectId,
     t: prefs.selectedTagId,
-    toggles: prefs.toggles,
+    toggles,
+    lazy: pp?.lazyMountCharts ?? false,
+    noAnim: pp?.disableChartAnimations ?? false,
+    capDpr: pp?.capChartDpr ?? false,
     hasGantt: res.charts.gantt.segments.length > 0,
     ganttTall: res.charts.gantt.rows.length > 1,
     hasTopTasks: res.charts.topTasks.items.length > 0,
     hasWeeklyTrend: res.charts.weeklyTrend.weeks.some((w) => w.totalMin > 0),
     hasHabits: res.charts.habits.items.length > 0,
-    habitsPeriod: prefs.activeTab === 'habits' || prefs.toggles.showChartHabits ? res.charts.habits.period : '',
+    habitsPeriod: prefs.activeTab === 'habits' || toggles.showChartHabits ? res.charts.habits.period : '',
     disabledHabitCount: res.charts.habits.items.filter((h) => !h.isEnabled).length,
     deletedHabitCount: snapshot.store.deletedHabitIds.length,
     hasDrift: res.charts.workdayDrift.labels.length > 0,
