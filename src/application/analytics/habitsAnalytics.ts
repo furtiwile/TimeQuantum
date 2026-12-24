@@ -1,8 +1,16 @@
 import type { MergedStoreData, RangePeriod } from '../../domain/types';
 import type { HabitAnalyticsData, HabitAnalyticsItem, HabitTrendBucket, SpDataInput } from '../../domain/interfaces';
-import { addDays } from '../../domain/time';
-import { mergeHabits } from '../retentionService';
+import { mergeHabits } from '../storage/habitStore';
 import { average } from './shared';
+
+const MS_PER_DAY = 86_400_000;
+
+function dayKeyToEpochDay(dayKey: string): number {
+  const y = Number(dayKey.slice(0, 4));
+  const m = Number(dayKey.slice(5, 7));
+  const d = Number(dayKey.slice(8, 10));
+  return Math.round(Date.UTC(y, m - 1, d) / MS_PER_DAY);
+}
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -45,23 +53,32 @@ function buildTrendBuckets(
 }
 
 function computeStreaks(countOnDay: Record<string, number>, anchorDay: string): { currentStreak: number; bestStreak: number } {
-  let currentStreak = 0;
-  let cursor = anchorDay;
-  while ((countOnDay[cursor] || 0) > 0) {
-    currentStreak += 1;
-    cursor = addDays(cursor, -1);
+  const anchorEpoch = dayKeyToEpochDay(anchorDay);
+  const activeEpochs: number[] = [];
+  const activeSet = new Set<number>();
+  for (const [d, count] of Object.entries(countOnDay)) {
+    if (count > 0) {
+      const ep = dayKeyToEpochDay(d);
+      activeEpochs.push(ep);
+      activeSet.add(ep);
+    }
   }
 
-  const activeDays = Object.keys(countOnDay)
-    .filter((d) => (countOnDay[d] || 0) > 0)
-    .sort();
+  let currentStreak = 0;
+  let cursor = anchorEpoch;
+  while (activeSet.has(cursor)) {
+    currentStreak += 1;
+    cursor -= 1;
+  }
+
+  activeEpochs.sort((a, b) => a - b);
   let bestStreak = 0;
   let run = 0;
-  let prev = '';
-  for (const d of activeDays) {
-    run = prev && addDays(prev, 1) === d ? run + 1 : 1;
+  let prev = -Infinity;
+  for (const ep of activeEpochs) {
+    run = ep === prev + 1 ? run + 1 : 1;
     if (run > bestStreak) bestStreak = run;
-    prev = d;
+    prev = ep;
   }
   return { currentStreak, bestStreak };
 }

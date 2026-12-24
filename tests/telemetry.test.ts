@@ -10,7 +10,7 @@ import {
   recordTaskCompletion,
   snapshotDailyPlan,
   snapshotTaskTags,
-} from '../src/application/telemetryTracker';
+} from '../src/application/tracking/telemetryTracker';
 import {
   buildDeviceBreakdownData,
   buildGoalHistoryData,

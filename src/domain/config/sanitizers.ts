@@ -1,0 +1,202 @@
+import { DeviceBlob, HabitRecord, SESSION_KIND, SessionTuple } from '../types/session';
+import {
+  CompletionTuple,
+  PendingRecurringEntry,
+  RECURRING_OUTCOME,
+  RecurringEventTuple,
+  RescheduleTuple,
+} from '../types/telemetry';
+
+export function sessionKey(tuple: SessionTuple): string {
+  return `${tuple[0]}:${tuple[1]}:${tuple[2]}:${tuple[4]}`;
+}
+
+export function createEmptyDeviceBlob(deviceId: string): DeviceBlob {
+  return {
+    schema: 1,
+    deviceId,
+    deviceLabel: '',
+    updatedAt: Date.now(),
+    sessions: [],
+    summaries: {},
+    taskTitles: {},
+    projectTitles: {},
+    taskParents: {},
+    taskTags: {},
+    tagTitles: {},
+    dailyGoals: {},
+    completions: [],
+    reschedules: [],
+    recurringEvents: [],
+    recurringTitles: {},
+    pendingRecurring: {},
+    planSnapshots: {},
+    habits: {},
+    deletedHabitIds: [],
+    deletedSessionKeys: [],
+    activeSession: null,
+  };
+}
+
+export function isValidSessionTuple(item: unknown): item is SessionTuple {
+  return (
+    Array.isArray(item) &&
+    item.length === 5 &&
+    typeof item[0] === 'number' &&
+    Number.isFinite(item[0]) &&
+    typeof item[1] === 'number' &&
+    Number.isFinite(item[1]) &&
+    item[1] >= 0 &&
+    typeof item[2] === 'string' &&
+    typeof item[3] === 'string' &&
+    (item[4] === SESSION_KIND.WORK || item[4] === SESSION_KIND.BREAK || item[4] === SESSION_KIND.IDLE_DISCARDED)
+  );
+}
+
+export function sanitizeStringMap(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === 'string') out[k] = v;
+  }
+  return out;
+}
+
+export function sanitizeStringArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return Array.from(new Set(raw.filter((v): v is string => typeof v === 'string' && v.length > 0)));
+}
+
+export function sanitizeHabitsMap(raw: unknown): Record<string, HabitRecord> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, HabitRecord> = {};
+  for (const [id, item] of Object.entries(raw as Record<string, unknown>)) {
+    if (!item || typeof item !== 'object') continue;
+    const h = item as Partial<HabitRecord>;
+    const countOnDay: Record<string, number> = {};
+    if (h.countOnDay && typeof h.countOnDay === 'object') {
+      for (const [d, v] of Object.entries(h.countOnDay as Record<string, unknown>)) {
+        if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+          countOnDay[d] = v;
+        }
+      }
+    }
+    out[id] = {
+      id: typeof h.id === 'string' && h.id ? h.id : id,
+      title: typeof h.title === 'string' && h.title ? h.title : id,
+      type: typeof h.type === 'string' && h.type ? h.type : 'ClickCounter',
+      isEnabled: typeof h.isEnabled === 'boolean' ? h.isEnabled : true,
+      countOnDay,
+    };
+  }
+  return out;
+}
+
+export function sanitizeStringArrayMap(raw: unknown): Record<string, string[]> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (Array.isArray(v)) {
+      const clean = v.filter((s): s is string => typeof s === 'string' && s.length > 0);
+      if (clean.length > 0) out[k] = clean;
+    }
+  }
+  return out;
+}
+
+export function sanitizeNumberMap(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out[k] = v;
+  }
+  return out;
+}
+
+export function sanitizePendingRecurring(raw: unknown): Record<string, PendingRecurringEntry> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, PendingRecurringEntry> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object') continue;
+    const p = v as Partial<PendingRecurringEntry>;
+    if (typeof p.taskId === 'string' && typeof p.repeatCfgId === 'string' && typeof p.dueDay === 'string') {
+      out[k] = {
+        taskId: p.taskId,
+        repeatCfgId: p.repeatCfgId,
+        dueDay: p.dueDay,
+        title: typeof p.title === 'string' ? p.title : '',
+      };
+    }
+  }
+  return out;
+}
+
+export function parseDeviceBlob(raw: string | null, fallbackDeviceId: string): DeviceBlob {
+  if (!raw) return createEmptyDeviceBlob(fallbackDeviceId);
+  try {
+    const parsed = JSON.parse(raw) as Partial<DeviceBlob>;
+    if (!parsed || typeof parsed !== 'object') return createEmptyDeviceBlob(fallbackDeviceId);
+    const sessions = Array.isArray(parsed.sessions) ? parsed.sessions.filter(isValidSessionTuple) : [];
+    const completions: CompletionTuple[] = Array.isArray(parsed.completions)
+      ? parsed.completions.filter(
+          (c): c is CompletionTuple =>
+            Array.isArray(c) &&
+            c.length === 6 &&
+            typeof c[0] === 'number' &&
+            typeof c[1] === 'string' &&
+            typeof c[2] === 'string' &&
+            typeof c[3] === 'number' &&
+            typeof c[4] === 'number' &&
+            typeof c[5] === 'number',
+        )
+      : [];
+    const reschedules: RescheduleTuple[] = Array.isArray(parsed.reschedules)
+      ? parsed.reschedules.filter(
+          (r): r is RescheduleTuple =>
+            Array.isArray(r) &&
+            r.length === 5 &&
+            typeof r[0] === 'number' &&
+            typeof r[1] === 'string' &&
+            typeof r[2] === 'string' &&
+            typeof r[3] === 'string' &&
+            typeof r[4] === 'string',
+        )
+      : [];
+    const recurringEvents: RecurringEventTuple[] = Array.isArray(parsed.recurringEvents)
+      ? parsed.recurringEvents.filter(
+          (e): e is RecurringEventTuple =>
+            Array.isArray(e) &&
+            e.length === 3 &&
+            typeof e[0] === 'string' &&
+            typeof e[1] === 'string' &&
+            (e[2] === RECURRING_OUTCOME.DONE || e[2] === RECURRING_OUTCOME.SKIPPED || e[2] === RECURRING_OUTCOME.MISSED),
+        )
+      : [];
+    return {
+      schema: 1,
+      deviceId: typeof parsed.deviceId === 'string' && parsed.deviceId ? parsed.deviceId : fallbackDeviceId,
+      deviceLabel: typeof parsed.deviceLabel === 'string' ? parsed.deviceLabel.trim().slice(0, 32) : '',
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+      sessions,
+      summaries: parsed.summaries && typeof parsed.summaries === 'object' ? parsed.summaries : {},
+      taskTitles: sanitizeStringMap(parsed.taskTitles),
+      projectTitles: sanitizeStringMap(parsed.projectTitles),
+      taskParents: sanitizeStringMap(parsed.taskParents),
+      taskTags: sanitizeStringArrayMap(parsed.taskTags),
+      tagTitles: sanitizeStringMap(parsed.tagTitles),
+      dailyGoals: sanitizeNumberMap(parsed.dailyGoals),
+      completions,
+      reschedules,
+      recurringEvents,
+      recurringTitles: sanitizeStringMap(parsed.recurringTitles),
+      pendingRecurring: sanitizePendingRecurring(parsed.pendingRecurring),
+      planSnapshots: sanitizeStringArrayMap(parsed.planSnapshots),
+      habits: sanitizeHabitsMap(parsed.habits),
+      deletedHabitIds: sanitizeStringArray(parsed.deletedHabitIds),
+      deletedSessionKeys: sanitizeStringArray(parsed.deletedSessionKeys),
+      activeSession: parsed.activeSession ?? null,
+    };
+  } catch {
+    return createEmptyDeviceBlob(fallbackDeviceId);
+  }
+}

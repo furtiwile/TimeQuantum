@@ -8,8 +8,29 @@ export function toLogicalDate(epochMs: number, startOfNextDayDiffMs = 0): Date {
   return new Date(epochMs - startOfNextDayDiffMs);
 }
 
+const DAY_KEY_HOUR_CACHE_MAX = 4096;
+const dayKeyHourCache = new Map<number, string>();
+
 export function formatDayKey(epochMs: number, startOfNextDayDiffMs = 0): string {
-  const d = toLogicalDate(epochMs, startOfNextDayDiffMs);
+  const shiftedMs = epochMs - startOfNextDayDiffMs;
+  const hourBucket = Math.floor(shiftedMs / 3_600_000);
+  const cached = dayKeyHourCache.get(hourBucket);
+  if (cached !== undefined) return cached;
+
+  const startDate = new Date(hourBucket * 3_600_000);
+  const key = `${startDate.getFullYear()}-${pad2(startDate.getMonth() + 1)}-${pad2(startDate.getDate())}`;
+  const endDate = new Date((hourBucket + 1) * 3_600_000 - 1);
+  if (
+    endDate.getFullYear() === startDate.getFullYear() &&
+    endDate.getMonth() === startDate.getMonth() &&
+    endDate.getDate() === startDate.getDate()
+  ) {
+    if (dayKeyHourCache.size >= DAY_KEY_HOUR_CACHE_MAX) dayKeyHourCache.clear();
+    dayKeyHourCache.set(hourBucket, key);
+    return key;
+  }
+
+  const d = new Date(shiftedMs);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 

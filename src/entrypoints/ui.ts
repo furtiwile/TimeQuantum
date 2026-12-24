@@ -12,21 +12,21 @@ import type { ActivityLogEntry, AnalyticsResult, ChartAdapter, ChartHandle, Gant
 import { hasPendingHookDetach, resolveEffectiveToggles, sanitizeHabitsMap } from '../domain/config';
 import { formatClockFromMinutes, formatClockTime, formatDisplayDate, formatDurationMinutes } from '../domain/time';
 import { computeAnalytics } from '../application/analyticsService';
-import { createEChartsAdapter, readThemeFromCss } from '../infrastructure/echartsAdapter';
+import { createEChartsAdapter, readThemeFromCss } from '../infrastructure/echarts';
 import { createBrowserDownloadAdapter } from '../infrastructure/browserDownload';
-import { $, createSectionDiffer } from './ui/dom';
-import { sendHostMessage } from './ui/hostClient';
-import { getFilterSelects, populateFilterSelects, stepAnchorDay, syncTopBarMode, syncToolbarUi, wireStickyTopBar } from './ui/toolbar';
-import { renderBanners, renderCallouts, renderKpis, renderLiveBanner, updateStatusText } from './ui/kpisView';
-import { disposeCharts, renderCharts, structuralSignatureFromResult, updateGroupByInPlace, updateMountedChartsInPlace } from './ui/chartsView';
-import { renderActivityLog } from './ui/activityLogView';
-import { openCustomizeDialog, wireBackupDialog } from './ui/dialogs';
-import { openNotesDialog } from './ui/notesDialog';
-import { createDatePickerPopover } from './ui/datePicker';
-import { openActivityEditorDialog } from './ui/activityEditorDialog';
-import { openHabitEditorDialog } from './ui/habitEditorDialog';
-import { openCompareDialog } from './ui/compareDialog';
-import { scheduleUndoableDelete } from './ui/undoToast';
+import { $, createSectionDiffer } from './ui/core/dom';
+import { sendHostMessage } from './ui/core/hostClient';
+import { getFilterSelects, populateFilterSelects, stepAnchorDay, syncTopBarMode, syncToolbarUi, wireStickyTopBar } from './ui/components/toolbar';
+import { renderBanners, renderCallouts, renderKpis, renderLiveBanner, updateStatusText } from './ui/views/kpisView';
+import { disposeCharts, renderCharts, structuralSignatureFromResult, updateGroupByInPlace, updateMountedChartsInPlace } from './ui/views/chartsView';
+import { renderActivityLog } from './ui/views/activityLogView';
+import { openCustomizeDialog, wireBackupDialog } from './ui/dialogs/settingsDialog';
+import { openNotesDialog } from './ui/dialogs/notesDialog';
+import { createDatePickerPopover } from './ui/components/datePicker';
+import { openActivityEditorDialog } from './ui/dialogs/activityEditorDialog';
+import { openHabitEditorDialog } from './ui/dialogs/habitEditorDialog';
+import { openCompareDialog } from './ui/dialogs/compareDialog';
+import { scheduleUndoableDelete } from './ui/components/undoToast';
 
 declare const PluginAPI: PluginAPIType;
 declare const __DEMO_MODE__: boolean | undefined;
@@ -64,6 +64,14 @@ let cachedArchivedTasks: SpDataInput['archivedTasks'] | null = null;
 let archivedTasksFetchedAt = 0;
 let bootDefaultsApplied = false;
 let datePicker: ReturnType<typeof createDatePickerPopover> | null = null;
+let analyticsCacheRevision = 0;
+const ANALYTICS_CACHE_MAX = 24;
+const analyticsCache = new Map<string, AnalyticsResult>();
+
+function invalidateAnalyticsCache(): void {
+  analyticsCacheRevision += 1;
+  analyticsCache.clear();
+}
 
 function handleChangeGroupBy(mode: GroupByMode): void {
   if (!snapshot || !spData) return;
@@ -141,6 +149,7 @@ function queueDeleteSession(key: string, label: string): void {
   snapshot.store.sessions = snapshot.store.sessions.filter(
     (s) => `${s[0]}:${s[1]}:${s[2]}:${s[4]}` !== key,
   );
+  invalidateAnalyticsCache();
   renderAll();
   scheduleUndoableDelete(
     `Deleted "${label}"`,
@@ -148,6 +157,7 @@ function queueDeleteSession(key: string, label: string): void {
     () => {
       if (!snapshot) return;
       snapshot.store.sessions = hiddenBackup;
+      invalidateAnalyticsCache();
       renderAll();
       notify(`Restored "${label}".`, 'SUCCESS');
     },
@@ -194,7 +204,26 @@ function clearUiTimers(): void {
 function computeCurrentAnalytics(): AnalyticsResult | null {
   if (!snapshot || !spData) return null;
   const prefs = snapshot.prefs || DEFAULT_PREFS;
-  return computeAnalytics(snapshot.store, spData, snapshot.config || DEFAULT_CONFIG, {
+  const toggles = effectiveToggles(snapshot);
+  const cacheKey = JSON.stringify([
+    analyticsCacheRevision,
+    prefs.activeTab,
+    prefs.selectedPeriod || 'today',
+    anchorDay,
+    prefs.groupBy,
+    prefs.selectedProjectId,
+    prefs.selectedTagId,
+    snapshot.dayContext.startOfNextDayDiffMs,
+    snapshot.store.activeSession ? Math.floor(Date.now() / 15_000) : 0,
+    toggles,
+  ]);
+  const cached = analyticsCache.get(cacheKey);
+  if (cached) {
+    analyticsCache.delete(cacheKey);
+    analyticsCache.set(cacheKey, cached);
+    return cached;
+  }
+  const result = computeAnalytics(snapshot.store, spData, snapshot.config || DEFAULT_CONFIG, {
     tab: prefs.activeTab,
     period: prefs.selectedPeriod || 'today',
     anchorDay,
@@ -203,8 +232,14 @@ function computeCurrentAnalytics(): AnalyticsResult | null {
     selectedTagId: prefs.selectedTagId,
     startOfNextDayDiffMs: snapshot.dayContext.startOfNextDayDiffMs,
     nowMs: Date.now(),
-    toggles: effectiveToggles(snapshot),
+    toggles,
   });
+  if (analyticsCache.size >= ANALYTICS_CACHE_MAX) {
+    const oldest = analyticsCache.keys().next().value;
+    if (oldest !== undefined) analyticsCache.delete(oldest);
+  }
+  analyticsCache.set(cacheKey, result);
+  return result;
 }
 
 function resolveTaskNote(taskId: string): string {
@@ -237,6 +272,7 @@ async function handleHabitAction(msg: HostMessage, successMsg: string): Promise<
   try {
     const res = await sendHostMessage<{ ok: boolean; snapshot: HostSnapshot }>(msg);
     snapshot = res.snapshot;
+    invalidateAnalyticsCache();
     renderAll();
     notify(successMsg, 'SUCCESS');
   } catch (err) {
@@ -367,7 +403,6 @@ function applyAnalyticsUpdate(shouldPopulateFilters = false): void {
 async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
   const seq = ++fetchSeq;
   const shouldFetchArchived =
-    !isBackgroundRefresh ||
     cachedArchivedTasks === null ||
     Date.now() - archivedTasksFetchedAt >= ARCHIVED_CACHE_TTL_MS;
   let hostSnap: HostSnapshot;
@@ -446,6 +481,7 @@ async function fetchAllData(isBackgroundRefresh = false): Promise<void> {
     workContextBreakTime: workCtx?.breakTime,
     workContextBreakNr: workCtx?.breakNr,
   };
+  invalidateAnalyticsCache();
 
   applyAnalyticsUpdate(true);
 }
@@ -580,6 +616,7 @@ function wireEvents(): void {
       spData,
       (next) => {
         snapshot = next;
+        invalidateAnalyticsCache();
         const nextRes = computeCurrentAnalytics();
         if (nextRes) {
           lastResult = nextRes;
@@ -593,6 +630,7 @@ function wireEvents(): void {
       },
       (next) => {
         snapshot = next;
+        invalidateAnalyticsCache();
         applyDeviceLayout(next);
         renderAll();
       },
@@ -603,6 +641,7 @@ function wireEvents(): void {
     downloader,
     (next) => {
       snapshot = next;
+      invalidateAnalyticsCache();
       renderAll();
     },
   );

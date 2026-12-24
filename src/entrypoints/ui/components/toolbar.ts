@@ -1,0 +1,159 @@
+import type { HostSnapshot, RangePeriod, TopBarMode, ViewTab } from '../../../domain/types';
+import type { SpDataInput } from '../../../domain/interfaces';
+import { colorForKey } from '../../../domain/config';
+import { addDays, formatDisplayDate, formatDisplayMonth } from '../../../domain/time';
+import { $ } from '../core/dom';
+import { createCustomSelect, CustomSelectController } from './customControls';
+
+let projectSelect: CustomSelectController | null = null;
+let tagSelect: CustomSelectController | null = null;
+
+export function getFilterSelects(): {
+  project: CustomSelectController;
+  tag: CustomSelectController;
+} {
+  if (!projectSelect) projectSelect = createCustomSelect($('tiProjectFilterWrap'), 'All Projects');
+  if (!tagSelect) tagSelect = createCustomSelect($('tiTagFilterWrap'), 'All Tags');
+  return { project: projectSelect, tag: tagSelect };
+}
+
+export function populateFilterSelects(snapshot: HostSnapshot, spData: SpDataInput): void {
+  const prefs = snapshot.prefs;
+  const { project, tag } = getFilterSelects();
+
+  project.setOptions(
+    [
+      { value: 'all', label: 'All Projects' },
+      ...spData.projects.map((p) => ({
+        value: p.id,
+        label: p.title || p.id,
+        color: colorForKey(p.id, p.theme?.primary),
+      })),
+    ],
+    prefs.selectedProjectId,
+  );
+
+  tag.setOptions(
+    [
+      { value: 'all', label: 'All Tags' },
+      ...spData.tags.map((t) => ({
+        value: t.id,
+        label: t.title || t.id,
+        color: colorForKey(t.id, (t as { color?: string }).color),
+      })),
+    ],
+    prefs.selectedTagId,
+  );
+
+  document.querySelectorAll<HTMLButtonElement>('[data-filter-group]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.filterGroup === prefs.groupBy));
+  });
+}
+
+export function effectiveRangePeriod(tab: ViewTab, selectedPeriod: RangePeriod): RangePeriod {
+  return tab === 'activity' || tab === 'habits' ? selectedPeriod : tab;
+}
+
+export function syncToolbarUi(snapshot: HostSnapshot, anchorDay: string): void {
+  const tab = snapshot.prefs.activeTab;
+  const period = effectiveRangePeriod(tab, snapshot.prefs.selectedPeriod || 'today');
+  const isOverview = tab !== 'activity' && tab !== 'habits';
+  document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
+    const t = btn.dataset.tab as ViewTab;
+    const isActive = t === tab || (!isOverview && t === period);
+    btn.setAttribute('aria-pressed', String(isActive));
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-view="overview"]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(isOverview));
+  });
+
+  const label = $('tiRangeLabel');
+  if (period === 'today') {
+    label.textContent =
+      anchorDay === snapshot.dayContext.todayStr
+        ? `Today (${formatDisplayDate(anchorDay)})`
+        : formatDisplayDate(anchorDay);
+  } else if (period === 'week') {
+    label.textContent = `${formatDisplayDate(addDays(anchorDay, -6))} – ${formatDisplayDate(anchorDay)}`;
+  } else if (period === 'month') {
+    label.textContent = formatDisplayMonth(anchorDay.slice(0, 7));
+  } else {
+    label.textContent = anchorDay.slice(0, 4);
+  }
+
+  const filterDot = $('tiFilterDot');
+  const hasActiveFilter =
+    snapshot.prefs.selectedProjectId !== 'all' ||
+    snapshot.prefs.selectedTagId !== 'all' ||
+    snapshot.prefs.groupBy !== 'project';
+  filterDot.classList.toggle('hidden', !hasActiveFilter);
+  document.querySelectorAll<HTMLButtonElement>('[data-filter-group]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.filterGroup === snapshot.prefs.groupBy));
+  });
+  $('tiCompareBtn').classList.toggle('hidden', !snapshot.prefs.toggles.showFeatureComparePeriods);
+}
+
+export function stepAnchorDay(tab: ViewTab, anchorDay: string, direction: -1 | 1, selectedPeriod: RangePeriod = 'today'): string {
+  const period = effectiveRangePeriod(tab, selectedPeriod);
+  if (period === 'today') return addDays(anchorDay, direction);
+  if (period === 'week') return addDays(anchorDay, 7 * direction);
+  if (period === 'year') return `${Number(anchorDay.slice(0, 4)) + direction}-01-01`;
+  const [y, m] = anchorDay.split('-').map(Number);
+  const next = new Date(y, m - 1 + direction, 1);
+  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`;
+}
+
+export function syncTopBarMode(mode: TopBarMode): void {
+  const bar = document.querySelector<HTMLElement>('.ti-topbar');
+  if (!bar) return;
+  bar.classList.toggle('ti-topbar--sticky', mode === 'sticky');
+  bar.classList.toggle('ti-topbar--smart', mode === 'smart_hide');
+  if (mode === 'static') {
+    bar.classList.remove('is-scrolled', 'is-hidden');
+  } else if (mode === 'sticky') {
+    bar.classList.remove('is-hidden');
+  }
+}
+
+export function wireStickyTopBar(
+  getMode: () => TopBarMode,
+  isMenuOpen: () => boolean,
+): void {
+  const bar = document.querySelector<HTMLElement>('.ti-topbar');
+  if (!bar) return;
+  let lastY = window.scrollY;
+  let ticking = false;
+
+  const update = () => {
+    ticking = false;
+    const mode = getMode();
+    if (mode === 'static') {
+      bar.classList.remove('is-scrolled', 'is-hidden');
+      lastY = window.scrollY;
+      return;
+    }
+    const y = window.scrollY;
+    bar.classList.toggle('is-scrolled', y > 24);
+    if (mode === 'smart_hide' && !isMenuOpen()) {
+      if (y > 80 && y - lastY > 10) {
+        bar.classList.add('is-hidden');
+      } else if (lastY - y > 6 || y <= 40) {
+        bar.classList.remove('is-hidden');
+      }
+    } else {
+      bar.classList.remove('is-hidden');
+    }
+    lastY = y;
+  };
+
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(update);
+      }
+    },
+    { passive: true },
+  );
+}

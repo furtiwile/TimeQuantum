@@ -83,22 +83,28 @@ export function deriveHybridBreaks(
     }
   }
 
-  const overlapsExplicit = (startSec: number, endSec: number): boolean =>
-    explicit.some((eb) => startSec < eb.startSec + eb.durationSec && endSec > eb.startSec);
-
+  explicit.sort((a, b) => a.startSec - b.startSec);
   work.sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
   const derived: DerivedBreak[] = [...explicit];
+  let ebIdx = 0;
 
   for (let i = 1; i < work.length; i++) {
     const prev = work[i - 1];
     const curr = work[i];
     const prevEnd = prev[SESSION_IDX.START_SEC] + prev[SESSION_IDX.DURATION_SEC];
-    const gap = curr[SESSION_IDX.START_SEC] - prevEnd;
+    const currStart = curr[SESSION_IDX.START_SEC];
+    const gap = currStart - prevEnd;
     if (gap <= 0 || gap > maxGapSec) continue;
 
+    while (ebIdx < explicit.length && explicit[ebIdx].startSec + explicit[ebIdx].durationSec <= prevEnd) {
+      ebIdx += 1;
+    }
+    const overlaps = ebIdx < explicit.length && explicit[ebIdx].startSec < currStart;
+    if (overlaps) continue;
+
     const prevDay = formatDayKey(prev[SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs);
-    const currDay = formatDayKey(curr[SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs);
-    if (prevDay === currDay && !overlapsExplicit(prevEnd, curr[SESSION_IDX.START_SEC])) {
+    const currDay = formatDayKey(currStart * 1000, startOfNextDayDiffMs);
+    if (prevDay === currDay) {
       derived.push({ startSec: prevEnd, durationSec: gap, dayKey: currDay, explicit: false });
     }
   }
@@ -281,13 +287,33 @@ export function resolveGroupBuckets(
   });
 }
 
+export function groupWorkByDay(
+  sortedWork: SessionTuple[],
+  diffMs: number,
+): Map<string, SessionTuple[]> {
+  const byDay = new Map<string, SessionTuple[]>();
+  for (const s of sortedWork) {
+    const d = formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs);
+    let list = byDay.get(d);
+    if (!list) {
+      list = [];
+      byDay.set(d, list);
+    }
+    list.push(s);
+  }
+  return byDay;
+}
+
 export function resolveDaySpan(
   dayKey: string,
   sortedWork: SessionTuple[],
   spMeta: SpDailyMeta,
   diffMs: number,
+  workByDay?: Map<string, SessionTuple[]>,
 ): { sMin: number; eMin: number; daySessions: SessionTuple[] } | null {
-  const daySessions = sortedWork.filter((s) => formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs) === dayKey);
+  const daySessions = workByDay
+    ? workByDay.get(dayKey) || []
+    : sortedWork.filter((s) => formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs) === dayKey);
   if (daySessions.length > 0) {
     const sMin = minuteOfDay(daySessions[0][SESSION_IDX.START_SEC] * 1000, dayKey);
     const last = daySessions[daySessions.length - 1];

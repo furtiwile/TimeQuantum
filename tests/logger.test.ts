@@ -10,7 +10,7 @@ import {
   handleWatchedAction,
   recoverOrphanedSession,
   touchHeartbeat,
-} from '../src/application/sessionLogger';
+} from '../src/application/tracking/sessionLogger';
 
 const baseCtx = {
   config: { ...DEFAULT_CONFIG, minSessionSeconds: 30, maxBreakGapMinutes: 90 },

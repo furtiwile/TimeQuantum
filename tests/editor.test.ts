@@ -8,7 +8,7 @@ import {
   findAvailableTimeSlots,
   findDayGaps,
   upsertManualSession,
-} from '../src/application/sessionEditor';
+} from '../src/application/tracking/sessionEditor';
 
 test('findDayGaps finds open holes between logged sessions newest first', () => {
   const base = Math.floor(new Date(2026, 11, 21, 9, 0, 0).getTime() / 1000);

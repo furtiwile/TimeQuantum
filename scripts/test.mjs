@@ -22,10 +22,17 @@ function walkTs(dir) {
   return results;
 }
 
-function appendJsExtension(code) {
-  return code.replace(/(from\s+['"]\.\.?\/[^'"]+)(['"])/g, (_, spec, quote) =>
-    spec.endsWith('.js') ? `${spec}${quote}` : `${spec}.js${quote}`,
-  );
+function appendJsExtension(code, outFilePath) {
+  const fromDir = path.dirname(outFilePath);
+  const srcFromDir = path.join(srcDir, path.relative(path.join(outDir, 'src'), fromDir));
+  return code.replace(/(from\s+['"])(\.\.?\/[^'"]+)(['"])/g, (_, prefix, spec, quote) => {
+    if (spec.endsWith('.js')) return `${prefix}${spec}${quote}`;
+    const candidateDir = path.resolve(fromDir.includes(`${path.sep}tests`) ? path.join(root, path.relative(outDir, fromDir)) : srcFromDir, spec);
+    if (fs.existsSync(candidateDir) && fs.statSync(candidateDir).isDirectory()) {
+      return `${prefix}${spec}/index.js${quote}`;
+    }
+    return `${prefix}${spec}.js${quote}`;
+  });
 }
 
 fs.rmSync(outDir, { recursive: true, force: true });
@@ -49,7 +56,7 @@ try {
       target: 'node20',
       sourcemap: wantsCoverage ? 'inline' : false,
     });
-    fs.writeFileSync(out, appendJsExtension(fs.readFileSync(out, 'utf8')), 'utf8');
+    fs.writeFileSync(out, appendJsExtension(fs.readFileSync(out, 'utf8'), out), 'utf8');
   }
 
   const outFiles = [];
@@ -64,7 +71,7 @@ try {
       target: 'node20',
       sourcemap: wantsCoverage ? 'inline' : false,
     });
-    fs.writeFileSync(out, appendJsExtension(fs.readFileSync(out, 'utf8')), 'utf8');
+    fs.writeFileSync(out, appendJsExtension(fs.readFileSync(out, 'utf8'), out), 'utf8');
     outFiles.push(out);
   }
 

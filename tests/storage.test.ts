@@ -19,16 +19,20 @@ import {
 } from '../src/domain/config';
 import {
   applyRetentionRollup,
-  buildBackupPayload,
-  deleteDisabledHabitsFromBlob,
-  deleteHabitFromBlob,
-  getDueAutoBackupMonth,
-  mergeBackupIntoBlob,
-  mergeHabits,
   mergeMonthlySummaries,
   pruneTitleCaches,
+} from '../src/application/storage/retentionService';
+import {
+  buildBackupPayload,
+  getDueAutoBackupMonth,
+  mergeBackupIntoBlob,
+} from '../src/application/storage/backupService';
+import {
+  deleteDisabledHabitsFromBlob,
+  deleteHabitFromBlob,
+  mergeHabits,
   restoreHabitInBlob,
-} from '../src/application/retentionService';
+} from '../src/application/storage/habitStore';
 import { discoverDeviceKeys, getOrCreateDeviceId, loadMergedStore } from '../src/infrastructure/syncedStorage';
 
 function createMemoryBackend(initial: Record<string, string> = {}): DeviceStoragePort & { map: Map<string, string>; secrets: Map<string, string> } {

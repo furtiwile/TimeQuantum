@@ -9,7 +9,7 @@ import {
   partitionNotesByAge,
   pruneTaskNotes,
   serializeNotesPlain,
-} from '../src/application/compression';
+} from '../src/application/storage/compression';
 
 test('compressNotesMap and decompressNotesMap round-trip and shrink repetitive text', () => {
   assert.equal(compressNotesMap({}), '');

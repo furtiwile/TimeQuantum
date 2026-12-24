@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SessionTuple } from '../src/domain/types';
-import { buildSessionsCsv, parseBackupJson, serializeBackupJson } from '../src/application/exportService';
+import { buildSessionsCsv, parseBackupJson, serializeBackupJson } from '../src/application/storage/exportService';
 import { createBrowserDownloadAdapter } from '../src/infrastructure/browserDownload';
 
 test('serializeBackupJson and parseBackupJson validate schema & sessions', () => {

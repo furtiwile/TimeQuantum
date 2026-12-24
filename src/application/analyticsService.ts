@@ -17,19 +17,21 @@ import {
   computeSessionMetrics,
   deriveHybridBreaks,
   getLeafTasks,
+  groupWorkByDay,
   matchesFilters,
   sumPeriodWorkSec,
 } from './analytics/shared';
 import {
-  buildActivityLog,
   buildDailyBars,
   buildGanttData,
   buildHourHeatmap,
-  buildWorkdayDrift,
-  buildWorkdaySpan,
 } from './analytics/timelineBuilders';
 import {
-  buildCallouts,
+  buildActivityLog,
+  buildWorkdayDrift,
+  buildWorkdaySpan,
+} from './analytics/workdayBuilders';
+import {
   buildEstimateAccuracy,
   buildFatigueCurve,
   buildFocusRatio,
@@ -38,6 +40,7 @@ import {
   buildWeeklyTrend,
   buildYearOverview,
 } from './analytics/insightBuilders';
+import { buildCallouts } from './analytics/calloutBuilders';
 import { buildHabitAnalytics } from './analytics/habitsAnalytics';
 import {
   buildDeviceBreakdownData,
@@ -86,6 +89,7 @@ export function computeAnalytics(
   const sortedWork = sessionsInRange
     .filter((s) => s[SESSION_IDX.KIND] === SESSION_KIND.WORK)
     .sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
+  const workByDay = groupWorkByDay(sortedWork, diffMs);
 
   const sessionWorkByDay = new Map<string, number>();
   for (const s of filteredSessions) {
@@ -232,12 +236,12 @@ export function computeAnalytics(
         onlyActiveDaysUsed: config.onlyActiveDaysInAverages,
         minActiveDayMinutes: config.minActiveDayMinutes,
       },
-      workdaySpan: buildWorkdaySpan(rangeDays, curPeriod.workSecByDay, sortedWork, spMeta, ctx, todayStr),
+      workdaySpan: buildWorkdaySpan(rangeDays, curPeriod.workSecByDay, sortedWork, spMeta, ctx, todayStr, workByDay),
       completedTasksCount,
     },
     charts: {
       gantt: !isActivityTab && !isHabitsTab && show('showChartGantt')
-        ? buildGanttData(rangeDays, filteredSessions, breaksInRange, activeMatches, ctx)
+        ? buildGanttData(rangeDays, sessionsInRange, breaksInRange, activeMatches, ctx)
         : { rows: [], segments: [], minMinute: 480, maxMinute: 1080, isLive: false },
       dailyBars: !isActivityTab && !isHabitsTab && show('showChartDailyBars')
         ? buildDailyBars(rangeDays, curPeriod.dailyOnlyDays, sortedWork, sessionWorkByDay, ctx)
@@ -260,7 +264,7 @@ export function computeAnalytics(
         ? buildFocusRatio(sortedWork, totalBreakSec, sessionsInRange, deepThresholdSec)
         : { deepWorkMin: 0, shallowWorkMin: 0, breakMin: 0, idleMin: 0 },
       workdayDrift: !isActivityTab && !isHabitsTab && show('showChartWorkdayDrift')
-        ? buildWorkdayDrift(rangeDays, sortedWork, spMeta, diffMs, config.workdayDriftLines, todayStr)
+        ? buildWorkdayDrift(rangeDays, sortedWork, spMeta, diffMs, config.workdayDriftLines, todayStr, workByDay)
         : { labels: [], startMin: [], endMin: [], spanMin: [], startRefMin: null, endRefMin: null, startRefLabel: '', endRefLabel: '' },
       yearOverview: !isActivityTab && !isHabitsTab && query.tab === 'year' && show('showChartYearOverview')
         ? buildYearOverview(query.anchorDay.slice(0, 4), store, sessionWorkByDay, ctx)
@@ -275,7 +279,7 @@ export function computeAnalytics(
           : { days: rangeDays, completedCounts: [], accuracyPctByDay: [], totalCompleted: 0, avgCycleHours: null },
       tagTrend:
         !isActivityTab && !isHabitsTab && show('showChartTagTrend')
-          ? buildTagTrendData(store, sp, rangeDays, sortedWork, diffMs)
+          ? buildTagTrendData(store, sp, rangeDays, sortedWork, diffMs, allById)
           : { days: rangeDays, series: [] },
       reschedule:
         !isActivityTab && !isHabitsTab && show('showChartReschedule')

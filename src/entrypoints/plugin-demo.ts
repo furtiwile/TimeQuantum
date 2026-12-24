@@ -2,10 +2,11 @@ import type { PluginAPI as PluginAPIType } from '@super-productivity/plugin-api'
 import type { DevicePowerPrefs, HostMessage, HostSnapshot } from '../domain/types';
 import { createPowerPreset, normalizeDevicePowerPrefs, normalizePrefs, sessionKey } from '../domain/config';
 import { formatDayKey } from '../domain/time';
-import { buildBackupPayload, deleteDisabledHabitsFromBlob, deleteHabitFromBlob, restoreHabitInBlob } from '../application/retentionService';
-import { buildDemoDataset } from '../application/demoData';
-import { estimateNotesStorage } from '../application/compression';
-import { mergeSessionsInBlob, splitSessionInBlob } from '../application/sessionEditor';
+import { buildBackupPayload } from '../application/storage/backupService';
+import { deleteDisabledHabitsFromBlob, deleteHabitFromBlob, restoreHabitInBlob } from '../application/storage/habitStore';
+import { buildDemoDataset } from '../application/demo/demoData';
+import { estimateNotesStorage } from '../application/storage/compression';
+import { mergeSessionsInBlob, splitSessionInBlob } from '../application/tracking/sessionEditor';
 
 declare const PluginAPI: PluginAPIType;
 

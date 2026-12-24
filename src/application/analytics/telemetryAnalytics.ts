@@ -9,6 +9,7 @@ import type {
   SpDataInput,
   TagTrendData,
   TagTrendSeries,
+  TaskLike,
   VelocityData,
 } from '../../domain/interfaces';
 import { colorForKey } from '../../domain/config';
@@ -65,13 +66,33 @@ export function buildTagTrendData(
   rangeDays: string[],
   sortedWork: SessionTuple[],
   diffMs: number,
+  allTasksById?: Map<string, TaskLike>,
 ): TagTrendData {
   const dayIdx = new Map(rangeDays.map((d, i) => [d, i]));
   const liveTagById = new Map(sp.tags.map((t) => [t.id, t]));
-  const taskTagMap = new Map<string, string[]>();
-  for (const t of [...sp.archivedTasks, ...sp.tasks]) {
-    if (Array.isArray(t.tagIds) && t.tagIds.length > 0) taskTagMap.set(t.id, t.tagIds);
-  }
+  const resolveLiveTags = (taskId: string): string[] | undefined => {
+    if (allTasksById) {
+      const tags = allTasksById.get(taskId)?.tagIds;
+      return Array.isArray(tags) && tags.length > 0 ? tags : undefined;
+    }
+    return undefined;
+  };
+  let fallbackMap: Map<string, string[]> | null = null;
+  const getTaskTags = (taskId: string): string[] => {
+    const snap = store.taskTags?.[taskId];
+    if (snap) return snap;
+    if (allTasksById) return resolveLiveTags(taskId) || ['__untagged__'];
+    if (!fallbackMap) {
+      fallbackMap = new Map<string, string[]>();
+      for (const t of sp.archivedTasks) {
+        if (Array.isArray(t.tagIds) && t.tagIds.length > 0) fallbackMap.set(t.id, t.tagIds);
+      }
+      for (const t of sp.tasks) {
+        if (Array.isArray(t.tagIds) && t.tagIds.length > 0) fallbackMap.set(t.id, t.tagIds);
+      }
+    }
+    return fallbackMap.get(taskId) || ['__untagged__'];
+  };
 
   const seriesMap = new Map<string, TagTrendSeries>();
   for (const s of sortedWork) {
@@ -79,7 +100,7 @@ export function buildTagTrendData(
     const idx = dayIdx.get(d);
     if (idx === undefined) continue;
     const taskId = s[SESSION_IDX.TASK_ID];
-    const tags = store.taskTags?.[taskId] || taskTagMap.get(taskId) || ['__untagged__'];
+    const tags = getTaskTags(taskId);
     const shareMin = s[SESSION_IDX.DURATION_SEC] / 60 / tags.length;
     for (const tagId of tags) {
       let ser = seriesMap.get(tagId);

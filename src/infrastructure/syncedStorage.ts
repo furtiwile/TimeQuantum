@@ -8,7 +8,6 @@ import {
   NotesStorageInfo,
   PendingRecurringEntry,
   PluginConfig,
-  RECURRING_OUTCOME,
   RecurringEventTuple,
   RescheduleTuple,
   STORAGE_KEYS,
@@ -21,8 +20,18 @@ import type {
 } from '../domain/interfaces';
 import { parseDeviceBlob, sessionKey } from '../domain/config';
 import { formatMonthKey, subtractMonths } from '../domain/time';
-import { deduplicateSessions, mergeHabits, mergeMonthlySummaries } from '../application/retentionService';
-import { decompressNotesMap, mergeTaskNotes } from '../application/compression';
+import { deduplicateSessions, mergeMonthlySummaries } from '../application/storage/retentionService';
+import { mergeHabits } from '../application/storage/habitStore';
+import {
+  mergeCompletionTuples,
+  mergeDailyGoalsMap,
+  mergePendingRecurringMap,
+  mergePlanSnapshotsMap,
+  mergeRecurringEventTuples,
+  mergeRescheduleTuples,
+  mergeTaskTagsMap,
+} from '../application/storage/mergeHelpers';
+import { decompressNotesMap, mergeTaskNotes } from '../application/storage/compression';
 
 function generateShortId(): string {
   const rand = Math.random().toString(36).slice(2, 10);
@@ -123,30 +132,33 @@ export async function loadMergedNotes(
   let merged: Record<string, string> = {};
 
   if (typeof backend.listSyncedDataKeys === 'function') {
-    const readKey = async (key: string): Promise<void> => {
+    const readKey = async (key: string): Promise<Record<string, string> | null> => {
       try {
         const raw = await backend.loadSyncedData(key);
-        if (!raw) return;
+        if (!raw) return null;
         const cached = remoteNotesCache.get(key);
         const parsed = cached && cached.raw === raw ? cached.notes : decompressNotesMap(raw);
         if (!cached || cached.raw !== raw) {
           remoteNotesCache.set(key, { raw, notes: parsed });
         }
-        merged = mergeTaskNotes(merged, parsed).merged;
+        return parsed;
       } catch {
-        // Key may vanish between listing and loading
+        return null;
       }
     };
     try {
-      const archiveKeys = await backend.listSyncedDataKeys(STORAGE_KEYS.NOTES_KEY_PREFIX);
-      for (const key of archiveKeys) {
-        if (key === ownArchiveKey || !key.startsWith(STORAGE_KEYS.NOTES_KEY_PREFIX)) continue;
-        await readKey(key);
-      }
-      const recentKeys = await backend.listSyncedDataKeys(STORAGE_KEYS.NOTES_RECENT_KEY_PREFIX);
-      for (const key of recentKeys) {
-        if (key === ownRecentKey || !key.startsWith(STORAGE_KEYS.NOTES_RECENT_KEY_PREFIX)) continue;
-        await readKey(key);
+      const allKeys = await backend.listSyncedDataKeys(STORAGE_KEYS.NOTES_KEY_PREFIX);
+      const uniqueKeys = Array.from(
+        new Set(allKeys.filter((k) => k !== ownArchiveKey && k !== ownRecentKey)),
+      );
+      const loaded = await Promise.all(uniqueKeys.map(readKey));
+      for (const parsed of loaded) {
+        if (!parsed) continue;
+        for (const [id, text] of Object.entries(parsed)) {
+          if (!text) continue;
+          const cur = merged[id];
+          if (!cur || text.length > cur.length) merged[id] = text;
+        }
       }
     } catch {
       // Fallback to ownNotes only
@@ -164,16 +176,17 @@ export async function loadMergedStore(
   startOfNextDayDiffMs = 0,
   ownNotes: Record<string, string> = {},
   notesStorage?: NotesStorageInfo,
+  includeNotes = true,
 ): Promise<MergedStoreData> {
   const keys = await discoverDeviceKeys(backend, ownDeviceId);
   const ownKey = `${STORAGE_KEYS.DEVICE_KEY_PREFIX}${ownDeviceId}`;
 
-  const blobs: DeviceBlob[] = [ownBlob];
-  for (const key of keys) {
-    if (key === ownKey) continue;
-    try {
-      const raw = await backend.loadSyncedData(key);
-      if (raw !== null) {
+  const remoteKeys = keys.filter((k) => k !== ownKey);
+  const loadedBlobs = await Promise.all(
+    remoteKeys.map(async (key): Promise<DeviceBlob | null> => {
+      try {
+        const raw = await backend.loadSyncedData(key);
+        if (raw === null) return null;
         const cached = remoteBlobCache.get(key);
         const parsed =
           cached && cached.raw === raw
@@ -182,12 +195,13 @@ export async function loadMergedStore(
         if (!cached || cached.raw !== raw) {
           remoteBlobCache.set(key, { raw, blob: parsed });
         }
-        blobs.push(parsed);
+        return parsed;
+      } catch {
+        return null;
       }
-    } catch {
-      // Key may vanish between listing and loading
-    }
-  }
+    }),
+  );
+  const blobs: DeviceBlob[] = [ownBlob, ...loadedBlobs.filter((b): b is DeviceBlob => b !== null)];
 
   const deletedSessionSet = new Set<string>();
   for (const b of blobs) {
@@ -212,9 +226,9 @@ export async function loadMergedStore(
   const recurringTitles: Record<string, string> = {};
   const pendingRecurring: Record<string, PendingRecurringEntry> = {};
   const planSnapshots: Record<string, string[]> = {};
-  const completionMap = new Map<string, CompletionTuple>();
-  const rescheduleMap = new Map<string, RescheduleTuple>();
-  const recurringMap = new Map<string, RecurringEventTuple>();
+  let completions: CompletionTuple[] = [];
+  let reschedules: RescheduleTuple[] = [];
+  let recurringEvents: RecurringEventTuple[] = [];
   const deviceBuckets: DeviceSessionBucket[] = [];
 
   for (const b of blobs) {
@@ -223,37 +237,15 @@ export async function loadMergedStore(
     Object.assign(taskTitles, b.taskTitles);
     Object.assign(projectTitles, b.projectTitles);
     if (b.taskParents) Object.assign(taskParents, b.taskParents);
-    if (b.taskTags) Object.assign(taskTags, b.taskTags);
+    mergeTaskTagsMap(taskTags, b.taskTags);
     if (b.tagTitles) Object.assign(tagTitles, b.tagTitles);
-    if (b.dailyGoals) Object.assign(dailyGoals, b.dailyGoals);
+    mergeDailyGoalsMap(dailyGoals, b.dailyGoals);
     if (b.recurringTitles) Object.assign(recurringTitles, b.recurringTitles);
-    if (b.pendingRecurring) {
-      for (const [k, entry] of Object.entries(b.pendingRecurring)) {
-        if (!pendingRecurring[k] || entry.dueDay > pendingRecurring[k].dueDay) {
-          pendingRecurring[k] = { ...entry };
-        }
-      }
-    }
-    if (b.planSnapshots) {
-      for (const [d, ids] of Object.entries(b.planSnapshots)) {
-        if (!planSnapshots[d]) planSnapshots[d] = [...ids];
-      }
-    }
-    for (const c of b.completions || []) {
-      const k = `${c[1]}:${c[0]}`;
-      if (!completionMap.has(k)) completionMap.set(k, c);
-    }
-    for (const r of b.reschedules || []) {
-      const k = `${r[1]}:${r[3]}:${r[4]}`;
-      if (!rescheduleMap.has(k)) rescheduleMap.set(k, r);
-    }
-    for (const e of b.recurringEvents || []) {
-      const k = `${e[0]}:${e[1]}`;
-      const prev = recurringMap.get(k);
-      if (!prev || e[2] === RECURRING_OUTCOME.DONE || (e[2] === RECURRING_OUTCOME.SKIPPED && prev[2] === RECURRING_OUTCOME.MISSED)) {
-        recurringMap.set(k, e);
-      }
-    }
+    mergePendingRecurringMap(pendingRecurring, b.pendingRecurring);
+    mergePlanSnapshotsMap(planSnapshots, b.planSnapshots);
+    completions = mergeCompletionTuples(completions, b.completions);
+    reschedules = mergeRescheduleTuples(reschedules, b.reschedules);
+    recurringEvents = mergeRecurringEventTuples(recurringEvents, b.recurringEvents);
     deviceBuckets.push({
       deviceId: b.deviceId,
       label: b.deviceLabel && b.deviceLabel.trim() ? b.deviceLabel.trim() : b.deviceId.slice(0, 8),
@@ -261,7 +253,7 @@ export async function loadMergedStore(
     });
   }
 
-  const taskNotes = await loadMergedNotes(backend, ownDeviceId, ownNotes);
+  const taskNotes = includeNotes ? await loadMergedNotes(backend, ownDeviceId, ownNotes) : ownNotes;
 
   const currentMonth = formatMonthKey(nowMs, startOfNextDayDiffMs);
   const soonCutoff = subtractMonths(currentMonth, Math.max(0, config.retentionMonths - 1));
@@ -283,9 +275,9 @@ export async function loadMergedStore(
     taskTags,
     tagTitles,
     dailyGoals,
-    completions: Array.from(completionMap.values()),
-    reschedules: Array.from(rescheduleMap.values()),
-    recurringEvents: Array.from(recurringMap.values()),
+    completions,
+    reschedules,
+    recurringEvents,
     recurringTitles,
     pendingRecurring,
     planSnapshots,
