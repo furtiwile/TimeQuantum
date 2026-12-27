@@ -140,6 +140,7 @@ export function createDatePickerPopover(opts: DatePickerOptions): DatePickerCont
     head.append(prevBtn, titleBtn, nextBtn);
 
     const grid = el('div', mode === 'day' ? 'ti-cal-grid' : 'ti-cal-grid ti-cal-grid-3');
+    const gridFrag = document.createDocumentFragment();
 
     if (mode === 'month') {
       SHORT_MONTH_NAMES.forEach((name, m0) => {
@@ -160,7 +161,7 @@ export function createDatePickerPopover(opts: DatePickerOptions): DatePickerCont
             render();
           }
         });
-        grid.append(btn);
+        gridFrag.append(btn);
       });
     } else if (mode === 'year') {
       for (let i = 0; i < 12; i++) {
@@ -181,11 +182,11 @@ export function createDatePickerPopover(opts: DatePickerOptions): DatePickerCont
             render();
           }
         });
-        grid.append(btn);
+        gridFrag.append(btn);
       }
     } else {
       for (const w of WEEKDAYS) {
-        grid.append(el('div', 'ti-cal-weekday', w));
+        gridFrag.append(el('div', 'ti-cal-weekday', w));
       }
 
       const firstDay = new Date(viewYear, viewMonth0, 1);
@@ -208,7 +209,7 @@ export function createDatePickerPopover(opts: DatePickerOptions): DatePickerCont
           opts.onSelectDay(key);
           close();
         });
-        grid.append(btn);
+        gridFrag.append(btn);
       };
 
       for (let i = startOffset - 1; i >= 0; i--) {
@@ -226,6 +227,7 @@ export function createDatePickerPopover(opts: DatePickerOptions): DatePickerCont
         addCell(ny, nm, d, true);
       }
     }
+    grid.append(gridFrag);
 
     const foot = el('div', 'ti-cal-foot');
     const todayBtn = el('button', 'btn-text ti-cal-today-btn', 'Jump to today');

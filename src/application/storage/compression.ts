@@ -82,6 +82,17 @@ export function isCompressedNotesPayload(raw: string | null | undefined): boolea
   return typeof raw === 'string' && raw.startsWith(DEFLATE_PREFIX);
 }
 
+function buildLastSeenByTask(sessions: SessionTuple[]): Map<string, number> {
+  const lastSeenByTask = new Map<string, number>();
+  for (let i = 0; i < sessions.length; i++) {
+    const s = sessions[i];
+    const endSec = s[0] + s[1];
+    const prev = lastSeenByTask.get(s[2]);
+    if (prev === undefined || endSec > prev) lastSeenByTask.set(s[2], endSec);
+  }
+  return lastSeenByTask;
+}
+
 /** Splits notes into recent (plain) and archived (compressed) buckets by each task's latest session. */
 export function partitionNotesByAge(
   notes: Record<string, string>,
@@ -89,17 +100,13 @@ export function partitionNotesByAge(
   mode: NotesCompressionMode,
   days: number,
   nowSec: number,
+  precomputedLastSeen?: Map<string, number>,
 ): { recent: Record<string, string>; archive: Record<string, string> } {
   const nonEmpty = filterNonEmptyNotes(notes);
   if (mode === 'off') return { recent: nonEmpty, archive: {} };
   if (mode === 'always') return { recent: {}, archive: nonEmpty };
 
-  const lastSeenByTask = new Map<string, number>();
-  for (const s of sessions) {
-    const endSec = s[0] + s[1];
-    const prev = lastSeenByTask.get(s[2]);
-    if (prev === undefined || endSec > prev) lastSeenByTask.set(s[2], endSec);
-  }
+  const lastSeenByTask = precomputedLastSeen ?? buildLastSeenByTask(sessions);
 
   const cutoffSec = nowSec - Math.max(1, days) * SECONDS_PER_DAY;
   const recent: Record<string, string> = {};
@@ -124,6 +131,7 @@ export function estimateNotesStorage(
 ): NotesStorageEstimateReport {
   const nonEmpty = filterNonEmptyNotes(notes);
   const currentTotal = current.recentBytes + current.archiveBytes;
+  const lastSeenByTask = buildLastSeenByTask(sessions);
   const presets: Array<{ label: string; mode: NotesCompressionMode; days?: number }> = [
     { label: 'Off (all plain)', mode: 'off' },
     { label: 'After 30 days', mode: 'after_days', days: 30 },
@@ -133,7 +141,14 @@ export function estimateNotesStorage(
   ];
 
   const estimates: NotesCompressionEstimate[] = presets.map((p) => {
-    const { recent, archive } = partitionNotesByAge(nonEmpty, sessions, p.mode, p.days ?? 7, nowSec);
+    const { recent, archive } = partitionNotesByAge(
+      nonEmpty,
+      sessions,
+      p.mode,
+      p.days ?? 7,
+      nowSec,
+      lastSeenByTask,
+    );
     const recentBytes = serializeNotesPlain(recent).length;
     const archiveBytes = p.mode === 'off' ? 0 : compressNotesMap(archive).length;
     const totalBytes = recentBytes + archiveBytes;

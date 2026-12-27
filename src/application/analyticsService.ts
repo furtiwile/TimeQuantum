@@ -9,7 +9,12 @@ import {
 import type { AnalyticsQuery, AnalyticsResult, SpDataInput } from '../domain/interfaces';
 import { bucketIndex } from '../domain/config';
 import { formatDayKey, getRangeDays } from '../domain/time';
-import { findSortedRangeBounds, getOrBuildSpIndex, rangeTimeBoundsSec } from './analytics/indexing';
+import {
+  createContiguousDayMatcher,
+  findSortedRangeBounds,
+  getOrBuildSpIndex,
+  rangeTimeBoundsSec,
+} from './analytics/indexing';
 import {
   BREAK_BUCKET_LABELS,
   LookupContext,
@@ -21,6 +26,7 @@ import {
   getLeafTasks,
   matchesFilters,
   sumBothPeriodsWorkSec,
+  sumHybridBreakSec,
 } from './analytics/shared';
 import {
   buildDailyBars,
@@ -84,9 +90,39 @@ export function computeAnalytics(
     workMode === 'all' &&
     query.selectedProjectId === 'all' &&
     query.selectedTagId === 'all';
-  ctx.matchingLeafTasks = noActiveFilters
-    ? spIndex.leafTasks
-    : spIndex.leafTasks.filter((t) => matchesFilters(t.id, t.projectId || '', ctx));
+  const filterSig = noActiveFilters
+    ? ''
+    : [
+        workMode,
+        query.selectedProjectId,
+        query.selectedTagId,
+        query.defaultWorkClassification || 'working',
+        query.workTagConflictRule || 'working_wins',
+        (query.workingTagIds || []).join(','),
+        (query.nonWorkingTagIds || []).join(','),
+        (query.workingProjectIds || []).join(','),
+        (query.nonWorkingProjectIds || []).join(','),
+      ].join('\0');
+  const cachedFilter = filterSig ? spIndex.filterCache.get(filterSig) : undefined;
+  const reuseFilter = cachedFilter && cachedFilter.taskTagsRef === store.taskTags;
+  if (reuseFilter && cachedFilter) {
+    ctx.statusCache = cachedFilter.statusCache;
+    ctx.matchingLeafTasks = cachedFilter.matchingLeafTasks;
+  } else if (noActiveFilters) {
+    ctx.matchingLeafTasks = spIndex.leafTasks;
+  } else {
+    const filtered = spIndex.leafTasks.filter((t) => matchesFilters(t.id, t.projectId || '', ctx));
+    ctx.matchingLeafTasks = filtered;
+    if (spIndex.filterCache.size >= 8) {
+      const oldestKey = spIndex.filterCache.keys().next().value;
+      if (oldestKey !== undefined) spIndex.filterCache.delete(oldestKey);
+    }
+    spIndex.filterCache.set(filterSig, {
+      taskTagsRef: store.taskTags,
+      matchingLeafTasks: filtered,
+      statusCache: ctx.statusCache!,
+    });
+  }
 
   const effectivePeriod =
     query.tab === 'activity' || query.tab === 'habits'
@@ -164,7 +200,6 @@ export function computeAnalytics(
   const spMeta = collectSpDailyMeta(sp, allDaysSet, ctx);
 
   const breaksInRange = deriveHybridBreaks(sessionsInRange, config.maxBreakGapMinutes, diffMs);
-  const breaksInPrev = deriveHybridBreaks(sessionsInPrev, config.maxBreakGapMinutes, diffMs);
   const breakBuckets = new Array(BREAK_BUCKET_EDGES_SEC.length + 1).fill(0);
   let totalBreakSec = 0;
   let totalBreakCount = 0;
@@ -181,9 +216,10 @@ export function computeAnalytics(
       totalBreakCount += Math.max(1, spMeta.breakNrByDay[d] || 0);
     }
   }
-  const prevBreakSec =
-    breaksInPrev.reduce((sum, b) => sum + b.durationSec, 0) +
-    prevPeriod.dailyOnlyDays.reduce((sum, d) => sum + Math.round((spMeta.breakSecByDay[d] || 0) / 1000), 0);
+  let prevBreakSec = sumHybridBreakSec(sessionsInPrev, config.maxBreakGapMinutes, diffMs);
+  for (let i = 0; i < prevPeriod.dailyOnlyDays.length; i++) {
+    prevBreakSec += Math.round((spMeta.breakSecByDay[prevPeriod.dailyOnlyDays[i]] || 0) / 1000);
+  }
 
   const metrics = computeSessionMetrics(sortedWork, config, diffMs, sortedWorkDayKeys);
   let effectiveSessionCount = sortedWork.length;
@@ -253,11 +289,12 @@ export function computeAnalytics(
     ? buildTopTasks(rangeDays, sortedWork, sessionWorkByDay, ctx, workByDay)
     : { items: [], totalMin: 0 };
   let completedTasksCount = 0;
+  const completedMatcher = createContiguousDayMatcher(rangeDays, diffMs, rangeSet);
   const matchingLeafTasks = ctx.matchingLeafTasks;
   for (let i = 0; i < matchingLeafTasks.length; i++) {
     const t = matchingLeafTasks[i];
     if (!t.doneOn) continue;
-    if (rangeSet.has(formatDayKey(t.doneOn, diffMs))) completedTasksCount += 1;
+    if (completedMatcher.matches(Math.floor(t.doneOn / 1000))) completedTasksCount += 1;
   }
   const needHabits = isHabitsTab || (!isActivityTab && show('showChartHabits'));
   const habits = needHabits
@@ -298,7 +335,10 @@ export function computeAnalytics(
       longestSessionSec: metrics.longestSessionSec,
       deepWorkSec: metrics.deepWorkSec,
       deepWorkPct: metrics.deepWorkPct,
-      callouts: buildCallouts(sortedWork, metrics, curPeriod.dailyOnlyDays.length, config, store.taskTitles, query.toggles, spIndex.allById),
+      callouts:
+        isActivityTab || isHabitsTab || !show('showInsightCallouts')
+          ? []
+          : buildCallouts(sortedWork, metrics, curPeriod.dailyOnlyDays.length, config, store.taskTitles, query.toggles, spIndex.allById),
       periodComparison: {
         currentWorkSec: totalWorkSec,
         previousWorkSec: prevWorkSec,
@@ -312,7 +352,18 @@ export function computeAnalytics(
         onlyActiveDaysUsed: config.onlyActiveDaysInAverages,
         minActiveDayMinutes: config.minActiveDayMinutes,
       },
-      workdaySpan: buildWorkdaySpan(rangeDays, curPeriod.workSecByDay, sortedWork, spMeta, ctx, todayStr, workByDay),
+      workdaySpan:
+        isActivityTab || isHabitsTab
+          ? {
+              avgStartMin: null,
+              avgEndMin: null,
+              avgSpanMin: null,
+              startStdDevMin: null,
+              consistencyScore: null,
+              eveningSpilloverSec: 0,
+              daysSampled: 0,
+            }
+          : buildWorkdaySpan(rangeDays, curPeriod.workSecByDay, sortedWork, spMeta, ctx, todayStr, workByDay),
       completedTasksCount,
     },
     charts: {
@@ -343,7 +394,7 @@ export function computeAnalytics(
         ? buildWorkdayDrift(rangeDays, sortedWork, spMeta, diffMs, config.workdayDriftLines, todayStr, workByDay)
         : { labels: [], startMin: [], endMin: [], spanMin: [], startRefMin: null, endRefMin: null, startRefLabel: '', endRefLabel: '' },
       yearOverview: !isActivityTab && !isHabitsTab && query.tab === 'year' && show('showChartYearOverview')
-        ? buildYearOverview(query.anchorDay.slice(0, 4), store, sessionWorkByDay, ctx, curPeriod.workSecByDay)
+        ? buildYearOverview(query.anchorDay.slice(0, 4), store, sessionWorkByDay, ctx, curPeriod.workSecByDay, rangeDays)
         : { year: query.anchorDay.slice(0, 4), months: [], monthTotalsMin: [], calendarCells: [], maxDayMin: 60 },
       weeklyTrend: !isActivityTab && !isHabitsTab && show('showChartWeeklyTrend')
         ? buildWeeklyTrend(query.anchorDay, store.sessions, ctx)
@@ -355,7 +406,7 @@ export function computeAnalytics(
           : { days: rangeDays, completedCounts: [], accuracyPctByDay: [], totalCompleted: 0, avgCycleHours: null },
       tagTrend:
         !isActivityTab && !isHabitsTab && show('showChartTagTrend')
-          ? buildTagTrendData(store, sp, rangeDays, sortedWork, diffMs, spIndex.allById)
+          ? buildTagTrendData(store, sp, rangeDays, sortedWork, diffMs, spIndex.allById, sortedWorkDayKeys)
           : { days: rangeDays, series: [] },
       reschedule:
         !isActivityTab && !isHabitsTab && show('showChartReschedule')

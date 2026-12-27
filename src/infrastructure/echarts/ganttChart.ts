@@ -9,8 +9,13 @@ const GANTT_KIND_LABELS: Record<GanttSegment['kind'], string> = {
   idle: 'Idle',
 };
 
+interface StripePattern {
+  image: HTMLCanvasElement;
+  repeat: 'repeat';
+}
+
 const MAX_STRIPE_PATTERNS = 64;
-const stripePatternCache = new Map<string, HTMLCanvasElement>();
+const stripePatternCache = new Map<string, StripePattern>();
 
 function colorWithAlpha(color: string, alpha: number): string {
   const hex = color.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
@@ -23,16 +28,16 @@ function colorWithAlpha(color: string, alpha: number): string {
 }
 
 /** Returns a cached diagonal stripe canvas pattern for non-working Gantt blocks. */
-function getStripePattern(baseColor: string, isDark: boolean): { image: HTMLCanvasElement; repeat: 'repeat' } | string {
+function getStripePattern(baseColor: string, isDark: boolean): StripePattern | string {
   if (typeof document === 'undefined') return baseColor;
   const key = `${baseColor}|${isDark ? 'd' : 'l'}`;
-  let canvas = stripePatternCache.get(key);
-  if (!canvas) {
+  let pattern = stripePatternCache.get(key);
+  if (!pattern) {
     if (stripePatternCache.size >= MAX_STRIPE_PATTERNS) {
       const oldest = stripePatternCache.keys().next().value;
       if (oldest !== undefined) stripePatternCache.delete(oldest);
     }
-    canvas = document.createElement('canvas');
+    const canvas = document.createElement('canvas');
     canvas.width = 10;
     canvas.height = 10;
     const ctx = canvas.getContext('2d');
@@ -47,9 +52,10 @@ function getStripePattern(baseColor: string, isDark: boolean): { image: HTMLCanv
     ctx.moveTo(0, 12);
     ctx.lineTo(12, 0);
     ctx.stroke();
-    stripePatternCache.set(key, canvas);
+    pattern = { image: canvas, repeat: 'repeat' };
+    stripePatternCache.set(key, pattern);
   }
-  return { image: canvas, repeat: 'repeat' };
+  return pattern;
 }
 
 function ganttItemStyle(seg: GanttSegment, theme: ChartTheme, nonWorkStyle: 'stripes' | 'hollow') {

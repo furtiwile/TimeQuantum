@@ -123,11 +123,13 @@ export function openCompareDialog(
     }
     thead.append(hRow);
     const tbody = el('tbody');
+    const bodyFrag = document.createDocumentFragment();
     for (const [metric, valA, valB, delta] of rows) {
       const tr = el('tr');
       tr.append(el('td', '', metric), el('td', '', valA), el('td', '', valB), el('td', '', delta));
-      tbody.append(tr);
+      bodyFrag.append(tr);
     }
+    tbody.append(bodyFrag);
     table.append(thead, tbody);
     host.replaceChildren(table);
   };

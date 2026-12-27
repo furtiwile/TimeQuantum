@@ -164,3 +164,32 @@ test('telemetryTracker handles empty/invalid inputs cleanly', () => {
   assert.equal(snapshotDailyPlan(blob, [], '2026-12-22'), false);
   assert.equal(snapshotDailyPlan(blob, [{ id: 't1', dueDay: '2026-12-22', isDone: false }], ''), false);
 });
+
+test('recordTaskCompletion reverse dedup detects recent duplicate and skips old days cleanly', () => {
+  const blob = createEmptyDeviceBlob('dev1');
+  const nowSec = Math.floor(new Date(2026, 11, 27, 15, 0, 0).getTime() / 1000);
+  const oldBase = nowSec - 200 * 86400;
+  blob.completions = [];
+  for (let i = 0; i < 5000; i++) {
+    blob.completions.push([oldBase + i * 3000, `tOld${i}`, 'p1', 60_000, 60_000, oldBase + i * 3000 - 60]);
+  }
+  const doneMs = nowSec * 1000;
+  blob.completions.push([nowSec, 'tDup', 'p1', 60_000, 60_000, nowSec - 60]);
+
+  // Duplicate today returns false immediately via reverse scan
+  assert.equal(recordTaskCompletion(blob, { id: 'tDup', projectId: 'p1', doneOn: doneMs }, doneMs, '2026-12-27', 0), false);
+  assert.equal(blob.completions.length, 5001);
+
+  // Earlier day duplicate is still detected accurately when matching dayKey is passed
+  const earlierSec = oldBase + 100 * 3000;
+  const earlierDate = new Date(earlierSec * 1000);
+  const earlierDayKey = `${earlierDate.getFullYear()}-${String(earlierDate.getMonth() + 1).padStart(2, '0')}-${String(earlierDate.getDate()).padStart(2, '0')}`;
+  assert.equal(
+    recordTaskCompletion(blob, { id: 'tOld100', projectId: 'p1', doneOn: earlierSec * 1000 }, doneMs, earlierDayKey, 0),
+    false,
+  );
+
+  // Brand-new completion appends cleanly
+  assert.equal(recordTaskCompletion(blob, { id: 'tFresh', projectId: 'p1', doneOn: doneMs }, doneMs, '2026-12-27', 0), true);
+  assert.equal(blob.completions.length, 5002);
+});

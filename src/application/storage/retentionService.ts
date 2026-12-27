@@ -11,19 +11,90 @@ import {
 import { bucketIndex, isValidSessionTuple } from '../../domain/config';
 import { formatDayKey, formatMonthKey, subtractMonths } from '../../domain/time';
 
+function isDuplicateSession(a: SessionTuple, b: SessionTuple): boolean {
+  return (
+    a[SESSION_IDX.START_SEC] === b[SESSION_IDX.START_SEC] &&
+    a[SESSION_IDX.TASK_ID] === b[SESSION_IDX.TASK_ID] &&
+    a[SESSION_IDX.KIND] === b[SESSION_IDX.KIND]
+  );
+}
+
 export function deduplicateSessions(lists: SessionTuple[][]): SessionTuple[] {
-  const byKey = new Map<string, SessionTuple>();
-  for (const list of lists) {
-    for (const tuple of list) {
-      if (!isValidSessionTuple(tuple)) continue;
-      const key = `${tuple[SESSION_IDX.START_SEC]}:${tuple[SESSION_IDX.TASK_ID]}:${tuple[SESSION_IDX.KIND]}`;
-      const existing = byKey.get(key);
-      if (!existing || tuple[SESSION_IDX.DURATION_SEC] > existing[SESSION_IDX.DURATION_SEC]) {
-        byKey.set(key, tuple);
+  // Fast zero-Map, zero-sort path for a single already-sorted, valid, deduplicated list
+  if (lists.length === 1) {
+    const single = lists[0];
+    const len = single.length;
+    let ok = true;
+    let prevSec = -Infinity;
+    for (let i = 0; i < len; i++) {
+      const t = single[i];
+      if (!isValidSessionTuple(t)) {
+        ok = false;
+        break;
       }
+      const sec = t[SESSION_IDX.START_SEC];
+      if (sec < prevSec) {
+        ok = false;
+        break;
+      }
+      if (sec === prevSec) {
+        for (let j = i - 1; j >= 0 && single[j][SESSION_IDX.START_SEC] === sec; j--) {
+          if (isDuplicateSession(single[j], t)) {
+            ok = false;
+            break;
+          }
+        }
+        if (!ok) break;
+      }
+      prevSec = sec;
+    }
+    if (ok) return single.slice();
+  }
+
+  const flat: SessionTuple[] = [];
+  let sorted = true;
+  let prevSec = -Infinity;
+  for (let l = 0; l < lists.length; l++) {
+    const list = lists[l];
+    for (let i = 0; i < list.length; i++) {
+      const tuple = list[i];
+      if (!isValidSessionTuple(tuple)) continue;
+      const sec = tuple[SESSION_IDX.START_SEC];
+      if (sec < prevSec) sorted = false;
+      prevSec = sec;
+      flat.push(tuple);
     }
   }
-  return Array.from(byKey.values()).sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
+  if (flat.length <= 1) return flat;
+  if (!sorted) flat.sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
+
+  let write = 0;
+  let runStart = 0;
+  let runSec = flat[0][SESSION_IDX.START_SEC];
+  for (let read = 0; read < flat.length; read++) {
+    const cur = flat[read];
+    const sec = cur[SESSION_IDX.START_SEC];
+    if (sec !== runSec) {
+      runStart = write;
+      runSec = sec;
+    }
+    let dupIdx = -1;
+    for (let j = runStart; j < write; j++) {
+      if (flat[j][SESSION_IDX.TASK_ID] === cur[SESSION_IDX.TASK_ID] && flat[j][SESSION_IDX.KIND] === cur[SESSION_IDX.KIND]) {
+        dupIdx = j;
+        break;
+      }
+    }
+    if (dupIdx >= 0) {
+      if (cur[SESSION_IDX.DURATION_SEC] > flat[dupIdx][SESSION_IDX.DURATION_SEC]) {
+        flat[dupIdx] = cur;
+      }
+    } else {
+      flat[write++] = cur;
+    }
+  }
+  flat.length = write;
+  return flat;
 }
 
 function emptyMonthlySummary(month: string): MonthlySummary {
@@ -65,39 +136,54 @@ export function cloneSummary(s: MonthlySummary): MonthlySummary {
   };
 }
 
+export function mergeMonthlySummaryMaps(
+  maps: ReadonlyArray<Record<string, MonthlySummary> | undefined>,
+): Record<string, MonthlySummary> {
+  const out: Record<string, MonthlySummary> = {};
+  for (let mIdx = 0; mIdx < maps.length; mIdx++) {
+    const incoming = maps[mIdx];
+    if (!incoming) continue;
+    for (const m in incoming) {
+      const s = incoming[m];
+      if (!out[m]) {
+        out[m] = cloneSummary(s);
+        continue;
+      }
+      const cur = out[m];
+      cur.workSec += s.workSec || 0;
+      cur.breakSec += s.breakSec || 0;
+      cur.breakCount += s.breakCount || 0;
+      cur.sessionCount += s.sessionCount || 0;
+      cur.deepWorkSec += s.deepWorkSec || 0;
+      cur.contextSwitches += s.contextSwitches || 0;
+      for (const [pid, sec] of Object.entries(s.byProject || {})) {
+        cur.byProject[pid] = (cur.byProject[pid] || 0) + sec;
+      }
+      for (let i = 0; i < cur.sessionBuckets.length; i++) {
+        cur.sessionBuckets[i] += s.sessionBuckets?.[i] || 0;
+      }
+      for (let i = 0; i < cur.breakBuckets.length; i++) {
+        cur.breakBuckets[i] += s.breakBuckets?.[i] || 0;
+      }
+      for (let i = 0; i < 24; i++) {
+        cur.hourTotalsSec[i] += s.hourTotalsSec?.[i] || 0;
+      }
+    }
+  }
+  return out;
+}
+
 export function mergeMonthlySummaries(
   target: Record<string, MonthlySummary>,
   incoming: Record<string, MonthlySummary>,
 ): Record<string, MonthlySummary> {
-  const out: Record<string, MonthlySummary> = {};
-  for (const [m, s] of Object.entries(target)) out[m] = cloneSummary(s);
+  return mergeMonthlySummaryMaps([target, incoming]);
+}
 
-  for (const [m, s] of Object.entries(incoming)) {
-    if (!out[m]) {
-      out[m] = cloneSummary(s);
-      continue;
-    }
-    const cur = out[m];
-    cur.workSec += s.workSec || 0;
-    cur.breakSec += s.breakSec || 0;
-    cur.breakCount += s.breakCount || 0;
-    cur.sessionCount += s.sessionCount || 0;
-    cur.deepWorkSec += s.deepWorkSec || 0;
-    cur.contextSwitches += s.contextSwitches || 0;
-    for (const [pid, sec] of Object.entries(s.byProject || {})) {
-      cur.byProject[pid] = (cur.byProject[pid] || 0) + sec;
-    }
-    for (let i = 0; i < cur.sessionBuckets.length; i++) {
-      cur.sessionBuckets[i] += s.sessionBuckets?.[i] || 0;
-    }
-    for (let i = 0; i < cur.breakBuckets.length; i++) {
-      cur.breakBuckets[i] += s.breakBuckets?.[i] || 0;
-    }
-    for (let i = 0; i < 24; i++) {
-      cur.hourTotalsSec[i] += s.hourTotalsSec?.[i] || 0;
-    }
-  }
-  return out;
+/** Conservative epoch-second upper bound for `YYYY-MM` so newer timestamps skip `formatMonthKey`. */
+export function monthCutoffUpperBoundSec(monthKey: string, startOfNextDayDiffMs: number): number {
+  const [y, m] = monthKey.split('-').map(Number);
+  return Math.floor((new Date(y, m, 1).getTime() + startOfNextDayDiffMs) / 1000) + 172_800;
 }
 
 /** Folds sessions older than `retentionMonths` into monthly summaries and prunes unused titles. */
@@ -108,11 +194,14 @@ export function applyRetentionRollup(
   startOfNextDayDiffMs = 0,
 ): number {
   const cutoffMonth = subtractMonths(formatMonthKey(nowMs, startOfNextDayDiffMs), config.retentionMonths);
+  const cutoffUpperSec = monthCutoffUpperBoundSec(cutoffMonth, startOfNextDayDiffMs);
   const kept: SessionTuple[] = [];
   const toRollup: SessionTuple[] = [];
 
-  for (const s of blob.sessions) {
-    if (formatMonthKey(s[SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs) < cutoffMonth) {
+  for (let i = 0; i < blob.sessions.length; i++) {
+    const s = blob.sessions[i];
+    const startSec = s[SESSION_IDX.START_SEC];
+    if (startSec < cutoffUpperSec && formatMonthKey(startSec * 1000, startOfNextDayDiffMs) < cutoffMonth) {
       toRollup.push(s);
     } else {
       kept.push(s);

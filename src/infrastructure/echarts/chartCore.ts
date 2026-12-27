@@ -93,20 +93,26 @@ export function baseTooltip(theme: ChartTheme) {
   };
 }
 
+const themeTagCache = new WeakMap<ChartTheme, string>();
+
 export function chartKey(data: unknown, theme: ChartTheme): string {
-  const themeTag = [
-    theme.isDark ? 1 : 0,
-    theme.bg,
-    theme.cardBg,
-    theme.text,
-    theme.textMuted,
-    theme.divider,
-    theme.primary,
-    theme.success,
-    theme.warning,
-    theme.danger,
-    theme.fontFamily,
-  ].join('|');
+  let themeTag = themeTagCache.get(theme);
+  if (themeTag === undefined) {
+    themeTag = [
+      theme.isDark ? 1 : 0,
+      theme.bg,
+      theme.cardBg,
+      theme.text,
+      theme.textMuted,
+      theme.divider,
+      theme.primary,
+      theme.success,
+      theme.warning,
+      theme.danger,
+      theme.fontFamily,
+    ].join('|');
+    themeTagCache.set(theme, themeTag);
+  }
   return `${hashValue64(data)}:${themeTag}`;
 }
 
@@ -208,6 +214,7 @@ export function createManagedChart<T>(
   let instance: echarts.ECharts | null = null;
   let lastKey = '';
   let isHovered = false;
+  let pointerMoveAttached = false;
   let lastPointerMoveAt = 0;
   let pending: { data: T; theme: ChartTheme; key: string } | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -226,9 +233,26 @@ export function createManagedChart<T>(
     }
   };
 
+  const onPointerMove = () => {
+    lastPointerMoveAt = Date.now();
+    if (pending && idleTimer === null) scheduleIdleFlush();
+  };
+
+  const syncPointerMoveListener = () => {
+    const shouldAttach = !disposed && isHovered && pending !== null;
+    if (shouldAttach === pointerMoveAttached) return;
+    pointerMoveAttached = shouldAttach;
+    if (shouldAttach) {
+      el.addEventListener('pointermove', onPointerMove, { passive: true });
+    } else {
+      el.removeEventListener('pointermove', onPointerMove);
+    }
+  };
+
   const applyImmediate = (data: T, theme: ChartTheme, key: string, animate: boolean) => {
     if (!instance) {
       pending = { data, theme, key };
+      syncPointerMoveListener();
       return;
     }
     const opt = buildOption(data, theme);
@@ -241,6 +265,7 @@ export function createManagedChart<T>(
     lastKey = key;
     pending = null;
     clearIdleTimer();
+    syncPointerMoveListener();
   };
 
   const scheduleIdleFlush = () => {
@@ -263,21 +288,18 @@ export function createManagedChart<T>(
   const onPointerEnter = () => {
     isHovered = true;
     lastPointerMoveAt = Date.now();
+    syncPointerMoveListener();
     if (pending) scheduleIdleFlush();
-  };
-  const onPointerMove = () => {
-    lastPointerMoveAt = Date.now();
-    if (pending && idleTimer === null) scheduleIdleFlush();
   };
   const onPointerLeave = () => {
     isHovered = false;
     clearIdleTimer();
     if (pending) applyImmediate(pending.data, pending.theme, pending.key, false);
+    syncPointerMoveListener();
   };
 
-  el.addEventListener('pointerenter', onPointerEnter);
-  el.addEventListener('pointermove', onPointerMove);
-  el.addEventListener('pointerleave', onPointerLeave);
+  el.addEventListener('pointerenter', onPointerEnter, { passive: true });
+  el.addEventListener('pointerleave', onPointerLeave, { passive: true });
 
   const mountInstance = () => {
     if (disposed || instance) return;
@@ -341,16 +363,19 @@ export function createManagedChart<T>(
       const key = chartKey(data, theme);
       if (!instance) {
         pending = { data, theme, key };
+        syncPointerMoveListener();
         return;
       }
       if (key === lastKey) {
         pending = null;
         clearIdleTimer();
+        syncPointerMoveListener();
         return;
       }
       const idleMs = getIdleHoverRefreshMs();
       if (isHovered && (idleMs <= 0 || Date.now() - lastPointerMoveAt < idleMs)) {
         pending = { data, theme, key };
+        syncPointerMoveListener();
         scheduleIdleFlush();
         return;
       }
@@ -365,12 +390,12 @@ export function createManagedChart<T>(
       disposed = true;
       pending = null;
       clearIdleTimer();
+      syncPointerMoveListener();
       cancelQueuedMount?.();
       cancelQueuedMount = null;
       intersectionObserver?.disconnect();
       intersectionObserver = null;
       el.removeEventListener('pointerenter', onPointerEnter);
-      el.removeEventListener('pointermove', onPointerMove);
       el.removeEventListener('pointerleave', onPointerLeave);
       if (resizeRaf !== null) {
         cancelAnimationFrame(resizeRaf);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ChartTheme } from '../src/domain/interfaces';
-import { createManagedChart, echarts } from '../src/infrastructure/echarts/chartCore';
+import { chartKey, createManagedChart, echarts } from '../src/infrastructure/echarts/chartCore';
 
 const theme: ChartTheme = {
   isDark: false,
@@ -168,6 +168,87 @@ test('createManagedChart staggers below-the-fold mounts at 2 per rAF, updates pe
     zeroH.dispose();
     b1.dispose();
     b2.dispose();
+  } finally {
+    if (origWin === undefined) delete (globalThis as { window?: unknown }).window;
+    else (globalThis as { window?: unknown }).window = origWin;
+    if (origDoc === undefined) delete (globalThis as { document?: unknown }).document;
+    else (globalThis as { document?: unknown }).document = origDoc;
+    if (origRaf === undefined) delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame;
+    else (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame = origRaf;
+    if (origCaf === undefined) delete (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame;
+    else (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame = origCaf;
+  }
+});
+
+test('createManagedChart attaches pointermove only while hovered with pending update and reuses cached theme key', () => {
+  const origWin = (globalThis as { window?: unknown }).window;
+  const origDoc = (globalThis as { document?: unknown }).document;
+  const origRaf = (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame;
+  const origCaf = (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame;
+
+  const listeners = new Map<string, Set<() => void>>();
+  const trackedEl = {
+    ...makeFakeEl(100, 200),
+    addEventListener: (type: string, cb: () => void) => {
+      const set = listeners.get(type) || new Set();
+      set.add(cb);
+      listeners.set(type, set);
+    },
+    removeEventListener: (type: string, cb: () => void) => {
+      listeners.get(type)?.delete(cb);
+    },
+  } as unknown as HTMLElement;
+
+  (globalThis as { window?: unknown }).window = { innerHeight: 800, devicePixelRatio: 1 };
+  (globalThis as { document?: unknown }).document = {
+    createElement: (tag: string) => (tag === 'canvas' ? makeFakeCanvas() : makeFakeEl(0, 200)),
+    defaultView: {
+      getComputedStyle: () => ({
+        width: '300px',
+        height: '200px',
+        paddingLeft: '0px',
+        paddingRight: '0px',
+        paddingTop: '0px',
+        paddingBottom: '0px',
+      }),
+    },
+  };
+  (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame = () => 1;
+  (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame = () => {};
+  echarts.setPlatformAPI({ createCanvas: makeFakeCanvas });
+
+  try {
+    // WeakMap theme-tag cache returns identical key for same theme ref
+    assert.equal(chartKey({ x: 1 }, theme), chartKey({ x: 1 }, theme));
+
+    const handle = createManagedChart<number>(
+      trackedEl,
+      1,
+      theme,
+      () => ({ series: [] }),
+      () => 0,
+      () => ({ disableAnimations: true, capDpr: true, lazyMount: false }),
+    );
+    assert.equal(listeners.get('pointermove')?.size ?? 0, 0);
+
+    // Normal hover with no pending update does NOT attach pointermove
+    for (const cb of listeners.get('pointerenter') || []) cb();
+    assert.equal(listeners.get('pointermove')?.size ?? 0, 0);
+
+    // Update while hovered defers update and attaches pointermove
+    handle.update(2, theme);
+    assert.equal(listeners.get('pointermove')?.size ?? 0, 1);
+
+    // Leaving flushes pending update and detaches pointermove
+    for (const cb of listeners.get('pointerleave') || []) cb();
+    assert.equal(listeners.get('pointermove')?.size ?? 0, 0);
+
+    // Re-hover + update + dispose also detaches cleanly
+    for (const cb of listeners.get('pointerenter') || []) cb();
+    handle.update(3, theme);
+    assert.equal(listeners.get('pointermove')?.size ?? 0, 1);
+    handle.dispose();
+    assert.equal(listeners.get('pointermove')?.size ?? 0, 0);
   } finally {
     if (origWin === undefined) delete (globalThis as { window?: unknown }).window;
     else (globalThis as { window?: unknown }).window = origWin;

@@ -130,9 +130,9 @@ export function renderCharts(
 ): void {
   disposeCharts(mountedChartMap);
   const host = $('tiCharts');
-  host.replaceChildren();
   if (snapshot.prefs.activeTab === 'activity') {
     host.classList.add('hidden');
+    host.replaceChildren();
     return;
   }
   host.classList.remove('hidden');
@@ -140,7 +140,11 @@ export function renderCharts(
   const theme = getTheme();
 
   if (snapshot.prefs.activeTab === 'habits') {
-    renderHabitsCard(host, snapshot, res, theme, chartAdapter, mountedChartMap, habitActions, true);
+    const frag = document.createDocumentFragment();
+    const pendingMounts: Array<() => void> = [];
+    renderHabitsCard(frag, snapshot, res, theme, chartAdapter, mountedChartMap, habitActions, true, pendingMounts);
+    host.replaceChildren(frag);
+    for (const mount of pendingMounts) mount();
     return;
   }
 

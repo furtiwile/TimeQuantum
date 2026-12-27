@@ -83,10 +83,18 @@ export function recordTaskCompletion(
   if (!task?.id) return false;
   if (!blob.completions) blob.completions = [];
   const completedSec = Math.floor((task.doneOn && task.doneOn > 0 ? task.doneOn : nowMs) / 1000);
-  const existingIdx = blob.completions.findIndex(
-    (c) => c[1] === task.id && formatDayKey(c[0] * 1000, startOfNextDayDiffMs) === dayKey,
-  );
-  if (existingIdx >= 0) return false;
+  const cutoffSec = completedSec - 172_800;
+  let prevSec = Infinity;
+  let monotonic = true;
+  for (let i = blob.completions.length - 1; i >= 0; i--) {
+    const c = blob.completions[i];
+    if (c[0] > prevSec) monotonic = false;
+    prevSec = c[0];
+    if (monotonic && c[0] < cutoffSec) break;
+    if (c[1] === task.id && formatDayKey(c[0] * 1000, startOfNextDayDiffMs) === dayKey) {
+      return false;
+    }
+  }
 
   const tuple: CompletionTuple = [
     completedSec,
@@ -138,7 +146,14 @@ export function recordRecurringOutcome(
     changed = true;
   }
 
-  const idx = blob.recurringEvents.findIndex((e) => e[0] === dayKey && e[1] === repeatCfgId);
+  let idx = -1;
+  for (let i = blob.recurringEvents.length - 1; i >= 0; i--) {
+    const e = blob.recurringEvents[i];
+    if (e[0] === dayKey && e[1] === repeatCfgId) {
+      idx = i;
+      break;
+    }
+  }
   if (idx >= 0) {
     const existing = blob.recurringEvents[idx][2];
     if (existing === outcome || existing === RECURRING_OUTCOME.DONE) return changed;

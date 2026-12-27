@@ -47,7 +47,7 @@ jobs:
           fi
 
           if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
-            echo "Release tag ${TAG} already exists; skipping release."
+            echo "Release tag ${TAG} already exists; updating alpha prerelease and artifacts."
             echo "should_release=false" >> "$GITHUB_OUTPUT"
           else
             echo "New version detected: ${TAG}"
@@ -63,42 +63,90 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Verify demo build
+        run: npm run build:demo
+
       - name: Build plugin ZIP
         run: npm run build
 
+      - name: Run performance benchmarks
+        run: node --expose-gc scripts/bench.mjs --json dist/bench-results.json
+
       - name: Compute SHA-256 & write summary
         id: meta
-        if: steps.check.outputs.should_release == 'true'
         shell: bash
         run: |
           VERSION="${{ steps.check.outputs.version }}"
           ZIP="dist/time-quantum-v${VERSION}.zip"
+          BENCH="dist/bench-results.json"
           SHA256=$(sha256sum "$ZIP" | awk '{print $1}')
           echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
           echo "$SHA256  time-quantum-v${VERSION}.zip" > "${ZIP}.sha256"
 
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
           {
-            echo "### Release v${VERSION}"
+            if [ "${{ steps.check.outputs.should_release }}" = "true" ]; then
+              echo "### Release v${VERSION}"
+            else
+              echo "### Alpha build v${VERSION} (\`${SHORT_SHA}\`)"
+            fi
             echo ""
             echo "**SHA-256:** \`${SHA256}\`"
             echo ""
-            echo "\`\`\`json"
-            echo "{"
-            echo "  \"name\": \"TimeQuantum\","
-            echo "  \"shortDescription\": \"Real-time session, break, habit, and compressed task-note tracking with Today, 7-Day, Month, Year, Activity, and Habits analytics powered by local ECharts.\","
-            echo "  \"url\": \"https://github.com/furtiwile/TimeQuantum\","
-            echo "  \"author\": \"furtiwile\","
-            echo "  \"authorUrl\": \"https://github.com/furtiwile\","
-            echo "  \"id\": \"time-quantum\","
-            echo "  \"release\": {"
-            echo "    \"version\": \"${VERSION}\","
-            echo "    \"downloadUrl\": \"https://github.com/furtiwile/TimeQuantum/releases/download/v${VERSION}/time-quantum-v${VERSION}.zip\","
-            echo "    \"sha256\": \"${SHA256}\""
-            echo "  }"
-            echo "}"
-            echo "\`\`\`"
+            if [ "${{ steps.check.outputs.should_release }}" = "true" ]; then
+              echo "\`\`\`json"
+              echo "{"
+              echo "  \"name\": \"TimeQuantum\","
+              echo "  \"shortDescription\": \"Real-time session, break, habit, and compressed task-note tracking with Today, 7-Day, Month, Year, Activity, and Habits analytics powered by local ECharts.\","
+              echo "  \"url\": \"https://github.com/furtiwile/TimeQuantum\","
+              echo "  \"author\": \"furtiwile\","
+              echo "  \"authorUrl\": \"https://github.com/furtiwile\","
+              echo "  \"id\": \"time-quantum\","
+              echo "  \"release\": {"
+              echo "    \"version\": \"${VERSION}\","
+              echo "    \"downloadUrl\": \"https://github.com/furtiwile/TimeQuantum/releases/download/v${VERSION}/time-quantum-v${VERSION}.zip\","
+              echo "    \"sha256\": \"${SHA256}\""
+              echo "  }"
+              echo "}"
+              echo "\`\`\`"
+              echo ""
+            fi
+            node -e '
+              const fs = require("node:fs");
+              const kb = (p) => (fs.statSync(p).size / 1024).toFixed(1) + " KB";
+              const ver = process.argv[1];
+              console.log("#### Bundle Sizes");
+              console.log("| File | Size |");
+              console.log("|---|---:|");
+              console.log(`| \`dist/plugin.js\` | ${kb("dist/plugin.js")} |`);
+              console.log(`| \`dist/index.html\` | ${kb("dist/index.html")} |`);
+              console.log(`| \`dist/time-quantum-v${ver}.zip\` | ${kb("dist/time-quantum-v" + ver + ".zip")} |`);
+              console.log("");
+              const data = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+              console.log(`#### Performance Benchmarks (\`${data.nodeVersion}\`, gc=${data.gcExposed})`);
+              for (const suite of data.suites) {
+                console.log(`\n**${suite.title}**`);
+                console.log("| Case | p50 | p95 | Mean | Min | Ops/s | Heap Δ |");
+                console.log("|---|---:|---:|---:|---:|---:|---:|");
+                for (const c of suite.cases) {
+                  const ops = c.opsPerSec == null ? "-" : (c.opsPerSec >= 1000 ? Math.round(c.opsPerSec).toLocaleString("en-US") : c.opsPerSec.toFixed(1));
+                  const heap = (c.heapDeltaKb >= 0 ? "+" : "") + c.heapDeltaKb.toFixed(1) + "K";
+                  console.log(`| ${c.label} | ${c.p50Ms.toFixed(2)}ms | ${c.p95Ms.toFixed(2)}ms | ${c.meanMs.toFixed(2)}ms | ${c.minMs.toFixed(2)}ms | ${ops} | ${heap} |`);
+                }
+              }
+            ' "$VERSION" "$BENCH"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build & benchmark artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: time-quantum-v${{ steps.check.outputs.version }}-${{ github.sha }}
+          retention-days: 90
+          path: |
+            ${{ steps.meta.outputs.zip }}
+            ${{ steps.meta.outputs.zip }}.sha256
+            dist/bench-results.json
 
       - name: Publish GitHub Release
         if: steps.check.outputs.should_release == 'true'
@@ -109,8 +157,37 @@ jobs:
           files: |
             ${{ steps.meta.outputs.zip }}
             ${{ steps.meta.outputs.zip }}.sha256
+            dist/bench-results.json
           body: |
             Install in Super Productivity: **Settings → Plugins → Community → Install from file**
 
             **SHA-256:** `${{ steps.meta.outputs.sha256 }}`
           generate_release_notes: true
+
+      - name: Move rolling alpha tag
+        if: steps.check.outputs.should_release == 'false'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f alpha "${{ github.sha }}"
+          git push -f origin refs/tags/alpha
+
+      - name: Update rolling alpha prerelease
+        if: steps.check.outputs.should_release == 'false'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: alpha
+          name: Alpha (latest main)
+          prerelease: true
+          make_latest: "false"
+          files: |
+            ${{ steps.meta.outputs.zip }}
+            ${{ steps.meta.outputs.zip }}.sha256
+            dist/bench-results.json
+          body: |
+            Rolling pre-release built from latest `main` (`${{ github.sha }}`, base version `v${{ steps.check.outputs.version }}`).
+
+            Install in Super Productivity: **Settings → Plugins → Community → Install from file**
+
+            **SHA-256:** `${{ steps.meta.outputs.sha256 }}`

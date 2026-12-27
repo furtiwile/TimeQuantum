@@ -134,7 +134,14 @@ export function createUiStore(): UiStore {
       if (!info || info.years.length === 0) return [];
       const available = new Set(info.years);
       const loaded = new Set(info.loadedYears);
-      const needed = [anchorDay.slice(0, 4), addDays(anchorDay, -7).slice(0, 4)];
+      const anchorYear = anchorDay.slice(0, 4);
+      const needed = [anchorYear, addDays(anchorDay, -84).slice(0, 4)];
+      const tab = snapshot.prefs.activeTab;
+      const effectivePeriod = tab === 'activity' || tab === 'habits' ? snapshot.prefs.selectedPeriod : tab;
+      if (effectivePeriod === 'year') {
+        const y = Number(anchorYear);
+        if (Number.isFinite(y) && y > 0) needed.push(String(y - 1));
+      }
       let added = false;
       for (const y of needed) {
         if (available.has(y) && !loaded.has(y) && !requestedArchiveYears.has(y)) {

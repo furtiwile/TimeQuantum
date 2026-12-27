@@ -15,6 +15,7 @@ import {
   notesRollupMetaKey,
   ownNotesArchiveKey,
   ownNotesRecentKey,
+  runSelfPersist,
 } from './hostState';
 
 export type TaskSnapshot = Awaited<ReturnType<PluginAPIType['getTasks']>>;
@@ -41,34 +42,46 @@ export async function ensureNotesLoaded(rt: HostRuntime): Promise<void> {
   });
 }
 
-export function enqueuePersistRecentNotes(rt: HostRuntime): Promise<void> {
-  if (!rt.deviceId) return Promise.resolve();
+export function enqueuePersistRecentNotes(rt: HostRuntime): Promise<boolean> {
+  if (!rt.deviceId) return Promise.resolve(true);
   const payload = serializeNotesPlain(rt.ownRecentNotes);
-  if (payload === rt.lastPersistedRecentPayload) return Promise.resolve();
+  if (payload === rt.lastPersistedRecentPayload) return Promise.resolve(true);
   invalidateMergedStore(rt);
   const key = ownNotesRecentKey(rt);
-  rt.saveQueue = rt.saveQueue
-    .then(() => rt.api.persistDataSynced(payload, key))
-    .then(() => {
-      rt.lastPersistedRecentPayload = payload;
-    })
-    .catch((err) => rt.logger.warn('recent notes persist failed:', err));
-  return rt.saveQueue;
+  return new Promise<boolean>((resolve) => {
+    let ok = true;
+    rt.saveQueue = rt.saveQueue
+      .then(() => runSelfPersist(rt, () => rt.api.persistDataSynced(payload, key)))
+      .then(() => {
+        rt.lastPersistedRecentPayload = payload;
+      })
+      .catch((err) => {
+        ok = false;
+        rt.logger.warn('recent notes persist failed:', err);
+      })
+      .finally(() => resolve(ok));
+  });
 }
 
-export function enqueuePersistArchiveNotes(rt: HostRuntime): Promise<void> {
-  if (!rt.deviceId) return Promise.resolve();
+export function enqueuePersistArchiveNotes(rt: HostRuntime): Promise<boolean> {
+  if (!rt.deviceId) return Promise.resolve(true);
   const payload = compressNotesMap(rt.ownArchiveNotes);
-  if (payload === rt.lastPersistedArchivePayload) return Promise.resolve();
+  if (payload === rt.lastPersistedArchivePayload) return Promise.resolve(true);
   invalidateMergedStore(rt);
   const key = ownNotesArchiveKey(rt);
-  rt.saveQueue = rt.saveQueue
-    .then(() => rt.api.persistDataSynced(payload, key))
-    .then(() => {
-      rt.lastPersistedArchivePayload = payload;
-    })
-    .catch((err) => rt.logger.warn('archive notes persist failed:', err));
-  return rt.saveQueue;
+  return new Promise<boolean>((resolve) => {
+    let ok = true;
+    rt.saveQueue = rt.saveQueue
+      .then(() => runSelfPersist(rt, () => rt.api.persistDataSynced(payload, key)))
+      .then(() => {
+        rt.lastPersistedArchivePayload = payload;
+      })
+      .catch((err) => {
+        ok = false;
+        rt.logger.warn('archive notes persist failed:', err);
+      })
+      .finally(() => resolve(ok));
+  });
 }
 
 export async function runNotesRollup(rt: HostRuntime, force = false): Promise<boolean> {
@@ -88,7 +101,11 @@ export async function runNotesRollup(rt: HostRuntime, force = false): Promise<bo
   );
   rt.ownRecentNotes = partitioned.recent;
   rt.ownArchiveNotes = partitioned.archive;
-  await Promise.all([enqueuePersistRecentNotes(rt), enqueuePersistArchiveNotes(rt)]);
+  const [recentOk, archiveOk] = await Promise.all([
+    enqueuePersistRecentNotes(rt),
+    enqueuePersistArchiveNotes(rt),
+  ]);
+  if (!recentOk || !archiveOk) return false;
   rt.lastNotesRollupDay = today;
   await writeLocalMeta(rt.api, notesRollupMetaKey(rt), today);
   return true;
@@ -99,19 +116,25 @@ export async function syncNotesAndParentsSnapshot(
   prefetchedTasks?: TaskSnapshot,
   prefetchedArchived?: TaskSnapshot,
   syncNotes = true,
+  prefetchedAllTasks?: TaskSnapshot,
+  prefetchedUsedIds?: ReadonlySet<string>,
 ): Promise<{ blobChanged: boolean; notesChanged: boolean }> {
   try {
     if (syncNotes) await ensureNotesLoaded(rt);
-    const [tasks, archived] =
-      prefetchedTasks && prefetchedArchived
-        ? [prefetchedTasks, prefetchedArchived]
-        : await Promise.all([
-            rt.api.getTasks().catch(() => []),
-            rt.api.getArchivedTasks().catch(() => []),
-          ]);
-    const allTasks = [...archived, ...tasks];
+    let allTasks: TaskSnapshot;
+    if (prefetchedAllTasks) {
+      allTasks = prefetchedAllTasks;
+    } else if (prefetchedTasks && prefetchedArchived) {
+      allTasks = [...prefetchedArchived, ...prefetchedTasks];
+    } else {
+      const [tasks, archived] = await Promise.all([
+        rt.api.getTasks().catch(() => [] as TaskSnapshot),
+        rt.api.getArchivedTasks().catch(() => [] as TaskSnapshot),
+      ]);
+      allTasks = [...archived, ...tasks];
+    }
     const taskById = new Map(allTasks.map((t) => [t.id, t]));
-    const usedIds = collectUsedTaskIds(rt.ownBlob);
+    const usedIds = prefetchedUsedIds ?? collectUsedTaskIds(rt.ownBlob);
     let blobChanged = false;
     let notesChanged = false;
 

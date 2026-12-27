@@ -1,6 +1,6 @@
 import type { PluginAPI as PluginAPIType } from '@super-productivity/plugin-api';
 import { DEFAULT_PREFS, GroupByMode, HostSnapshot, ViewTab, WorkModeFilter } from '../domain/types';
-import type { AnalyticsResult, ChartAdapter, ChartHandle, FileDownloadPort, ThemeProvider } from '../domain/interfaces';
+import type { AnalyticsResult, ChartAdapter, ChartHandle, ChartTheme, FileDownloadPort, ThemeProvider } from '../domain/interfaces';
 import { hasPendingHookDetach } from '../domain/config';
 import { hashValue64 } from '../domain/hash';
 import { createEChartsAdapter, readThemeFromCss } from '../infrastructure/echarts';
@@ -26,7 +26,11 @@ const store = createUiStore();
 const mountedChartMap = new Map<string, ChartHandle<any>>();
 const differ = createSectionDiffer();
 const downloader: FileDownloadPort = createBrowserDownloadAdapter(PluginAPI.downloadFile);
-const getTheme: ThemeProvider = readThemeFromCss;
+let cachedTheme: ChartTheme | null = null;
+const getTheme: ThemeProvider = () => {
+  if (!cachedTheme) cachedTheme = readThemeFromCss();
+  return cachedTheme;
+};
 
 const chartAdapter: ChartAdapter = createEChartsAdapter(
   () => (store.getSnapshot()?.prefs.hoverIdleRefreshSeconds ?? DEFAULT_PREFS.hoverIdleRefreshSeconds) * 1000,
@@ -38,6 +42,8 @@ const chartAdapter: ChartAdapter = createEChartsAdapter(
 );
 
 let themeObserver: MutationObserver | null = null;
+let colorSchemeMql: MediaQueryList | null = null;
+let colorSchemeListener: (() => void) | null = null;
 let datePicker: ReturnType<typeof createDatePickerPopover> | null = null;
 
 function notify(msg: string, type: 'SUCCESS' | 'WARNING' | 'ERROR'): void {
@@ -47,8 +53,14 @@ function notify(msg: string, type: 'SUCCESS' | 'WARNING' | 'ERROR'): void {
 function applyDeviceLayout(snap: HostSnapshot): void {
   const root = document.documentElement;
   const mode = snap.powerPrefs?.layoutMode || 'auto';
-  root.classList.toggle('ti-mobile', mode === 'mobile');
-  root.classList.toggle('ti-desktop-forced', mode === 'desktop');
+  const wantMobile = mode === 'mobile';
+  const wantDesktop = mode === 'desktop';
+  if (root.classList.contains('ti-mobile') !== wantMobile) {
+    root.classList.toggle('ti-mobile', wantMobile);
+  }
+  if (root.classList.contains('ti-desktop-forced') !== wantDesktop) {
+    root.classList.toggle('ti-desktop-forced', wantDesktop);
+  }
   const warnDot = document.getElementById('tiSettingsWarnDot');
   if (warnDot) {
     warnDot.classList.toggle('hidden', !hasPendingHookDetach(snap.powerPrefs, snap.registeredHooks).any);
@@ -343,28 +355,46 @@ function wireEvents(): void {
     dataSync.clearTimers();
     themeObserver?.disconnect();
     themeObserver = null;
+    if (colorSchemeMql && colorSchemeListener) {
+      colorSchemeMql.removeEventListener('change', colorSchemeListener);
+    }
+    colorSchemeMql = null;
+    colorSchemeListener = null;
     disposeCharts(mountedChartMap);
   });
 }
 
 function observeThemeChanges(): void {
-  if (typeof MutationObserver === 'undefined') return;
-  const themeKey = () => {
-    const t = getTheme();
-    return `${t.isDark}|${t.bg}|${t.cardBg}|${t.text}|${t.primary}`;
-  };
-  let lastKey = themeKey();
-  themeObserver?.disconnect();
-  themeObserver = new MutationObserver(() => {
-    const key = themeKey();
+  const themeKey = (t: ChartTheme) => `${t.isDark}|${t.bg}|${t.cardBg}|${t.text}|${t.primary}`;
+  let lastKey = themeKey(getTheme());
+
+  const handleThemeMaybeChanged = () => {
+    cachedTheme = null;
+    const key = themeKey(getTheme());
     const res = store.getLastResult();
     const snap = store.getSnapshot();
     if (key !== lastKey && res && snap) {
       lastKey = key;
       updateMountedChartsInPlace(mountedChartMap, res, snap, actions.habitActions, getTheme);
     }
-  });
-  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+  };
+
+  if (typeof MutationObserver !== 'undefined') {
+    themeObserver?.disconnect();
+    themeObserver = new MutationObserver(handleThemeMaybeChanged);
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+  }
+
+  if (colorSchemeMql && colorSchemeListener) {
+    colorSchemeMql.removeEventListener('change', colorSchemeListener);
+    colorSchemeMql = null;
+    colorSchemeListener = null;
+  }
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    colorSchemeMql = window.matchMedia('(prefers-color-scheme: dark)');
+    colorSchemeListener = handleThemeMaybeChanged;
+    colorSchemeMql.addEventListener('change', colorSchemeListener);
+  }
 }
 
 const boot = async (): Promise<void> => {

@@ -70,7 +70,7 @@ export function createCustomSelect(
   };
 
   const renderMenu = () => {
-    menu.replaceChildren();
+    const frag = document.createDocumentFragment();
     for (const opt of options) {
       const btn = el('button', 'ti-dropdown-option');
       btn.type = 'button';
@@ -97,8 +97,9 @@ export function createCustomSelect(
         close();
         if (changed) onChange(opt.value, opt.label);
       });
-      menu.append(btn);
+      frag.append(btn);
     }
+    menu.replaceChildren(frag);
   };
 
   trigger.addEventListener('click', (e) => {
@@ -266,15 +267,15 @@ export function createTimePickerField(
 
   const renderMenu = () => {
     const [curH, curM] = parseParts();
-    hourCol.replaceChildren();
-    minCol.replaceChildren();
+    const hourFrag = document.createDocumentFragment();
+    const minFrag = document.createDocumentFragment();
 
     for (let h = 0; h < 24; h++) {
       const btn = el('button', 'ti-time-opt', pad2(h));
       btn.type = 'button';
       btn.dataset.hour = String(h);
       btn.setAttribute('aria-selected', String(h === curH));
-      hourCol.append(btn);
+      hourFrag.append(btn);
     }
 
     for (let m = 0; m < 60; m++) {
@@ -282,8 +283,11 @@ export function createTimePickerField(
       btn.type = 'button';
       btn.dataset.minute = String(m);
       btn.setAttribute('aria-selected', String(m === curM));
-      minCol.append(btn);
+      minFrag.append(btn);
     }
+
+    hourCol.replaceChildren(hourFrag);
+    minCol.replaceChildren(minFrag);
 
     requestAnimationFrame(() => {
       hourCol.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'center' });

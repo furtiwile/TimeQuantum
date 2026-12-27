@@ -146,6 +146,57 @@ export function deriveHybridBreaks(
   return addedImplicit ? derived.sort((a, b) => a.startSec - b.startSec) : derived;
 }
 
+/** Sums explicit and non-overlapping implicit break seconds without allocating `DerivedBreak` objects. */
+export function sumHybridBreakSec(
+  sessions: SessionTuple[],
+  maxBreakGapMinutes: number,
+  startOfNextDayDiffMs: number,
+): number {
+  const maxGapSec = maxBreakGapMinutes * 60;
+  const explicit: Array<{ startSec: number; endSec: number }> = [];
+  const work: SessionTuple[] = [];
+  let totalSec = 0;
+
+  for (let i = 0; i < sessions.length; i++) {
+    const s = sessions[i];
+    const kind = s[SESSION_IDX.KIND];
+    if (kind === SESSION_KIND.BREAK) {
+      const startSec = s[SESSION_IDX.START_SEC];
+      const durSec = s[SESSION_IDX.DURATION_SEC];
+      totalSec += durSec;
+      explicit.push({ startSec, endSec: startSec + durSec });
+    } else if (kind === SESSION_KIND.WORK) {
+      work.push(s);
+    }
+  }
+
+  if (work.length <= 1) return totalSec;
+  explicit.sort((a, b) => a.startSec - b.startSec);
+  work.sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
+  let ebIdx = 0;
+  let prevDay = formatDayKey(work[0][SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs);
+
+  for (let i = 1; i < work.length; i++) {
+    const prev = work[i - 1];
+    const curr = work[i];
+    const currStart = curr[SESSION_IDX.START_SEC];
+    const currDay = formatDayKey(currStart * 1000, startOfNextDayDiffMs);
+    const prevEnd = prev[SESSION_IDX.START_SEC] + prev[SESSION_IDX.DURATION_SEC];
+    const gap = currStart - prevEnd;
+    if (gap > 0 && gap <= maxGapSec && prevDay === currDay) {
+      while (ebIdx < explicit.length && explicit[ebIdx].endSec <= prevEnd) {
+        ebIdx += 1;
+      }
+      if (!(ebIdx < explicit.length && explicit[ebIdx].startSec < currStart)) {
+        totalSec += gap;
+      }
+    }
+    prevDay = currDay;
+  }
+
+  return totalSec;
+}
+
 export function collectSpDailyMeta(sp: SpDataInput, daysSet: Set<string>, ctx?: LookupContext): SpDailyMeta {
   const breakSecByDay: Record<string, number> = {};
   const breakNrByDay: Record<string, number> = {};

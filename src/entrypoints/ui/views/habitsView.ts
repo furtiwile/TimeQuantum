@@ -16,6 +16,7 @@ function buildHabitsTodayGrid(
 ): HTMLElement {
   const grid = el('div', 'ti-stat-chips');
   grid.dataset.habitsTodayGrid = 'true';
+  const frag = document.createDocumentFragment();
   for (const h of items) {
     const val = h.values[0] || 0;
     const chip = el('div', 'ti-stat-chip');
@@ -32,8 +33,9 @@ function buildHabitsTodayGrid(
     editBtn.type = 'button';
     editBtn.addEventListener('click', () => actions.onEditHabit(h, dayKey));
     chip.append(info, editBtn);
-    grid.append(chip);
+    frag.append(chip);
   }
+  grid.append(frag);
   return grid;
 }
 
@@ -76,6 +78,7 @@ function buildHabitsTable(
   const thead = el('thead');
   thead.append(hr);
   const tbody = el('tbody');
+  const rowFrag = document.createDocumentFragment();
   const denom = Math.max(1, totalDays);
   for (const h of items) {
     const tr = el('tr');
@@ -137,15 +140,16 @@ function buildHabitsTable(
       deltaTd,
       actionTd,
     );
-    tbody.append(tr);
+    rowFrag.append(tr);
   }
+  tbody.append(rowFrag);
   table.append(thead, tbody);
   wrap.append(table);
   return wrap;
 }
 
 export function renderHabitsCard(
-  host: HTMLElement,
+  host: HTMLElement | DocumentFragment,
   snapshot: HostSnapshot,
   res: AnalyticsResult,
   theme: ChartTheme,
@@ -153,9 +157,17 @@ export function renderHabitsCard(
   mountedChartMap: Map<string, ChartHandle<any>>,
   actions: HabitsViewActions,
   isDedicatedTab: boolean,
+  pendingMounts?: Array<() => void>,
 ): void {
+  const scheduleMount = (fn: () => void) => {
+    if (pendingMounts) pendingMounts.push(fn);
+    else fn();
+  };
   const items = res.charts.habits.items;
-  const disabledCount = items.filter((h) => !h.isEnabled).length;
+  let disabledCount = 0;
+  for (const h of items) {
+    if (!h.isEnabled) disabledCount++;
+  }
   const enabledCount = items.length - disabledCount;
   const card = el('div', 'card ti-span-12');
   const head = el('div', 'ti-card-head');
@@ -198,18 +210,22 @@ export function renderHabitsCard(
   } else if (res.charts.habits.period === 'year') {
     const box = el('div', 'ti-chart-box--compact');
     card.append(box);
-    mountedChartMap.set(
-      'habitsYear',
-      chartAdapter.mountHabitsYear(box, res.charts.habits, theme, (habit, dayKey) => actions.onEditHabit(habit, dayKey)),
-    );
+    scheduleMount(() => {
+      mountedChartMap.set(
+        'habitsYear',
+        chartAdapter.mountHabitsYear(box, res.charts.habits, theme, (habit, dayKey) => actions.onEditHabit(habit, dayKey)),
+      );
+    });
     card.append(buildHabitsTable(items, res.charts.habits.days.length, actions));
   } else {
     const box = el('div', isDedicatedTab ? 'ti-chart-box ti-chart-box--tall' : 'ti-chart-box');
     card.append(box);
-    mountedChartMap.set(
-      'habits',
-      chartAdapter.mountHabits(box, res.charts.habits, theme, (habit, dayKey) => actions.onEditHabit(habit, dayKey)),
-    );
+    scheduleMount(() => {
+      mountedChartMap.set(
+        'habits',
+        chartAdapter.mountHabits(box, res.charts.habits, theme, (habit, dayKey) => actions.onEditHabit(habit, dayKey)),
+      );
+    });
     card.append(buildHabitsTable(items, res.charts.habits.days.length, actions));
   }
   host.append(card);
@@ -228,7 +244,9 @@ export function renderHabitsCard(
     trendCard.append(trendHead);
     const trendBox = el('div', 'ti-chart-box--compact');
     trendCard.append(trendBox);
-    mountedChartMap.set('habitsTrend', chartAdapter.mountHabitsTrend(trendBox, res.charts.habits, theme));
+    scheduleMount(() => {
+      mountedChartMap.set('habitsTrend', chartAdapter.mountHabitsTrend(trendBox, res.charts.habits, theme));
+    });
     host.append(trendCard);
   }
 
@@ -240,6 +258,7 @@ export function renderHabitsCard(
       el('span', 'chip text-sm', String(snapshot.store.deletedHabitIds.length)),
     );
     const list = el('ul', 'list');
+    const listFrag = document.createDocumentFragment();
     for (const id of snapshot.store.deletedHabitIds) {
       const li = el('li', 'list-item');
       li.append(el('span', 'grow text-sm', id));
@@ -249,8 +268,9 @@ export function renderHabitsCard(
         actions.onHabitAction({ type: 'restoreHabit', habitId: id }, `Restored habit "${id}".`);
       });
       li.append(restoreBtn);
-      list.append(li);
+      listFrag.append(li);
     }
+    list.append(listFrag);
     deletedCard.append(
       delHead,
       el('p', 'text-muted text-sm', 'Deleted habits are suppressed across syncs and devices. Restore one to resume tracking it.'),

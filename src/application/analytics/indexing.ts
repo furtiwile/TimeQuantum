@@ -1,12 +1,19 @@
-import { SESSION_IDX, SessionTuple } from '../../domain/types';
+import { SESSION_IDX, SessionTuple, WorkClassification } from '../../domain/types';
 import type { ProjectLike, SpDataInput, TagLike, TaskLike } from '../../domain/interfaces';
-import { parseDayKey } from '../../domain/time';
+import { addDays, formatDayKey, parseDayKey } from '../../domain/time';
+
+export interface CachedFilterEntry {
+  taskTagsRef: Record<string, string[]> | undefined;
+  matchingLeafTasks: TaskLike[];
+  statusCache: Map<string, WorkClassification>;
+}
 
 export interface SpIndex {
   allById: Map<string, TaskLike>;
   leafTasks: TaskLike[];
   projectById: Map<string, ProjectLike>;
   tagById: Map<string, TagLike>;
+  filterCache: Map<string, CachedFilterEntry>;
   tasksRef: TaskLike[];
   tasksLen: number;
   archivedRef: TaskLike[];
@@ -66,6 +73,7 @@ export function getOrBuildSpIndex(sp: SpDataInput): SpIndex {
     leafTasks,
     projectById,
     tagById,
+    filterCache: new Map(),
     tasksRef: sp.tasks,
     tasksLen: sp.tasks.length,
     archivedRef: sp.archivedTasks,
@@ -169,4 +177,41 @@ export function rangeTimeBoundsSec(days: readonly string[], diffMs: number): [nu
   const minSec = Math.floor((parseDayKey(minDay).getTime() + diffMs) / 1000) - 86_400;
   const maxSec = Math.floor((parseDayKey(maxDay).getTime() + diffMs) / 1000) + 172_800;
   return [minSec, maxSec];
+}
+
+export interface ContiguousDayMatcher {
+  minSec: number;
+  maxSec: number;
+  matches(epochSec: number): boolean;
+}
+
+/**
+ * DST-safe fast range matcher for contiguous chronological day keys.
+ * Interior timestamps match via two integer comparisons (zero `formatDayKey`).
+ */
+export function createContiguousDayMatcher(
+  days: readonly string[],
+  diffMs: number,
+  existingDaySet?: Set<string>,
+): ContiguousDayMatcher {
+  if (days.length === 0) {
+    return { minSec: Infinity, maxSec: -Infinity, matches: () => false };
+  }
+  const [minSec, maxSec] = rangeTimeBoundsSec(days, diffMs);
+  const first = days[0];
+  const last = days[days.length - 1];
+  const minDay = first <= last ? first : last;
+  const maxDay = first <= last ? last : first;
+  const innerStartSec = Math.floor((parseDayKey(minDay).getTime() + diffMs) / 1000) + 7_200;
+  const innerEndSec = Math.floor((parseDayKey(addDays(maxDay, 1)).getTime() + diffMs) / 1000) - 7_200;
+  let daySet = existingDaySet ?? null;
+  return {
+    minSec,
+    maxSec,
+    matches(epochSec: number): boolean {
+      if (epochSec >= innerStartSec && epochSec < innerEndSec) return true;
+      if (!daySet) daySet = new Set(days);
+      return daySet.has(formatDayKey(epochSec * 1000, diffMs));
+    },
+  };
 }

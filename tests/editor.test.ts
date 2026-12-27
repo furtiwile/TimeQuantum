@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SESSION_KIND, SessionTuple } from '../src/domain/types';
+import { DEFAULT_CONFIG, SESSION_KIND, SessionTuple } from '../src/domain/types';
+import { closeActiveSession } from '../src/application/tracking/sessionLogger';
 import { createEmptyDeviceBlob, sessionKey } from '../src/domain/config';
 import {
   applyHabitEditToBlob,
@@ -170,4 +171,73 @@ test('mergeSessionsInBlob merges matching task/kind sessions and rejects mismatc
   assert.ok(merged);
   assert.equal(merged[0], 1766300000);
   assert.equal(merged[1], 3300);
+});
+
+test('findDayGaps and findAvailableTimeSlots handle large sorted and unsorted session arrays', () => {
+  const dayStartMs = new Date(2026, 11, 27, 9, 0, 0).getTime();
+  const baseSec = Math.floor(dayStartMs / 1000);
+  const oldSec = baseSec - 30 * 86400;
+  const sorted: SessionTuple[] = [];
+  for (let i = 0; i < 10_000; i++) {
+    sorted.push([oldSec + i * 200, 60, `t${i}`, 'p1', SESSION_KIND.WORK]);
+  }
+  sorted.push([baseSec, 1800, 'tToday1', 'p1', SESSION_KIND.WORK]);
+  sorted.push([baseSec + 3600, 1800, 'tToday2', 'p1', SESSION_KIND.WORK]);
+
+  const gapsSorted = findDayGaps(sorted, '2026-12-27', 0, 300);
+  assert.equal(gapsSorted.length, 1);
+  assert.equal(gapsSorted[0].startSec, baseSec + 1800);
+  assert.equal(gapsSorted[0].durationSec, 1800);
+
+  const slotsSorted = findAvailableTimeSlots(sorted, '2026-12-27', 0, dayStartMs + 7200 * 1000, 300);
+  assert.ok(slotsSorted.some((s) => s.kind === 'gap' && s.startSec === baseSec + 1800));
+
+  // Unsorted fallback produces the same gap result
+  const unsorted = [
+    sorted[sorted.length - 1],
+    sorted[0],
+    sorted[sorted.length - 2],
+  ];
+  const gapsUnsorted = findDayGaps(unsorted, '2026-12-27', 0, 300);
+  assert.equal(gapsUnsorted.length, 1);
+  assert.equal(gapsUnsorted[0].startSec, baseSec + 1800);
+});
+
+test('upsertManualSession and closeActiveSession keep blob.sessions sorted when inserting older entries', () => {
+  const blob = createEmptyDeviceBlob('dev1');
+  const t0 = Math.floor(new Date(2026, 11, 27, 10, 0).getTime() / 1000);
+  upsertManualSession(blob, {
+    startSec: t0 + 3600,
+    durationSec: 600,
+    taskId: 'tLate',
+    title: 'Late',
+    projectId: 'p1',
+    projectTitle: 'Proj',
+    kind: SESSION_KIND.WORK,
+  });
+  // Insert older session manually
+  upsertManualSession(blob, {
+    startSec: t0,
+    durationSec: 600,
+    taskId: 'tEarly',
+    title: 'Early',
+    projectId: 'p1',
+    projectTitle: 'Proj',
+    kind: SESSION_KIND.WORK,
+  });
+  assert.deepEqual(blob.sessions.map((s) => s[0]), [t0, t0 + 3600]);
+
+  // closeActiveSession with an older startMs also keeps blob.sessions sorted
+  blob.activeSession = {
+    taskId: 'tMid',
+    taskTitle: 'Mid',
+    projectId: 'p1',
+    projectTitle: 'Proj',
+    startMs: (t0 + 1800) * 1000,
+    startTimeSpentMs: 0,
+    lastHeartbeatMs: (t0 + 2400) * 1000,
+    dayKey: '2026-12-27',
+  };
+  closeActiveSession(blob, (t0 + 2400) * 1000, null, DEFAULT_CONFIG);
+  assert.deepEqual(blob.sessions.map((s) => s[0]), [t0, t0 + 1800, t0 + 3600]);
 });

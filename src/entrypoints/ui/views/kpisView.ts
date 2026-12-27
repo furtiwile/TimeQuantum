@@ -28,7 +28,7 @@ export function renderBanners(snapshot: HostSnapshot, res: AnalyticsResult, diff
     return;
   }
   const host = $('tiBanners');
-  host.replaceChildren();
+  const frag = document.createDocumentFragment();
   if (res.hasDailyOnlyDays) {
     const box = el('div', 'callout');
     box.append(
@@ -38,7 +38,7 @@ export function renderBanners(snapshot: HostSnapshot, res: AnalyticsResult, diff
         `${res.dailyOnlyDayCount} day${res.dailyOnlyDayCount === 1 ? '' : 's'} in this view show daily totals only (recorded before TimeQuantum was installed or on a device without the plugin).`,
       ),
     );
-    host.append(box);
+    frag.append(box);
   }
   if (snapshot.store.pendingRollupCount > 0) {
     const box = el('div', 'callout callout--warning');
@@ -49,8 +49,9 @@ export function renderBanners(snapshot: HostSnapshot, res: AnalyticsResult, diff
         `${snapshot.store.pendingRollupCount} older session${snapshot.store.pendingRollupCount === 1 ? '' : 's'} are approaching the ${snapshot.config.retentionMonths}-month retention rollup. Open Export / Backup to save a raw JSON archive.`,
       ),
     );
-    host.append(box);
+    frag.append(box);
   }
+  host.replaceChildren(frag);
 }
 
 export function renderLiveBanner(snapshot: HostSnapshot | null, anchorDay: string, differ: SectionDiffer): void {
@@ -64,15 +65,25 @@ export function renderLiveBanner(snapshot: HostSnapshot | null, anchorDay: strin
   const elapsedLabel = formatDurationSeconds(Math.max(0, Math.round((Date.now() - active.startMs) / 1000)));
   if (!differ.shouldUpdate('liveBanner', [active.taskId, active.taskTitle, elapsedLabel])) return;
   banner.classList.remove('hidden');
-  banner.replaceChildren();
+  const titleText = active.taskTitle || 'Current task';
+  const existingPill = banner.querySelector<HTMLElement>('.ti-live-pill');
+  if (existingPill) {
+    const strongEl = existingPill.querySelector('strong');
+    const elapsedEl = existingPill.querySelector<HTMLElement>('.ti-live-elapsed');
+    if (strongEl && elapsedEl) {
+      if (strongEl.textContent !== titleText) strongEl.textContent = titleText;
+      if (elapsedEl.textContent !== elapsedLabel) elapsedEl.textContent = elapsedLabel;
+      return;
+    }
+  }
   const pill = el('div', 'ti-live-pill');
   pill.append(
     el('span', 'ti-live-dot'),
     el('span', '', `Tracking live: `),
-    el('strong', '', active.taskTitle || 'Current task'),
+    el('strong', '', titleText),
     el('span', 'ti-live-elapsed', elapsedLabel),
   );
-  banner.append(pill);
+  banner.replaceChildren(pill);
 }
 
 export function renderKpis(
@@ -82,7 +93,12 @@ export function renderKpis(
   differ: SectionDiffer,
 ): void {
   const tab = snapshot.prefs.activeTab;
-  const activityNotesCount = tab === 'activity' ? res.activityLog.filter((e) => e.hasNotes).length : 0;
+  let activityNotesCount = 0;
+  if (tab === 'activity') {
+    for (const e of res.activityLog) {
+      if (e.hasNotes) activityNotesCount++;
+    }
+  }
   const kpiKey =
     tab === 'habits'
       ? [
@@ -131,11 +147,11 @@ export function renderKpis(
   if (!differ.shouldUpdate('kpis', kpiKey)) return;
 
   const host = $('tiKpis');
-  host.replaceChildren();
+  const cardFrag = document.createDocumentFragment();
   const addCard = (label: string, value: string, sub: string) => {
     const card = el('div', 'card');
     card.append(el('div', 'text-muted text-sm', label), el('div', 'ti-kpi-value', value), el('div', 'ti-kpi-sub', sub));
-    host.append(card);
+    cardFrag.append(card);
   };
 
   const periodLabel = (() => {
@@ -149,14 +165,20 @@ export function renderKpis(
   if (tab === 'habits') {
     host.classList.remove('ti-kpis--hero');
     const items = res.charts.habits.items;
-    const enabledCount = items.filter((h) => h.isEnabled).length;
+    let enabledCount = 0;
+    let bestStreak = 0;
+    let activeEntries = 0;
+    for (const h of items) {
+      if (h.isEnabled) enabledCount++;
+      if (h.bestStreak > bestStreak) bestStreak = h.bestStreak;
+      activeEntries += h.activeDays;
+    }
     const disabledCount = items.length - enabledCount;
-    const bestStreak = items.reduce((max, h) => Math.max(max, h.bestStreak), 0);
-    const activeEntries = items.reduce((sum, h) => sum + h.activeDays, 0);
     addCard('Total Habits', String(items.length), `${snapshot.store.deletedHabitIds.length} deleted / ignored`);
     addCard('Active', String(enabledCount), `${activeEntries} active day-entries ${periodLabel}`);
     addCard('Disabled', String(disabledCount), disabledCount > 0 ? 'Safe to remove below' : 'None disabled');
     addCard('Best Streak', `${bestStreak}d`, 'Across tracked habits');
+    host.replaceChildren(cardFrag);
     return;
   }
 
@@ -167,6 +189,7 @@ export function renderKpis(
     addCard('Sessions', String(res.totals.sessionCount), `${res.activityLog.length} total log entries`);
     addCard('Breaks', formatDurationSeconds(res.totals.breakSec), `${res.totals.breakCount} break${res.totals.breakCount === 1 ? '' : 's'}`);
     addCard('With Notes', String(activityNotesCount), activityNotesCount > 0 ? 'Click any noted row to read' : `No saved notes ${periodLabel}`);
+    host.replaceChildren(cardFrag);
     return;
   }
 
@@ -249,7 +272,7 @@ export function renderKpis(
   }
 
   hero.append(topRow, track, metrics);
-  host.append(hero);
+  host.replaceChildren(hero);
 }
 
 export function renderCallouts(
@@ -264,14 +287,18 @@ export function renderCallouts(
     snapshot.prefs.activeTab === 'activity';
   if (!differ.shouldUpdate('callouts', hidden ? null : res.insights.callouts)) return;
   const host = $('tiCallouts');
-  host.replaceChildren();
-  if (hidden) return;
+  if (hidden) {
+    host.replaceChildren();
+    return;
+  }
+  const frag = document.createDocumentFragment();
   for (const c of res.insights.callouts) {
     const iconName = c.level === 'warning' ? 'warning_amber' : c.level === 'success' ? 'bolt' : 'insights';
     const pill = el('div', `ti-callout-pill ti-callout-pill--${c.level}`);
     const icon = el('span', 'material-icons', iconName);
     icon.setAttribute('aria-hidden', 'true');
     pill.append(icon, el('span', '', c.text));
-    host.append(pill);
+    frag.append(pill);
   }
+  host.replaceChildren(frag);
 }

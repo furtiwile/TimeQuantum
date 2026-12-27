@@ -1,4 +1,5 @@
-import { DeviceBlob, HabitRecord, SESSION_KIND, SessionTuple } from '../types/session';
+import { DeviceBlob, HabitRecord, MonthlySummary, SESSION_KIND, SessionTuple } from '../types/session';
+import { BREAK_BUCKET_EDGES_SEC, SESSION_BUCKET_EDGES_SEC } from '../types/constants';
 import {
   CompletionTuple,
   PendingRecurringEntry,
@@ -54,7 +55,7 @@ export function isValidSessionTuple(item: unknown): item is SessionTuple {
 }
 
 export function sanitizeStringMap(raw: unknown): Record<string, string> {
-  if (!raw || typeof raw !== 'object') return {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (typeof v === 'string') out[k] = v;
@@ -68,13 +69,13 @@ export function sanitizeStringArray(raw: unknown): string[] {
 }
 
 export function sanitizeHabitsMap(raw: unknown): Record<string, HabitRecord> {
-  if (!raw || typeof raw !== 'object') return {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: Record<string, HabitRecord> = {};
   for (const [id, item] of Object.entries(raw as Record<string, unknown>)) {
-    if (!item || typeof item !== 'object') continue;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
     const h = item as Partial<HabitRecord>;
     const countOnDay: Record<string, number> = {};
-    if (h.countOnDay && typeof h.countOnDay === 'object') {
+    if (h.countOnDay && typeof h.countOnDay === 'object' && !Array.isArray(h.countOnDay)) {
       for (const [d, v] of Object.entries(h.countOnDay as Record<string, unknown>)) {
         if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
           countOnDay[d] = v;
@@ -93,7 +94,7 @@ export function sanitizeHabitsMap(raw: unknown): Record<string, HabitRecord> {
 }
 
 export function sanitizeStringArrayMap(raw: unknown): Record<string, string[]> {
-  if (!raw || typeof raw !== 'object') return {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: Record<string, string[]> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (Array.isArray(v)) {
@@ -105,7 +106,7 @@ export function sanitizeStringArrayMap(raw: unknown): Record<string, string[]> {
 }
 
 export function sanitizeNumberMap(raw: unknown): Record<string, number> {
-  if (!raw || typeof raw !== 'object') return {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: Record<string, number> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out[k] = v;
@@ -114,10 +115,10 @@ export function sanitizeNumberMap(raw: unknown): Record<string, number> {
 }
 
 export function sanitizePendingRecurring(raw: unknown): Record<string, PendingRecurringEntry> {
-  if (!raw || typeof raw !== 'object') return {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: Record<string, PendingRecurringEntry> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (!v || typeof v !== 'object') continue;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
     const p = v as Partial<PendingRecurringEntry>;
     if (typeof p.taskId === 'string' && typeof p.repeatCfgId === 'string' && typeof p.dueDay === 'string') {
       out[k] = {
@@ -127,6 +128,51 @@ export function sanitizePendingRecurring(raw: unknown): Record<string, PendingRe
         title: typeof p.title === 'string' ? p.title : '',
       };
     }
+  }
+  return out;
+}
+
+function finiteNonNeg(val: unknown): number {
+  return typeof val === 'number' && Number.isFinite(val) && val >= 0 ? val : 0;
+}
+
+function sanitizeNumberArray(raw: unknown, expectedLen: number): number[] {
+  const out = new Array<number>(expectedLen).fill(0);
+  if (!Array.isArray(raw)) return out;
+  const limit = Math.min(expectedLen, raw.length);
+  for (let i = 0; i < limit; i++) out[i] = finiteNonNeg(raw[i]);
+  return out;
+}
+
+export function sanitizeSummariesMap(raw: unknown): Record<string, MonthlySummary> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, MonthlySummary> = {};
+  for (const [month, item] of Object.entries(raw as Record<string, unknown>)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const s = item as Partial<MonthlySummary>;
+    out[month] = {
+      month: typeof s.month === 'string' && s.month ? s.month : month,
+      workSec: finiteNonNeg(s.workSec),
+      breakSec: finiteNonNeg(s.breakSec),
+      breakCount: finiteNonNeg(s.breakCount),
+      sessionCount: finiteNonNeg(s.sessionCount),
+      deepWorkSec: finiteNonNeg(s.deepWorkSec),
+      contextSwitches: finiteNonNeg(s.contextSwitches),
+      byProject: sanitizeNumberMap(s.byProject),
+      sessionBuckets: sanitizeNumberArray(s.sessionBuckets, SESSION_BUCKET_EDGES_SEC.length + 1),
+      breakBuckets: sanitizeNumberArray(s.breakBuckets, BREAK_BUCKET_EDGES_SEC.length + 1),
+      hourTotalsSec: sanitizeNumberArray(s.hourTotalsSec, 24),
+    };
+  }
+  return out;
+}
+
+export function sanitizeSummariesByDevice(raw: unknown): Record<string, Record<string, MonthlySummary>> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, Record<string, MonthlySummary>> = {};
+  for (const [devId, map] of Object.entries(raw as Record<string, unknown>)) {
+    if (!map || typeof map !== 'object' || Array.isArray(map)) continue;
+    out[devId] = sanitizeSummariesMap(map);
   }
   return out;
 }
@@ -198,7 +244,7 @@ export function parseDeviceBlob(raw: string | null, fallbackDeviceId: string): D
       deviceLabel: typeof parsed.deviceLabel === 'string' ? parsed.deviceLabel.trim().slice(0, 32) : '',
       updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
       sessions,
-      summaries: parsed.summaries && typeof parsed.summaries === 'object' ? parsed.summaries : {},
+      summaries: sanitizeSummariesMap(parsed.summaries),
       taskTitles: sanitizeStringMap(parsed.taskTitles),
       projectTitles: sanitizeStringMap(parsed.projectTitles),
       taskParents: sanitizeStringMap(parsed.taskParents),

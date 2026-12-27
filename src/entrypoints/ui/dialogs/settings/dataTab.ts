@@ -26,9 +26,9 @@ export function wireBackupDialog(
 
   const renderBackupStatsAndNotes = (snap: HostSnapshot | null) => {
     const statsEl = $('tiBackupStats');
-    statsEl.replaceChildren();
     const summaryEl = $('tiNotesStorageSummary');
     if (!snap) {
+      statsEl.replaceChildren();
       summaryEl.textContent = '';
       return;
     }
@@ -38,11 +38,13 @@ export function wireBackupDialog(
       [String(Object.keys(snap.store.taskNotes || {}).length), 'Saved Notes'],
       [snap.store.oldestSessionMonth || '—', 'Oldest Raw Month'],
     ];
+    const statsFrag = document.createDocumentFragment();
     for (const [val, lbl] of stats) {
       const chip = el('div', 'ti-stat-chip');
       chip.append(el('div', 'ti-stat-chip-val', val), el('div', 'ti-stat-chip-lbl', lbl));
-      statsEl.append(chip);
+      statsFrag.append(chip);
     }
+    statsEl.replaceChildren(statsFrag);
     const ns = snap.store.notesStorage;
     if (ns) {
       const total = ns.recentBytes + ns.archiveBytes;
@@ -141,6 +143,7 @@ export function wireBackupDialog(
       }
       thead.append(hRow);
       const tbody = el('tbody');
+      const bodyFrag = document.createDocumentFragment();
       for (const row of res.report.estimates) {
         const tr = el('tr');
         const delta =
@@ -156,8 +159,9 @@ export function wireBackupDialog(
           el('td', '', formatBytes(row.totalBytes)),
           el('td', '', delta),
         );
-        tbody.append(tr);
+        bodyFrag.append(tr);
       }
+      tbody.append(bodyFrag);
       table.append(thead, tbody);
       container.replaceChildren(table);
     } catch (err) {

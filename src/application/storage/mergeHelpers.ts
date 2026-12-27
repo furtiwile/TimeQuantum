@@ -73,48 +73,96 @@ export function mergePendingRecurringMap(
   }
 }
 
+export function mergeCompletionTupleLists(
+  lists: ReadonlyArray<ReadonlyArray<CompletionTuple> | undefined>,
+): CompletionTuple[] {
+  const flat: CompletionTuple[] = [];
+  let sorted = true;
+  let prevSec = -Infinity;
+  for (let i = 0; i < lists.length; i++) {
+    const list = lists[i];
+    if (!Array.isArray(list)) continue;
+    for (let j = 0; j < list.length; j++) {
+      const c = list[j];
+      if (!isValidCompletionTuple(c)) continue;
+      if (c[0] < prevSec) sorted = false;
+      prevSec = c[0];
+      flat.push(c);
+    }
+  }
+  if (flat.length <= 1) return flat;
+  if (!sorted) flat.sort((a, b) => a[0] - b[0]);
+
+  let write = 0;
+  let runStart = 0;
+  let runSec = flat[0][0];
+  for (let read = 0; read < flat.length; read++) {
+    const cur = flat[read];
+    if (cur[0] !== runSec) {
+      runStart = write;
+      runSec = cur[0];
+    }
+    let dup = false;
+    for (let k = runStart; k < write; k++) {
+      if (flat[k][1] === cur[1]) {
+        dup = true;
+        break;
+      }
+    }
+    if (!dup) flat[write++] = cur;
+  }
+  flat.length = write;
+  return flat;
+}
+
 export function mergeCompletionTuples(
   existing: CompletionTuple[] | undefined,
   incoming: CompletionTuple[] | undefined,
 ): CompletionTuple[] {
-  const map = new Map<string, CompletionTuple>();
-  for (const c of existing || []) map.set(`${c[1]}:${c[0]}`, c);
-  if (Array.isArray(incoming)) {
-    for (const c of incoming) {
-      if (isValidCompletionTuple(c)) {
-        const k = `${c[1]}:${c[0]}`;
-        if (!map.has(k)) map.set(k, c);
-      }
+  return mergeCompletionTupleLists([existing, incoming]);
+}
+
+export function mergeRescheduleTupleLists(
+  lists: ReadonlyArray<ReadonlyArray<RescheduleTuple> | undefined>,
+): RescheduleTuple[] {
+  const seen = new Set<string>();
+  const out: RescheduleTuple[] = [];
+  let sorted = true;
+  let prevSec = -Infinity;
+  for (let i = 0; i < lists.length; i++) {
+    const list = lists[i];
+    if (!Array.isArray(list)) continue;
+    for (let j = 0; j < list.length; j++) {
+      const r = list[j];
+      if (!isValidRescheduleTuple(r)) continue;
+      const k = `${r[1]}:${r[3]}:${r[4]}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (r[0] < prevSec) sorted = false;
+      prevSec = r[0];
+      out.push(r);
     }
   }
-  return Array.from(map.values());
+  if (!sorted) out.sort((a, b) => a[0] - b[0]);
+  return out;
 }
 
 export function mergeRescheduleTuples(
   existing: RescheduleTuple[] | undefined,
   incoming: RescheduleTuple[] | undefined,
 ): RescheduleTuple[] {
-  const map = new Map<string, RescheduleTuple>();
-  for (const r of existing || []) map.set(`${r[1]}:${r[3]}:${r[4]}`, r);
-  if (Array.isArray(incoming)) {
-    for (const r of incoming) {
-      if (isValidRescheduleTuple(r)) {
-        const k = `${r[1]}:${r[3]}:${r[4]}`;
-        if (!map.has(k)) map.set(k, r);
-      }
-    }
-  }
-  return Array.from(map.values());
+  return mergeRescheduleTupleLists([existing, incoming]);
 }
 
-export function mergeRecurringEventTuples(
-  existing: RecurringEventTuple[] | undefined,
-  incoming: RecurringEventTuple[] | undefined,
+export function mergeRecurringEventTupleLists(
+  lists: ReadonlyArray<ReadonlyArray<RecurringEventTuple> | undefined>,
 ): RecurringEventTuple[] {
   const map = new Map<string, RecurringEventTuple>();
-  for (const e of existing || []) map.set(`${e[0]}:${e[1]}`, e);
-  if (Array.isArray(incoming)) {
-    for (const e of incoming) {
+  for (let i = 0; i < lists.length; i++) {
+    const list = lists[i];
+    if (!Array.isArray(list)) continue;
+    for (let j = 0; j < list.length; j++) {
+      const e = list[j];
       if (!isValidRecurringEventTuple(e)) continue;
       const k = `${e[0]}:${e[1]}`;
       const prev = map.get(k);
@@ -128,4 +176,11 @@ export function mergeRecurringEventTuples(
     }
   }
   return Array.from(map.values());
+}
+
+export function mergeRecurringEventTuples(
+  existing: RecurringEventTuple[] | undefined,
+  incoming: RecurringEventTuple[] | undefined,
+): RecurringEventTuple[] {
+  return mergeRecurringEventTupleLists([existing, incoming]);
 }

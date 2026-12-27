@@ -42,6 +42,24 @@ export function createLoggerState(): LoggerState {
   return { activeBreak: null };
 }
 
+/** Inserts a session tuple keeping `sessions` sorted ascending by `START_SEC`. */
+export function insertSessionSorted(sessions: SessionTuple[], tuple: SessionTuple): void {
+  const sec = tuple[0];
+  const len = sessions.length;
+  if (len === 0 || sec >= sessions[len - 1][0]) {
+    sessions.push(tuple);
+    return;
+  }
+  let lo = 0;
+  let hi = len;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sessions[mid][0] <= sec) lo = mid + 1;
+    else hi = mid;
+  }
+  sessions.splice(lo, 0, tuple);
+}
+
 /** Closes the running session, clamping discarded idle time against total `task.timeSpent`. */
 export function closeActiveSession(
   blob: DeviceBlob,
@@ -77,7 +95,7 @@ export function closeActiveSession(
 
   if (workSec >= config.minSessionSeconds && workSec > 0) {
     const workTuple: SessionTuple = [startSec, workSec, active.taskId, active.projectId, SESSION_KIND.WORK];
-    blob.sessions.push(workTuple);
+    insertSessionSorted(blob.sessions, workTuple);
     emitted.push(workTuple);
     if (active.taskTitle) blob.taskTitles[active.taskId] = active.taskTitle;
     if (active.projectId && active.projectTitle) {
@@ -87,7 +105,7 @@ export function closeActiveSession(
 
   if (idleDiscardedSec >= config.minSessionSeconds && idleDiscardedSec > 0) {
     const idleTuple: SessionTuple = [startSec + workSec, idleDiscardedSec, active.taskId, active.projectId, SESSION_KIND.IDLE_DISCARDED];
-    blob.sessions.push(idleTuple);
+    insertSessionSorted(blob.sessions, idleTuple);
     emitted.push(idleTuple);
   }
 
@@ -140,7 +158,7 @@ function flushActiveBreak(
 
   if (breakSec >= config.minSessionSeconds && breakSec <= config.maxBreakGapMinutes * 60) {
     const tuple: SessionTuple = [startSec, breakSec, '', '', SESSION_KIND.BREAK];
-    blob.sessions.push(tuple);
+    insertSessionSorted(blob.sessions, tuple);
     blob.updatedAt = nowMs;
     return tuple;
   }
@@ -193,12 +211,22 @@ export function handleWatchedAction(
   if (!WATCHED_BREAK_ACTIONS.has(actionType)) return { dirty: false };
 
   const lower = actionType.toLowerCase();
-  if (lower.includes('start break') || lower.includes('finish pomodoro')) {
+  if (
+    lower.includes('start break') ||
+    lower.includes('finish pomodoro') ||
+    lower.includes('pause pomodoro') ||
+    lower.includes('trigger idle')
+  ) {
     if (!loggerState.activeBreak) loggerState.activeBreak = { startMs: nowMs };
     return { dirty: false };
   }
 
-  if (lower.includes('end break') || lower.includes('start pomodoro') || lower.includes('stop pomodoro')) {
+  if (
+    lower.includes('end break') ||
+    lower.includes('start pomodoro') ||
+    lower.includes('stop pomodoro') ||
+    lower.includes('[idle] reset')
+  ) {
     return { dirty: flushActiveBreak(blob, loggerState, nowMs, config) !== null };
   }
 

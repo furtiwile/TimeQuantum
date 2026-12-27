@@ -1,6 +1,8 @@
 import { DeviceBlob, SESSION_IDX, SESSION_KIND, SessionKind, SessionTuple } from '../../domain/types';
 import { sessionKey } from '../../domain/config';
 import { formatDayKey, parseDayKey } from '../../domain/time';
+import { rangeTimeBoundsSec, sliceSessionsByTimeRange } from '../analytics/indexing';
+import { insertSessionSorted } from './sessionLogger';
 
 export interface DayGap {
   startSec: number;
@@ -30,6 +32,21 @@ export interface EditHabitInput {
   value: number;
 }
 
+function getSessionsOnDay(
+  sessions: SessionTuple[],
+  dayKey: string,
+  startOfNextDayDiffMs: number,
+): SessionTuple[] {
+  const [minSec, maxSec] = rangeTimeBoundsSec([dayKey], startOfNextDayDiffMs);
+  return sliceSessionsByTimeRange(sessions, minSec, maxSec)
+    .filter(
+      (s) =>
+        (s[SESSION_IDX.KIND] === SESSION_KIND.WORK || s[SESSION_IDX.KIND] === SESSION_KIND.BREAK) &&
+        formatDayKey(s[SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs) === dayKey,
+    )
+    .sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
+}
+
 /** Finds all open time gaps between logged work/break sessions on `dayKey`, newest first. */
 export function findDayGaps(
   sessions: SessionTuple[],
@@ -37,13 +54,7 @@ export function findDayGaps(
   startOfNextDayDiffMs = 0,
   minGapSec = 60,
 ): DayGap[] {
-  const onDay = sessions
-    .filter(
-      (s) =>
-        (s[SESSION_IDX.KIND] === SESSION_KIND.WORK || s[SESSION_IDX.KIND] === SESSION_KIND.BREAK) &&
-        formatDayKey(s[SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs) === dayKey,
-    )
-    .sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
+  const onDay = getSessionsOnDay(sessions, dayKey, startOfNextDayDiffMs);
 
   const gaps: DayGap[] = [];
   let cursorEnd = 0;
@@ -80,13 +91,7 @@ export function findAvailableTimeSlots(
   const todayStr = formatDayKey(nowMs, startOfNextDayDiffMs);
   const upperBoundSec = dayKey === todayStr ? Math.min(dayEndSec, Math.floor(nowMs / 1000)) : dayEndSec;
 
-  const onDay = sessions
-    .filter(
-      (s) =>
-        (s[SESSION_IDX.KIND] === SESSION_KIND.WORK || s[SESSION_IDX.KIND] === SESSION_KIND.BREAK) &&
-        formatDayKey(s[SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs) === dayKey,
-    )
-    .sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
+  const onDay = getSessionsOnDay(sessions, dayKey, startOfNextDayDiffMs);
 
   const slots: AvailableSlot[] = [];
   if (onDay.length === 0) {
@@ -228,7 +233,7 @@ export function upsertManualSession(blob: SessionBlobTarget, input: UpsertSessio
   }
 
   blob.sessions = blob.sessions.filter((s) => sessionKey(s) !== newKey);
-  blob.sessions.push(tuple);
+  insertSessionSorted(blob.sessions, tuple);
   if (taskId && input.title) blob.taskTitles[taskId] = input.title;
   if (projectId && input.projectTitle) blob.projectTitles[projectId] = input.projectTitle;
   blob.updatedAt = Date.now();

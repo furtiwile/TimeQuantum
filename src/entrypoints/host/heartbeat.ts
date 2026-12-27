@@ -7,10 +7,13 @@ export { detectMobileRuntime } from './deviceEnv';
 
 export async function persistLocalCheckpoint(rt: HostRuntime): Promise<void> {
   if (!rt.ownBlob.activeSession) {
+    if (!rt.hasLocalCheckpoint) return;
+    rt.hasLocalCheckpoint = false;
     await writeLocalMeta(rt.api, STORAGE_KEYS.ACTIVE_CHECKPOINT_KEY, '');
     return;
   }
   await writeLocalMeta(rt.api, STORAGE_KEYS.ACTIVE_CHECKPOINT_KEY, JSON.stringify(rt.ownBlob.activeSession));
+  rt.hasLocalCheckpoint = true;
 }
 
 export function stopHeartbeatTimer(rt: HostRuntime): void {
@@ -27,7 +30,8 @@ export function syncHeartbeatTimer(rt: HostRuntime): void {
   if (rt.heartbeatTimer !== null && (!shouldRun || rt.activeHeartbeatIntervalMs !== intervalMs)) {
     stopHeartbeatTimer(rt);
   }
-  if (!rt.ownBlob.activeSession && rt.initialized && rt.powerPrefs.localOnlyHeartbeat) {
+  if (!rt.ownBlob.activeSession && rt.initialized && rt.powerPrefs.localOnlyHeartbeat && rt.hasLocalCheckpoint) {
+    rt.hasLocalCheckpoint = false;
     void writeLocalMeta(rt.api, STORAGE_KEYS.ACTIVE_CHECKPOINT_KEY, '');
   }
   if (shouldRun && rt.heartbeatTimer === null) {
@@ -50,6 +54,7 @@ export async function applyLocalCheckpointIfNewer(rt: HostRuntime): Promise<void
   if (!rt.ownBlob.activeSession) return;
   const rawCheckpoint = await readLocalMeta(rt.api, STORAGE_KEYS.ACTIVE_CHECKPOINT_KEY);
   if (!rawCheckpoint) return;
+  rt.hasLocalCheckpoint = true;
   try {
     const cp = JSON.parse(rawCheckpoint) as { taskId?: string; lastHeartbeatMs?: number };
     if (

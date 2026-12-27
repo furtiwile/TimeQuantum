@@ -19,7 +19,7 @@ import {
 } from '../../domain/config';
 import { formatMonthKey, subtractMonths } from '../../domain/time';
 import { compressJsonPayload, decompressJsonPayload } from './compression';
-import { deduplicateSessions } from './retentionService';
+import { deduplicateSessions, monthCutoffUpperBoundSec } from './retentionService';
 import {
   mergeCompletionTuples,
   mergeDailyGoalsMap,
@@ -140,6 +140,7 @@ export function extractExpiredToYearlyArchives(
   startOfNextDayDiffMs = 0,
 ): Map<string, YearlyArchiveBlob> {
   const cutoffMonth = subtractMonths(formatMonthKey(nowMs, startOfNextDayDiffMs), config.retentionMonths);
+  const cutoffUpperSec = monthCutoffUpperBoundSec(cutoffMonth, startOfNextDayDiffMs);
   const byYear = new Map<string, YearlyArchiveBlob>();
   const ensure = (year: string): YearlyArchiveBlob => {
     let arch = byYear.get(year);
@@ -151,8 +152,11 @@ export function extractExpiredToYearlyArchives(
     return arch;
   };
 
-  for (const s of blob.sessions) {
-    const month = formatMonthKey(s[SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs);
+  for (let i = 0; i < blob.sessions.length; i++) {
+    const s = blob.sessions[i];
+    const startSec = s[SESSION_IDX.START_SEC];
+    if (startSec >= cutoffUpperSec) continue;
+    const month = formatMonthKey(startSec * 1000, startOfNextDayDiffMs);
     if (month < cutoffMonth) {
       ensure(month.slice(0, 4)).sessions.push(s);
     }
@@ -160,20 +164,32 @@ export function extractExpiredToYearlyArchives(
 
   if (blob.completions?.length) {
     const kept: CompletionTuple[] = [];
-    for (const c of blob.completions) {
-      const month = formatMonthKey(c[0] * 1000, startOfNextDayDiffMs);
-      if (month < cutoffMonth) ensure(month.slice(0, 4)).completions.push(c);
-      else kept.push(c);
+    for (let i = 0; i < blob.completions.length; i++) {
+      const c = blob.completions[i];
+      if (c[0] < cutoffUpperSec) {
+        const month = formatMonthKey(c[0] * 1000, startOfNextDayDiffMs);
+        if (month < cutoffMonth) {
+          ensure(month.slice(0, 4)).completions.push(c);
+          continue;
+        }
+      }
+      kept.push(c);
     }
     blob.completions = kept;
   }
 
   if (blob.reschedules?.length) {
     const kept: RescheduleTuple[] = [];
-    for (const r of blob.reschedules) {
-      const month = formatMonthKey(r[0] * 1000, startOfNextDayDiffMs);
-      if (month < cutoffMonth) ensure(month.slice(0, 4)).reschedules.push(r);
-      else kept.push(r);
+    for (let i = 0; i < blob.reschedules.length; i++) {
+      const r = blob.reschedules[i];
+      if (r[0] < cutoffUpperSec) {
+        const month = formatMonthKey(r[0] * 1000, startOfNextDayDiffMs);
+        if (month < cutoffMonth) {
+          ensure(month.slice(0, 4)).reschedules.push(r);
+          continue;
+        }
+      }
+      kept.push(r);
     }
     blob.reschedules = kept;
   }

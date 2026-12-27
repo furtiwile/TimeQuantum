@@ -37,7 +37,7 @@ export function createDashboardTabRenderer({
     setScopeBadge(isLocal);
 
     const host = $('tiChartToggles');
-    host.replaceChildren();
+    const chartFrag = document.createDocumentFragment();
     for (const group of CHART_GROUPS) {
       const card = el('div', 'ti-setting-card');
       const head = el('div', 'ti-setting-card-head');
@@ -87,17 +87,18 @@ export function createDashboardTabRenderer({
           }),
         );
       }
-      host.append(card);
+      chartFrag.append(card);
     }
+    host.replaceChildren(chartFrag);
   };
 
   const renderInsightsAndCallouts = () => {
     const cur = getSnapshot();
     if (!cur) return;
     const insightHost = $('tiInsightToggles');
-    insightHost.replaceChildren();
+    const insightFrag = document.createDocumentFragment();
     for (const item of KPI_FEATURE_DEFS) {
-      insightHost.append(
+      insightFrag.append(
         createSwitchRow(item.title, item.desc, cur.prefs.toggles[item.key], (checked) => {
           const latest = getSnapshot();
           if (!latest) return;
@@ -107,6 +108,7 @@ export function createDashboardTabRenderer({
         }),
       );
     }
+    insightHost.replaceChildren(insightFrag);
 
     const masterCb = $<HTMLInputElement>('tiMasterCalloutsCb');
     const details = $<HTMLDetailsElement>('tiCalloutDetails');
@@ -122,9 +124,9 @@ export function createDashboardTabRenderer({
     };
 
     const calloutHost = $('tiCalloutToggles');
-    calloutHost.replaceChildren();
+    const calloutFrag = document.createDocumentFragment();
     for (const item of CALLOUT_TOGGLE_DEFS) {
-      calloutHost.append(
+      calloutFrag.append(
         createSwitchRow(item.title, item.desc, cur.prefs.toggles[item.key], (checked) => {
           const latest = getSnapshot();
           if (!latest) return;
@@ -134,6 +136,7 @@ export function createDashboardTabRenderer({
         }),
       );
     }
+    calloutHost.replaceChildren(calloutFrag);
   };
 
   return { renderChartGroups, renderInsightsAndCallouts };

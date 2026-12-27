@@ -50,7 +50,7 @@ function groupByDay(entries: ActivityLogEntry[]): Array<{ dayKey: string; items:
     map.set(e.dayKey, list);
   }
   return Array.from(map.entries())
-    .sort((a, b) => b[0].localeCompare(a[0]))
+    .sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0))
     .map(([dayKey, items]) => ({ dayKey, items }));
 }
 
@@ -166,7 +166,7 @@ function renderGroupedList(
       ? `${allEntries.length} entr${allEntries.length === 1 ? 'y' : 'ies'}`
       : `${filtered.length} / ${allEntries.length}`;
 
-  container.replaceChildren();
+  const frag = document.createDocumentFragment();
   if (filtered.length === 0) {
     const msg =
       allEntries.length === 0
@@ -175,13 +175,14 @@ function renderGroupedList(
     const empty = el('p', 'text-muted text-sm', msg);
     empty.style.padding = '16px';
     empty.style.margin = '0';
-    container.append(empty);
+    container.replaceChildren(empty);
     return;
   }
 
   const groups = groupByDay(filtered);
-  const shownGroups = normalizedQuery ? groups : groups.slice(0, visibleDaysLimit);
-  for (const { dayKey, items } of shownGroups) {
+  const shownCount = normalizedQuery ? groups.length : Math.min(groups.length, visibleDaysLimit);
+  for (let g = 0; g < shownCount; g++) {
+    const { dayKey, items } = groups[g];
     const groupEl = el('div', 'ti-day-group');
     const isCollapsed = collapsedDays.has(dayKey);
     let workSec = 0;
@@ -225,6 +226,7 @@ function renderGroupedList(
       const thead = el('thead');
       thead.append(headRow);
       const tbody = el('tbody');
+      const rowFrag = document.createDocumentFragment();
       for (let i = 0; i < items.length; i++) {
         const entry = items[i];
         const prev = i > 0 ? items[i - 1] : undefined;
@@ -235,16 +237,17 @@ function renderGroupedList(
             prev.taskId === entry.taskId &&
             (entry.kind === 'work' || entry.kind === 'break'),
         );
-        tbody.append(
+        rowFrag.append(
           buildEntryRow(entry, onOpenNotes, onEditEntry, canMerge ? prev!.sessionKey : undefined, onMergeSessions),
         );
       }
+      tbody.append(rowFrag);
       table.append(thead, tbody);
       tableWrap.append(table);
       groupEl.append(tableWrap);
     }
 
-    container.append(groupEl);
+    frag.append(groupEl);
   }
 
   if (!normalizedQuery && groups.length > visibleDaysLimit) {
@@ -259,8 +262,9 @@ function renderGroupedList(
       renderGroupedList(container, badge, allEntries, onOpenNotes, onEditEntry, onMergeSessions, periodLabel);
     });
     moreWrap.append(moreBtn);
-    container.append(moreWrap);
+    frag.append(moreWrap);
   }
+  container.replaceChildren(frag);
 }
 
 let latestActivityEntries: ActivityLogEntry[] = [];

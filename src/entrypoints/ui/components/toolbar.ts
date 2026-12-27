@@ -7,6 +7,35 @@ import { createCustomSelect, CustomSelectController } from './customControls';
 
 let projectSelect: CustomSelectController | null = null;
 let tagSelect: CustomSelectController | null = null;
+let tabButtonsCache: HTMLButtonElement[] | null = null;
+let overviewButtonsCache: HTMLButtonElement[] | null = null;
+let filterGroupButtonsCache: HTMLButtonElement[] | null = null;
+let filterWorkModeButtonsCache: HTMLButtonElement[] | null = null;
+
+function queryButtons(selector: string, cached: HTMLButtonElement[] | null): HTMLButtonElement[] {
+  if (cached && cached.length > 0 && cached[0].isConnected) return cached;
+  return Array.from(document.querySelectorAll<HTMLButtonElement>(selector));
+}
+
+function getTabButtons(): HTMLButtonElement[] {
+  tabButtonsCache = queryButtons('[data-tab]', tabButtonsCache);
+  return tabButtonsCache;
+}
+
+function getOverviewButtons(): HTMLButtonElement[] {
+  overviewButtonsCache = queryButtons('[data-view="overview"]', overviewButtonsCache);
+  return overviewButtonsCache;
+}
+
+function getFilterGroupButtons(): HTMLButtonElement[] {
+  filterGroupButtonsCache = queryButtons('[data-filter-group]', filterGroupButtonsCache);
+  return filterGroupButtonsCache;
+}
+
+function getFilterWorkModeButtons(): HTMLButtonElement[] {
+  filterWorkModeButtonsCache = queryButtons('[data-filter-work-mode]', filterWorkModeButtonsCache);
+  return filterWorkModeButtonsCache;
+}
 
 export function getFilterSelects(): {
   project: CustomSelectController;
@@ -45,12 +74,12 @@ export function populateFilterSelects(snapshot: HostSnapshot, spData: SpDataInpu
     prefs.selectedTagId,
   );
 
-  document.querySelectorAll<HTMLButtonElement>('[data-filter-group]').forEach((btn) => {
+  for (const btn of getFilterGroupButtons()) {
     btn.setAttribute('aria-pressed', String(btn.dataset.filterGroup === prefs.groupBy));
-  });
-  document.querySelectorAll<HTMLButtonElement>('[data-filter-work-mode]').forEach((btn) => {
+  }
+  for (const btn of getFilterWorkModeButtons()) {
     btn.setAttribute('aria-pressed', String(btn.dataset.filterWorkMode === (prefs.selectedWorkMode || 'all')));
-  });
+  }
 }
 
 export function effectiveRangePeriod(tab: ViewTab, selectedPeriod: RangePeriod): RangePeriod {
@@ -61,14 +90,14 @@ export function syncToolbarUi(snapshot: HostSnapshot, anchorDay: string): void {
   const tab = snapshot.prefs.activeTab;
   const period = effectiveRangePeriod(tab, snapshot.prefs.selectedPeriod || 'today');
   const isOverview = tab !== 'activity' && tab !== 'habits';
-  document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
+  for (const btn of getTabButtons()) {
     const t = btn.dataset.tab as ViewTab;
     const isActive = t === tab || (!isOverview && t === period);
     btn.setAttribute('aria-pressed', String(isActive));
-  });
-  document.querySelectorAll<HTMLButtonElement>('[data-view="overview"]').forEach((btn) => {
+  }
+  for (const btn of getOverviewButtons()) {
     btn.setAttribute('aria-pressed', String(isOverview));
-  });
+  }
 
   const label = $('tiRangeLabel');
   if (period === 'today') {
@@ -92,12 +121,12 @@ export function syncToolbarUi(snapshot: HostSnapshot, anchorDay: string): void {
     snapshot.prefs.selectedTagId !== 'all' ||
     snapshot.prefs.groupBy !== 'project';
   filterDot.classList.toggle('hidden', !hasActiveFilter);
-  document.querySelectorAll<HTMLButtonElement>('[data-filter-group]').forEach((btn) => {
+  for (const btn of getFilterGroupButtons()) {
     btn.setAttribute('aria-pressed', String(btn.dataset.filterGroup === snapshot.prefs.groupBy));
-  });
-  document.querySelectorAll<HTMLButtonElement>('[data-filter-work-mode]').forEach((btn) => {
+  }
+  for (const btn of getFilterWorkModeButtons()) {
     btn.setAttribute('aria-pressed', String(btn.dataset.filterWorkMode === workMode));
-  });
+  }
   $('tiCompareBtn').classList.toggle('hidden', !snapshot.prefs.toggles.showFeatureComparePeriods);
 }
 
@@ -162,6 +191,7 @@ export function wireStickyTopBar(
   window.addEventListener(
     'scroll',
     () => {
+      if (getMode() === 'static') return;
       if (!ticking) {
         ticking = true;
         requestAnimationFrame(update);

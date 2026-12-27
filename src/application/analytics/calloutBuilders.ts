@@ -19,8 +19,36 @@ export function buildCallouts(
   const show = (k: keyof VisualToggles): boolean => toggles?.[k] ?? true;
   const callouts: CalloutItem[] = [];
 
-  if (show('showCalloutFragmentedFocus') && sortedWork.length >= 4) {
-    const shortCount = sortedWork.filter((s) => s[SESSION_IDX.DURATION_SEC] < FRAGMENTED_SESSION_SEC).length;
+  const needFrag = show('showCalloutFragmentedFocus') && sortedWork.length >= 4;
+  const needPeak = show('showCalloutPeakWindow');
+  const deepThresholdSec = config.deepWorkThresholdMinutes * 60;
+  const needDeep = show('showCalloutBestDeepWindow');
+  const needInterrupted = show('showCalloutInterruptedTask');
+  const needHour = needPeak || needDeep;
+
+  let shortCount = 0;
+  const hourAgg = needPeak ? new Array<number>(24).fill(0) : null;
+  const deepHourAgg = needDeep ? new Array<number>(24).fill(0) : null;
+  const shortByTask = needInterrupted ? new Map<string, number>() : null;
+
+  if (needFrag || needHour || needInterrupted) {
+    for (let i = 0; i < sortedWork.length; i++) {
+      const s = sortedWork[i];
+      const dur = s[SESSION_IDX.DURATION_SEC];
+      if (needFrag && dur < FRAGMENTED_SESSION_SEC) shortCount += 1;
+      if (needHour) {
+        const h = new Date(s[SESSION_IDX.START_SEC] * 1000).getHours();
+        if (hourAgg) hourAgg[h] += dur;
+        if (deepHourAgg && dur >= deepThresholdSec) deepHourAgg[h] += dur;
+      }
+      if (shortByTask && dur < 600 && s[SESSION_IDX.TASK_ID]) {
+        const tid = s[SESSION_IDX.TASK_ID];
+        shortByTask.set(tid, (shortByTask.get(tid) || 0) + 1);
+      }
+    }
+  }
+
+  if (needFrag) {
     const fragPct = Math.round((shortCount / sortedWork.length) * 100);
     if (fragPct >= 50) {
       callouts.push({ level: 'warning', text: `Fragmented focus: ${fragPct}% of logged sessions were under 15 minutes. Try batching small tasks.` });
@@ -37,11 +65,7 @@ export function buildCallouts(
     callouts.push({ level: 'warning', text: `High context switching: ${metrics.switchesPerHour} task switches/hour.` });
   }
 
-  if (show('showCalloutPeakWindow')) {
-    const hourAgg = new Array(24).fill(0);
-    for (const s of sortedWork) {
-      hourAgg[new Date(s[SESSION_IDX.START_SEC] * 1000).getHours()] += s[SESSION_IDX.DURATION_SEC];
-    }
+  if (hourAgg) {
     let bestStart = -1;
     let bestSum = 0;
     for (let h = 0; h <= 21; h++) {
@@ -59,53 +83,39 @@ export function buildCallouts(
     }
   }
 
-  const deepThresholdSec = config.deepWorkThresholdMinutes * 60;
-  const needDeep = show('showCalloutBestDeepWindow');
-  const needInterrupted = show('showCalloutInterruptedTask');
-  if (needDeep || needInterrupted) {
-    const deepHourAgg = new Array(24).fill(0);
-    const shortByTask = new Map<string, number>();
-    for (const s of sortedWork) {
-      if (needDeep && s[SESSION_IDX.DURATION_SEC] >= deepThresholdSec) {
-        deepHourAgg[new Date(s[SESSION_IDX.START_SEC] * 1000).getHours()] += s[SESSION_IDX.DURATION_SEC];
-      }
-      if (needInterrupted && s[SESSION_IDX.DURATION_SEC] < 600 && s[SESSION_IDX.TASK_ID]) {
-        shortByTask.set(s[SESSION_IDX.TASK_ID], (shortByTask.get(s[SESSION_IDX.TASK_ID]) || 0) + 1);
+  if (deepHourAgg) {
+    let bestDeepStart = -1;
+    let bestDeepSum = 0;
+    for (let h = 0; h <= 21; h++) {
+      const sum3 = deepHourAgg[h] + deepHourAgg[h + 1] + deepHourAgg[h + 2];
+      if (sum3 > bestDeepSum) {
+        bestDeepSum = sum3;
+        bestDeepStart = h;
       }
     }
-    if (needDeep) {
-      let bestDeepStart = -1;
-      let bestDeepSum = 0;
-      for (let h = 0; h <= 21; h++) {
-        const sum3 = deepHourAgg[h] + deepHourAgg[h + 1] + deepHourAgg[h + 2];
-        if (sum3 > bestDeepSum) {
-          bestDeepSum = sum3;
-          bestDeepStart = h;
-        }
-      }
-      if (bestDeepStart >= 0 && bestDeepSum >= deepThresholdSec) {
-        callouts.push({
-          level: 'success',
-          text: `Best deep-work window: ${String(bestDeepStart).padStart(2, '0')}:00–${String(bestDeepStart + 3).padStart(2, '0')}:00 (${formatDurationMinutes(bestDeepSum / 60)} in uninterrupted blocks).`,
-        });
+    if (bestDeepStart >= 0 && bestDeepSum >= deepThresholdSec) {
+      callouts.push({
+        level: 'success',
+        text: `Best deep-work window: ${String(bestDeepStart).padStart(2, '0')}:00–${String(bestDeepStart + 3).padStart(2, '0')}:00 (${formatDurationMinutes(bestDeepSum / 60)} in uninterrupted blocks).`,
+      });
+    }
+  }
+
+  if (shortByTask) {
+    let worstTaskId = '';
+    let worstShortCount = 0;
+    for (const [taskId, count] of shortByTask.entries()) {
+      if (count > worstShortCount) {
+        worstShortCount = count;
+        worstTaskId = taskId;
       }
     }
-    if (needInterrupted) {
-      let worstTaskId = '';
-      let worstShortCount = 0;
-      for (const [taskId, count] of shortByTask.entries()) {
-        if (count > worstShortCount) {
-          worstShortCount = count;
-          worstTaskId = taskId;
-        }
-      }
-      if (worstTaskId && worstShortCount >= 3) {
-        const label = allById?.get(worstTaskId)?.title || taskTitles[worstTaskId] || worstTaskId;
-        callouts.push({
-          level: 'warning',
-          text: `Interrupted task: "${label}" had ${worstShortCount} short (<10m) sessions — try blocking dedicated time or splitting it.`,
-        });
-      }
+    if (worstTaskId && worstShortCount >= 3) {
+      const label = allById?.get(worstTaskId)?.title || taskTitles[worstTaskId] || worstTaskId;
+      callouts.push({
+        level: 'warning',
+        text: `Interrupted task: "${label}" had ${worstShortCount} short (<10m) sessions — try blocking dedicated time or splitting it.`,
+      });
     }
   }
 

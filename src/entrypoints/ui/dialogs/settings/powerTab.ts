@@ -40,9 +40,9 @@ export function wirePowerTab({
     const cur = getSnapshot();
     if (!cur) return;
     const host = $(hostId);
-    host.replaceChildren();
+    const frag = document.createDocumentFragment();
     for (const item of defs) {
-      host.append(
+      frag.append(
         createSwitchRow(item.title, item.desc, cur.powerPrefs[item.key], (checked) => {
           const latest = getSnapshot();
           if (!latest) return;
@@ -50,6 +50,7 @@ export function wirePowerTab({
         }),
       );
     }
+    host.replaceChildren(frag);
   };
 
   const syncPowerUi = () => {

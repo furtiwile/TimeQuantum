@@ -3,6 +3,7 @@ import test from 'node:test';
 import { DEFAULT_CONFIG, SessionTuple } from '../../src/domain/types';
 import type { SpDataInput } from '../../src/domain/interfaces';
 import {
+  createContiguousDayMatcher,
   findSortedRangeBounds,
   getOrBuildSpIndex,
   rangeTimeBoundsSec,
@@ -193,4 +194,59 @@ test('buildFocusTrend uses singleDay fast path on daily mode and per-bucket dayK
   assert.equal(yearly.labels.length, 2);
   assert.equal(yearly.deepWorkPct[0], 75);
   assert.equal(yearly.deepWorkPct[1], 100);
+});
+
+test('createContiguousDayMatcher handles interior fast-path, boundaries, and empty arrays', () => {
+  const empty = createContiguousDayMatcher([], 0);
+  assert.equal(empty.matches(1766300000), false);
+
+  const matcher = createContiguousDayMatcher(['2026-12-20', '2026-12-21', '2026-12-22'], 0);
+  const start20 = Math.floor(new Date(2026, 11, 20, 0, 30).getTime() / 1000);
+  const mid21 = Math.floor(new Date(2026, 11, 21, 12, 0).getTime() / 1000);
+  const end22 = Math.floor(new Date(2026, 11, 22, 23, 30).getTime() / 1000);
+  const before = Math.floor(new Date(2026, 11, 19, 23, 59).getTime() / 1000);
+  const after = Math.floor(new Date(2026, 11, 23, 0, 1).getTime() / 1000);
+
+  assert.equal(matcher.matches(start20), true); // boundary fallback
+  assert.equal(matcher.matches(mid21), true); // interior fast path
+  assert.equal(matcher.matches(end22), true); // boundary fallback
+  assert.equal(matcher.matches(before), false);
+  assert.equal(matcher.matches(after), false);
+});
+
+test('classifyTaskWorkStatus uses direct taskId key when projectId is empty without colliding', () => {
+  const store = makeStore([], { taskTags: { t1: ['tagOff'] } });
+  const statusCache = new Map<string, 'working' | 'non_working'>();
+  const ctx: LookupContext = {
+    store,
+    sp: { tasks: [], archivedTasks: [], projects: [{ id: 'pWork', title: 'Work' }], tags: [] },
+    config: DEFAULT_CONFIG,
+    query: {
+      tab: 'today',
+      anchorDay: '2026-12-21',
+      groupBy: 'project',
+      selectedProjectId: 'all',
+      selectedTagId: 'all',
+      workingTagIds: [],
+      nonWorkingTagIds: [],
+      workingProjectIds: ['pWork'],
+      nonWorkingProjectIds: [],
+      defaultWorkClassification: 'non_working',
+      startOfNextDayDiffMs: 0,
+      nowMs: 0,
+    },
+    allById: new Map(),
+    leafTasks: [],
+    projectById: new Map(),
+    tagById: new Map(),
+    workingTagSet: new Set(),
+    nonWorkingTagSet: new Set(),
+    workingProjectSet: new Set(['pWork']),
+    nonWorkingProjectSet: new Set(),
+    statusCache,
+  };
+  assert.equal(classifyTaskWorkStatus('t1', '', ctx), 'non_working');
+  assert.equal(classifyTaskWorkStatus('t1', 'pWork', ctx), 'working');
+  assert.equal(statusCache.has('t1'), true);
+  assert.equal(statusCache.has('t1\0pWork'), true);
 });

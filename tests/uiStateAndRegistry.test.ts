@@ -98,6 +98,23 @@ test('uiStore manages pending deletes, effectiveToggles, note fallback, and arch
   assert.deepEqual(ui.collectNeededArchiveYears(), []);
   ui.setArchiveFetchInFlight(false);
 
+  // -84d lookback discovers previous year from mid-February; year tab discovers anchorYear - 1
+  const yoySnap = makeSnapshot({
+    store: makeStore([], {
+      archiveInfo: { years: ['2024', '2025'], loadedYears: [], archiveKeyCount: 2, totalCompressedBytes: 10 },
+    }),
+    prefs: { ...DEFAULT_PREFS, activeTab: 'today', selectedPeriod: 'year', toggles: { ...DEFAULT_TOGGLES } },
+  });
+  const ui2 = createUiStore();
+  ui2.setSnapshot(yoySnap);
+  ui2.setAnchorDay('2026-02-15');
+  assert.deepEqual(ui2.collectNeededArchiveYears(), ['2025']); // -84d lands in 2025-11
+
+  const ui3 = createUiStore();
+  ui3.setSnapshot({ ...yoySnap, prefs: { ...yoySnap.prefs, activeTab: 'activity', selectedPeriod: 'year' } });
+  ui3.setAnchorDay('2026-06-15');
+  assert.deepEqual(ui3.collectNeededArchiveYears(), ['2025']); // year period adds anchorYear - 1
+
   ui.markBootDefaultsApplied();
   assert.equal(ui.hasAppliedBootDefaults(), true);
   ui.setSnapshot(null);

@@ -290,8 +290,15 @@ export function buildYearOverview(
   sessionWorkByDay: Map<string, number>,
   ctx: LookupContext,
   precomputedWorkByDay?: Map<string, number>,
+  precomputedYearDays?: string[],
 ): YearOverviewData {
-  const yearDays = getRangeDays('year', `${year}-01-01`).current;
+  const yearDays =
+    precomputedYearDays &&
+    precomputedYearDays.length >= 365 &&
+    precomputedYearDays[0] === `${year}-01-01` &&
+    precomputedYearDays[precomputedYearDays.length - 1] === `${year}-12-31`
+      ? precomputedYearDays
+      : getRangeDays('year', `${year}-01-01`).current;
   const workSecByDay = precomputedWorkByDay || sumPeriodWorkSec(yearDays, sessionWorkByDay, ctx).workSecByDay;
   const monthMap = new Map<string, number>();
   const calendarCells: Array<[string, number]> = [];

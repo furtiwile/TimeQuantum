@@ -52,6 +52,10 @@ export function createDataSyncController({
 
   const currentThrottleMs = (): number => {
     const snap = store.getSnapshot();
+    const isWindowUnfocused =
+      (typeof pluginApi.isWindowFocused === 'function' && !pluginApi.isWindowFocused()) ||
+      (typeof document !== 'undefined' && typeof document.hasFocus === 'function' && !document.hasFocus());
+    if (isWindowUnfocused) return IDLE_VIEW_THROTTLE_MS;
     const isLiveToday =
       Boolean(snap?.store.activeSession) &&
       snap?.prefs.activeTab === 'today' &&

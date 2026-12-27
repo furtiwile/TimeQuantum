@@ -10,7 +10,8 @@ import {
 } from '../../domain/types';
 import { isValidSessionTuple, sanitizeHabitsMap, sanitizeStringArray, sanitizeStringMap, sessionKey } from '../../domain/config';
 import { formatDayKey, formatMonthKey, subtractMonths } from '../../domain/time';
-import { cloneSummary, deduplicateSessions } from './retentionService';
+import { findSortedRangeBounds } from '../analytics/indexing';
+import { cloneSummary, deduplicateSessions, monthCutoffUpperBoundSec } from './retentionService';
 import { mergeHabits } from './habitStore';
 import {
   mergeCompletionTuples,
@@ -92,14 +93,15 @@ export function summarizeBackupPreview(
 
 /** Idempotent backup merge: uses per-device summaries when present to prevent multi-device double-counting. */
 export function mergeBackupIntoBlob(blob: DeviceBlob, payload: BackupPayload): { addedSessions: number } {
-  const before = blob.sessions.length;
   const deletedSessSet = new Set([...(blob.deletedSessionKeys || []), ...sanitizeStringArray(payload.deletedSessionKeys)]);
   blob.deletedSessionKeys = Array.from(deletedSessSet).sort();
   const liveExisting = blob.sessions.filter((s) => !deletedSessSet.has(sessionKey(s)));
+  const existingDedup = deduplicateSessions([liveExisting]);
   const incomingSessions = Array.isArray(payload.sessions)
     ? payload.sessions.filter(isValidSessionTuple).filter((s) => !deletedSessSet.has(sessionKey(s)))
     : [];
-  blob.sessions = deduplicateSessions([liveExisting, incomingSessions]);
+  blob.sessions = deduplicateSessions([existingDedup, incomingSessions]);
+  const addedSessions = Math.max(0, blob.sessions.length - existingDedup.length);
 
   const summarySource = payload.summariesByDevice?.[blob.deviceId] ?? (payload.summariesByDevice ? undefined : payload.summaries);
   if (summarySource && typeof summarySource === 'object') {
@@ -155,7 +157,7 @@ export function mergeBackupIntoBlob(blob: DeviceBlob, payload: BackupPayload): {
     blob.recurringEvents = mergeRecurringEventTuples(blob.recurringEvents, payload.recurringEvents);
   }
   blob.updatedAt = Date.now();
-  return { addedSessions: Math.max(0, blob.sessions.length - before) };
+  return { addedSessions };
 }
 
 /** Returns previous month (`YYYY-MM`) if a monthly backup prompt is due, else `null`. */
@@ -169,8 +171,19 @@ export function getDueAutoBackupMonth(
   if (!config.autoMonthlyBackup) return null;
   const prevMonth = subtractMonths(currentMonthKey, 1);
   if (lastBackedUpMonth === prevMonth) return null;
-  const hasPrevData = sessions.some(
-    (s) => formatMonthKey(s[SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs) === prevMonth,
-  );
-  return hasPrevData ? prevMonth : null;
+  const y = Number(prevMonth.slice(0, 4));
+  const m = Number(prevMonth.slice(5, 7));
+  const minSec = Math.floor((new Date(y, m - 1, 1).getTime() + startOfNextDayDiffMs) / 1000) - 172_800;
+  const maxSec = monthCutoffUpperBoundSec(prevMonth, startOfNextDayDiffMs);
+  const bounds = findSortedRangeBounds(sessions, minSec, maxSec);
+  const start = bounds ? bounds[0] : 0;
+  const end = bounds ? bounds[1] : sessions.length;
+  for (let i = start; i < end; i++) {
+    const startSec = sessions[i][SESSION_IDX.START_SEC];
+    if (!bounds && (startSec < minSec || startSec > maxSec)) continue;
+    if (formatMonthKey(startSec * 1000, startOfNextDayDiffMs) === prevMonth) {
+      return prevMonth;
+    }
+  }
+  return null;
 }

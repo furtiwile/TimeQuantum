@@ -96,6 +96,18 @@ test('ignores unwatched actions and records explicit break actions safely', () =
   handleWatchedAction(blob, state, '[TakeABreak] Start Break', t0, baseCtx.config);
   assert.equal(handleWatchedAction(blob, state, '[Pomodoro] Start Pomodoro', t0 + 600_000, baseCtx.config).dirty, true);
   assert.equal(handleWatchedAction(blob, state, '[Idle] Trigger Idle', t0, baseCtx.config).dirty, false);
+  assert.equal(state.activeBreak?.startMs, t0);
+  // Idle Reset flushes activeBreak recorded by Trigger Idle
+  assert.equal(handleWatchedAction(blob, state, '[Idle] Reset', t0 + 300_000, baseCtx.config).dirty, true);
+  assert.equal(state.activeBreak, null);
+  assert.ok(blob.sessions.some((s) => s[4] === SESSION_KIND.BREAK && s[1] === 300));
+
+  // Pause Pomodoro also opens activeBreak when none is running
+  const paused = createLoggerState();
+  assert.equal(handleWatchedAction(blob, paused, '[Pomodoro] Pause Pomodoro', t0 + 1000, baseCtx.config).dirty, false);
+  assert.equal(paused.activeBreak?.startMs, t0 + 1000);
+  assert.equal(handleWatchedAction(blob, paused, '[Idle] Reset', t0 + 121_000, baseCtx.config).dirty, true);
+  assert.equal(paused.activeBreak, null);
 });
 
 test('recovers orphaned active session and handles empty heartbeat/recovery', () => {

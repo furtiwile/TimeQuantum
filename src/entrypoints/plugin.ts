@@ -12,6 +12,7 @@ import {
   refreshDayContext,
   refreshPrefs,
   refreshProjectTitles,
+  seedKnownTaskDueDays,
 } from './host/hostState';
 import { detectMobileRuntime } from './host/deviceEnv';
 import { applyLocalCheckpointIfNewer, syncHeartbeatTimer } from './host/heartbeat';
@@ -68,10 +69,14 @@ async function init(): Promise<void> {
       PluginAPI.getTasks().catch(() => []),
       PluginAPI.getArchivedTasks().catch(() => []),
     ]);
+    seedKnownTaskDueDays(rt, tasks);
     const byId = Object.fromEntries([...archived, ...tasks].map((t) => [t.id, t]));
     if (recoverOrphanedSession(rt.ownBlob, byId, rt.config)) {
       needsSave = true;
-      await writeLocalMeta(PluginAPI, STORAGE_KEYS.ACTIVE_CHECKPOINT_KEY, '');
+      if (rt.hasLocalCheckpoint) {
+        rt.hasLocalCheckpoint = false;
+        await writeLocalMeta(PluginAPI, STORAGE_KEYS.ACTIVE_CHECKPOINT_KEY, '');
+      }
     }
   }
 

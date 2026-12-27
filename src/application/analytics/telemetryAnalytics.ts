@@ -14,7 +14,7 @@ import type {
 } from '../../domain/interfaces';
 import { colorForKey } from '../../domain/config';
 import { formatDayKey } from '../../domain/time';
-import { findSortedRangeBounds, rangeTimeBoundsSec } from './indexing';
+import { createContiguousDayMatcher, findSortedRangeBounds, rangeTimeBoundsSec } from './indexing';
 import { LookupContext, matchesFilters } from './shared';
 
 export function buildVelocityData(
@@ -78,6 +78,7 @@ export function buildTagTrendData(
   sortedWork: SessionTuple[],
   diffMs: number,
   allTasksById?: Map<string, TaskLike>,
+  precomputedDayKeys?: string[],
 ): TagTrendData {
   const dayIdx = new Map(rangeDays.map((d, i) => [d, i]));
   const liveTagById = new Map(sp.tags.map((t) => [t.id, t]));
@@ -107,8 +108,9 @@ export function buildTagTrendData(
   };
 
   const seriesMap = new Map<string, TagTrendSeries>();
-  for (const s of sortedWork) {
-    const d = formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs);
+  for (let i = 0; i < sortedWork.length; i++) {
+    const s = sortedWork[i];
+    const d = precomputedDayKeys ? precomputedDayKeys[i] : formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs);
     const idx = dayIdx.get(d);
     if (idx === undefined) continue;
     const taskId = s[SESSION_IDX.TASK_ID];
@@ -257,8 +259,8 @@ export function buildDeviceBreakdownData(
   diffMs: number,
   ctx?: LookupContext,
 ): DeviceBreakdownData {
-  const rangeSet = new Set(rangeDays);
-  const [minSec, maxSec] = rangeTimeBoundsSec(rangeDays, diffMs);
+  const matcher = createContiguousDayMatcher(rangeDays, diffMs);
+  const { minSec, maxSec } = matcher;
   const items: DeviceBreakdownItem[] = [];
   let totalMin = 0;
 
@@ -273,7 +275,7 @@ export function buildDeviceBreakdownData(
       const startSec = s[SESSION_IDX.START_SEC];
       if (!bounds && (startSec < minSec || startSec > maxSec)) continue;
       if (ctx && !matchesFilters(s[SESSION_IDX.TASK_ID], s[SESSION_IDX.PROJECT_ID], ctx)) continue;
-      if (rangeSet.has(formatDayKey(startSec * 1000, diffMs))) {
+      if (matcher.matches(startSec)) {
         sec += s[SESSION_IDX.DURATION_SEC];
       }
     }

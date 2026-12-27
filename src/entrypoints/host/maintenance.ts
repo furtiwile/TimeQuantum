@@ -23,6 +23,7 @@ import {
   refreshConfig,
   refreshDayContext,
   refreshPrefs,
+  seedKnownTaskDueDays,
 } from './hostState';
 import {
   enqueuePersistRecentNotes,
@@ -107,6 +108,8 @@ export async function syncTelemetrySnapshot(
   prefetchedArchived?: TaskSnapshot,
   prefetchedTags?: TagSnapshot,
   prefetchedState?: AppStateSnapshot,
+  prefetchedAllTasks?: TaskSnapshot,
+  prefetchedUsedIds?: ReadonlySet<string>,
 ): Promise<boolean> {
   try {
     const [tasks, archived, tags, appState] =
@@ -118,9 +121,12 @@ export async function syncTelemetrySnapshot(
             rt.api.getAllTags().catch(() => []),
             typeof rt.api.getAppState === 'function' ? rt.api.getAppState().catch(() => null) : Promise.resolve(null),
           ]);
+    seedKnownTaskDueDays(rt, tasks);
+    const allTasks = prefetchedAllTasks ?? [...archived, ...tasks];
+    const usedIds = prefetchedUsedIds ?? collectUsedTaskIds(rt.ownBlob);
     let changed = false;
     if (recordDailyGoalSnapshot(rt.ownBlob, rt.dayContext.todayStr, rt.config.dailyGoalMinutes)) changed = true;
-    if (snapshotTaskTags(rt.ownBlob, [...archived, ...tasks], tags, collectUsedTaskIds(rt.ownBlob))) changed = true;
+    if (snapshotTaskTags(rt.ownBlob, allTasks, tags, usedIds)) changed = true;
     if (
       reconcilePendingRecurring(
         rt.ownBlob,
@@ -156,23 +162,33 @@ export async function runMaintenance(rt: HostRuntime, force: boolean): Promise<v
   if ((await archiveExpiredOwnData(rt, Date.now())) > 0) {
     blobChanged = true;
   }
+  const allTasks = [...archived, ...tasks];
+  const usedIds = collectUsedTaskIds(rt.ownBlob);
   if (await syncHabitsSnapshot(rt, appState)) blobChanged = true;
-  if (await syncTelemetrySnapshot(rt, tasks, archived, tags, appState)) blobChanged = true;
-  const notesSync = await syncNotesAndParentsSnapshot(rt, tasks, archived, syncNotes);
+  if (await syncTelemetrySnapshot(rt, tasks, archived, tags, appState, allTasks, usedIds)) blobChanged = true;
+  const notesSync = await syncNotesAndParentsSnapshot(rt, tasks, archived, syncNotes, allTasks, usedIds);
   if (notesSync.blobChanged) blobChanged = true;
 
-  if (blobChanged) await enqueuePersistOwnBlob(rt);
+  let allPersisted = true;
+  if (blobChanged) {
+    if (!(await enqueuePersistOwnBlob(rt))) allPersisted = false;
+  }
   if (syncNotes) {
     if (rt.lastNotesRollupDay !== rt.dayContext.todayStr) {
-      await runNotesRollup(rt, true);
+      if (!(await runNotesRollup(rt, true))) allPersisted = false;
     } else if (notesSync.notesChanged) {
-      await enqueuePersistRecentNotes(rt);
+      if (!(await enqueuePersistRecentNotes(rt))) allPersisted = false;
     }
   }
-  rt.lastMaintDay = rt.dayContext.todayStr;
-  await writeLocalMeta(rt.api, STORAGE_KEYS.LAST_MAINT_DAY_KEY, rt.lastMaintDay);
+  if (allPersisted) {
+    rt.lastMaintDay = rt.dayContext.todayStr;
+    if (force) rt.lastForcedMaintAt = Date.now();
+    await writeLocalMeta(rt.api, STORAGE_KEYS.LAST_MAINT_DAY_KEY, rt.lastMaintDay);
+  }
   await maybePromptAutoMonthlyBackup(rt);
 }
+
+const FORCED_MAINT_COOLDOWN_MS = 10_000;
 
 export async function buildHostSnapshot(
   rt: HostRuntime,
@@ -181,7 +197,12 @@ export async function buildHostSnapshot(
 ): Promise<HostSnapshot> {
   if (!isBackground) {
     await Promise.all([refreshConfig(rt), refreshDayContext(rt), refreshPrefs(rt)]);
-    await runMaintenance(rt, true);
+    const recentlyForced =
+      rt.lastMaintDay === rt.dayContext.todayStr &&
+      Date.now() - rt.lastForcedMaintAt < FORCED_MAINT_COOLDOWN_MS;
+    if (!recentlyForced) {
+      await runMaintenance(rt, true);
+    }
   }
   if (rt.powerPrefs.syncNotesOnDevice) {
     await ensureNotesLoaded(rt);
@@ -192,7 +213,7 @@ export async function buildHostSnapshot(
     const needed = archiveYears === 'all' ? rt.cachedMergedStore.archiveInfo.years : archiveYears;
     return needed.some((y) => rt.cachedMergedStore!.archiveInfo!.years.includes(y) && !loaded.has(y));
   })();
-  if (!rt.cachedMergedStore || rt.mergedStoreDirty || missingArchive || !isBackground) {
+  if (!rt.cachedMergedStore || rt.mergedStoreDirty || missingArchive) {
     rt.cachedMergedStore = await loadMergedStore(
       rt.api,
       rt.deviceId,

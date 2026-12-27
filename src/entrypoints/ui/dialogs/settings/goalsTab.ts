@@ -19,15 +19,15 @@ export function renderGoalsTab({
   onSavePrefs,
 }: GoalsTabDeps): void {
   const goalsHost = $('tiProjectGoalsList');
-  goalsHost.replaceChildren();
   const projects = spData?.projects || [];
   if (projects.length === 0) {
     const empty = el('div', 'ti-setting-row');
     empty.append(el('span', 'text-muted text-sm', 'No projects found yet. Create projects in Super Productivity to set weekly targets.'));
-    goalsHost.append(empty);
+    goalsHost.replaceChildren(empty);
     return;
   }
 
+  const frag = document.createDocumentFragment();
   for (const p of projects) {
     const row = el('div', 'ti-setting-row');
     const nameWrap = el('span', 'ti-goal-name');
@@ -56,6 +56,7 @@ export function renderGoalsTab({
     };
     inputWrap.append(input, el('span', '', 'h / wk'));
     row.append(nameWrap, inputWrap);
-    goalsHost.append(row);
+    frag.append(row);
   }
+  goalsHost.replaceChildren(frag);
 }

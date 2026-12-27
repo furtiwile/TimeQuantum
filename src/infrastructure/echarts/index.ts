@@ -91,7 +91,7 @@ export function createEChartsAdapter(
           ? (params: unknown, curData) => {
               const p = params as { seriesIndex?: number; dataIndex?: number };
               if (typeof p.seriesIndex !== 'number' || typeof p.dataIndex !== 'number') return;
-              const habit = curData.items.slice(0, 8)[p.seriesIndex];
+              const habit = p.seriesIndex < 8 ? curData.items[p.seriesIndex] : undefined;
               const dayKey = curData.days[p.dataIndex];
               if (habit && dayKey) onDayClick(habit, dayKey);
             }

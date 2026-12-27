@@ -14,7 +14,8 @@
     "build": "node scripts/build.mjs",
     "build:demo": "node scripts/build.mjs --demo",
     "test": "node scripts/test.mjs",
-    "test:coverage": "node scripts/test.mjs --coverage"
+    "test:coverage": "node scripts/test.mjs --coverage",
+    "bench": "node scripts/bench.mjs"
   },
   "devDependencies": {
     "@super-productivity/plugin-api": "^20.4.0",

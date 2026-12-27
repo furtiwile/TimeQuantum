@@ -44,7 +44,11 @@ export interface HostRuntime {
   initPromise: Promise<void> | null;
   saveQueue: Promise<void>;
   persistTimer: ReturnType<typeof setTimeout> | null;
-  persistWaiters: Array<() => void>;
+  persistWaiters: Array<(ok: boolean) => void>;
+  pendingSelfPersists: number;
+  hasLocalCheckpoint: boolean;
+  lastForcedMaintAt: number;
+  knownTaskDueDays: Map<string, string>;
   promptShownForMonth: string;
   cachedMergedStore: MergedStoreData | null;
   mergedStoreDirty: boolean;
@@ -79,6 +83,10 @@ export function createHostRuntime(api: PluginAPIType, logger: LoggerPort): HostR
     saveQueue: Promise.resolve(),
     persistTimer: null,
     persistWaiters: [],
+    pendingSelfPersists: 0,
+    hasLocalCheckpoint: false,
+    lastForcedMaintAt: 0,
+    knownTaskDueDays: new Map(),
     promptShownForMonth: '',
     cachedMergedStore: null,
     mergedStoreDirty: true,
@@ -124,41 +132,71 @@ export function currentNotesStorageInfo(rt: HostRuntime) {
 
 const PERSIST_COALESCE_MS = 1500;
 
-export function flushPersistOwnBlob(rt: HostRuntime): Promise<void> {
+/** Tracks in-flight plugin writes so echoed `PERSISTED_DATA_CHANGED` events can be suppressed. */
+export async function runSelfPersist<T>(rt: HostRuntime, fn: () => Promise<T>): Promise<T> {
+  rt.pendingSelfPersists += 1;
+  try {
+    return await fn();
+  } finally {
+    rt.pendingSelfPersists = Math.max(0, rt.pendingSelfPersists - 1);
+  }
+}
+
+/** Seeds known due days from live open tasks so non-recurring reschedules can be detected. */
+export function seedKnownTaskDueDays(
+  rt: HostRuntime,
+  tasks: ReadonlyArray<{ id: string; dueDay?: string | null }>,
+): void {
+  rt.knownTaskDueDays.clear();
+  for (let i = 0; i < tasks.length; i++) {
+    const t = tasks[i];
+    if (t.id && typeof t.dueDay === 'string' && t.dueDay.length > 0) {
+      rt.knownTaskDueDays.set(t.id, t.dueDay);
+    }
+  }
+}
+
+export function flushPersistOwnBlob(rt: HostRuntime): Promise<boolean> {
   if (rt.persistTimer !== null) {
     clearTimeout(rt.persistTimer);
     rt.persistTimer = null;
   }
   if (!rt.deviceId) {
     const waiters = rt.persistWaiters.splice(0);
-    for (const resolve of waiters) resolve();
-    return Promise.resolve();
+    for (const resolve of waiters) resolve(true);
+    return Promise.resolve(true);
   }
   const snapshotStr = JSON.stringify(rt.ownBlob);
   const key = ownBlobKey(rt);
   const waiters = rt.persistWaiters.splice(0);
   if (snapshotStr === rt.lastPersistedBlobStr) {
-    for (const resolve of waiters) resolve();
-    return Promise.resolve();
+    for (const resolve of waiters) resolve(true);
+    return Promise.resolve(true);
   }
-  rt.saveQueue = rt.saveQueue
-    .then(() => rt.api.persistDataSynced(snapshotStr, key))
-    .then(() => {
-      rt.lastPersistedBlobStr = snapshotStr;
-    })
-    .catch((err) => rt.logger.warn('persist failed:', err))
-    .finally(() => {
-      for (const resolve of waiters) resolve();
-    });
-  return rt.saveQueue;
+  return new Promise<boolean>((outerResolve) => {
+    let ok = true;
+    rt.saveQueue = rt.saveQueue
+      .then(() => runSelfPersist(rt, () => rt.api.persistDataSynced(snapshotStr, key)))
+      .then(() => {
+        rt.lastPersistedBlobStr = snapshotStr;
+      })
+      .catch((err) => {
+        ok = false;
+        rt.logger.warn('persist failed:', err);
+      })
+      .finally(() => {
+        for (const resolve of waiters) resolve(ok);
+        outerResolve(ok);
+      });
+  });
 }
 
-export function enqueuePersistOwnBlob(rt: HostRuntime, immediate = false): Promise<void> {
-  if (!rt.deviceId) return Promise.resolve();
+export function enqueuePersistOwnBlob(rt: HostRuntime, immediate = false): Promise<boolean> {
+  if (!rt.deviceId) return Promise.resolve(true);
   invalidateMergedStore(rt);
   if (immediate) return flushPersistOwnBlob(rt);
 
-  return new Promise<void>((resolve) => {
+  return new Promise<boolean>((resolve) => {
     rt.persistWaiters.push(resolve);
     if (rt.persistTimer === null) {
       rt.persistTimer = setTimeout(() => {

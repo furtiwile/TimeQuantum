@@ -1,7 +1,6 @@
 import type { MergedStoreData, RangePeriod } from '../../domain/types';
 import type { HabitAnalyticsData, HabitAnalyticsItem, HabitTrendBucket, SpDataInput } from '../../domain/interfaces';
 import { mergeHabits } from '../storage/habitStore';
-import { average } from './shared';
 
 const MS_PER_DAY = 86_400_000;
 
@@ -56,9 +55,13 @@ function computeStreaks(countOnDay: Record<string, number>, anchorDay: string): 
   const anchorEpoch = dayKeyToEpochDay(anchorDay);
   const activeEpochs: number[] = [];
   const activeSet = new Set<number>();
+  let isSorted = true;
+  let lastEp = -Infinity;
   for (const [d, count] of Object.entries(countOnDay)) {
     if (count > 0) {
       const ep = dayKeyToEpochDay(d);
+      if (ep < lastEp) isSorted = false;
+      lastEp = ep;
       activeEpochs.push(ep);
       activeSet.add(ep);
     }
@@ -71,7 +74,7 @@ function computeStreaks(countOnDay: Record<string, number>, anchorDay: string): 
     cursor -= 1;
   }
 
-  activeEpochs.sort((a, b) => a - b);
+  if (!isSorted) activeEpochs.sort((a, b) => a - b);
   let bestStreak = 0;
   let run = 0;
   let prev = -Infinity;
@@ -100,25 +103,30 @@ export function buildHabitAnalytics(
       if (!isStopwatch) return raw;
       return raw > 0 ? Math.max(1, Math.round(raw / 60000)) : 0;
     });
-    const activeFocusMin: number[] = [];
-    const inactiveFocusMin: number[] = [];
+    let activeFocusSum = 0;
+    let activeFocusCount = 0;
+    let inactiveFocusSum = 0;
+    let inactiveFocusCount = 0;
     let activeDays = 0;
     let totalValue = 0;
 
-    rangeDays.forEach((d, i) => {
+    for (let i = 0; i < rangeDays.length; i++) {
+      const d = rangeDays[i];
       const val = values[i];
       totalValue += val;
       const focusMin = (workSecByDay.get(d) || 0) / 60;
       if ((h.countOnDay[d] || 0) > 0) {
         activeDays += 1;
-        activeFocusMin.push(focusMin);
+        activeFocusSum += focusMin;
+        activeFocusCount += 1;
       } else {
-        inactiveFocusMin.push(focusMin);
+        inactiveFocusSum += focusMin;
+        inactiveFocusCount += 1;
       }
-    });
+    }
 
-    const avgActive = average(activeFocusMin);
-    const avgInactive = average(inactiveFocusMin);
+    const avgActive = activeFocusCount > 0 ? activeFocusSum / activeFocusCount : null;
+    const avgInactive = inactiveFocusCount > 0 ? inactiveFocusSum / inactiveFocusCount : null;
     const { currentStreak, bestStreak } = computeStreaks(h.countOnDay, anchorDay);
     return {
       id: h.id,

@@ -53,7 +53,6 @@ export function fillBreakdownList(
   snapshot?: HostSnapshot,
   groupByOverride?: GroupByMode,
 ): void {
-  listEl.replaceChildren();
   const allItems = res.charts.topTasks.items;
   const visibleCount = breakdownExpanded ? allItems.length : Math.min(6, allItems.length);
   const effectiveGroupBy = groupByOverride ?? snapshot?.prefs.groupBy;
@@ -67,7 +66,9 @@ export function fillBreakdownList(
       : snapshot?.prefs.activeTab || 'week';
   const factor = period === 'today' ? 0.2 : period === 'month' ? 4.3 : period === 'year' ? 52 : 1;
 
-  for (const item of allItems.slice(0, visibleCount)) {
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < visibleCount; i++) {
+    const item = allItems[i];
     let track: HTMLDivElement | undefined;
     const weeklyGoalH = showProjectGoals ? goals[item.id] || 0 : 0;
     if (weeklyGoalH > 0) {
@@ -80,8 +81,9 @@ export function fillBreakdownList(
       track.append(fill);
       track.title = `Target: ${Math.round((targetMin / 60) * 10) / 10}h (${pct}%)`;
     }
-    listEl.append(createMetricRow(item.label, item.color, item.totalMin, item.pctOfTotal, track));
+    frag.append(createMetricRow(item.label, item.color, item.totalMin, item.pctOfTotal, track));
   }
+  listEl.replaceChildren(frag);
 }
 
 export function fillFocusRatioList(
@@ -89,7 +91,6 @@ export function fillFocusRatioList(
   fr: AnalyticsResult['charts']['focusRatio'],
   theme: ChartTheme,
 ): void {
-  list.replaceChildren();
   const totalMin = fr.deepWorkMin + fr.shallowWorkMin + fr.breakMin + fr.idleMin;
   const rows: ReadonlyArray<[string, number, string]> = [
     ['Deep Work', fr.deepWorkMin, theme.success],
@@ -97,20 +98,23 @@ export function fillFocusRatioList(
     ['Breaks', fr.breakMin, theme.warning],
     ['Idle', fr.idleMin, '#9ca3af'],
   ];
+  const frag = document.createDocumentFragment();
   for (const [label, mins, color] of rows) {
     const pct = totalMin > 0 ? Math.round((mins / totalMin) * 100) : 0;
-    list.append(createMetricRow(label, color, mins, pct));
+    frag.append(createMetricRow(label, color, mins, pct));
   }
+  list.replaceChildren(frag);
 }
 
 export function renderBreakdownCard(
-  host: HTMLElement,
+  host: HTMLElement | DocumentFragment,
   snapshot: HostSnapshot,
   res: AnalyticsResult,
   theme: ChartTheme,
   chartAdapter: ChartAdapter,
   mountedChartMap: Map<string, ChartHandle<any>>,
   onChangeGroupBy: (mode: GroupByMode) => void,
+  pendingMounts?: Array<() => void>,
 ): void {
   const card = el('div', 'card ti-span-6');
   const head = el('div', 'ti-card-head');
@@ -144,7 +148,11 @@ export function renderBreakdownCard(
   } else {
     const layout = el('div', 'ti-breakdown-layout');
     const donutBox = el('div', 'ti-breakdown-donut');
-    mountedChartMap.set('breakdownDonut', chartAdapter.mountBreakdownDonut(donutBox, res.charts.topTasks, theme));
+    const mountDonut = () => {
+      mountedChartMap.set('breakdownDonut', chartAdapter.mountBreakdownDonut(donutBox, res.charts.topTasks, theme));
+    };
+    if (pendingMounts) pendingMounts.push(mountDonut);
+    else mountDonut();
 
     const rightWrap = el('div', 'stack');
     const list = el('ul', 'ti-breakdown-list');

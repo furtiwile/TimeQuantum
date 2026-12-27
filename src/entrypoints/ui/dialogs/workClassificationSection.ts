@@ -32,6 +32,13 @@ interface ChipGroupConfig {
   collectItems: (snap: HostSnapshot) => ChipItem[];
 }
 
+function sortByTitle(items: ChipItem[]): ChipItem[] {
+  return items
+    .map((item) => ({ item, lower: item.title.toLowerCase() }))
+    .sort((a, b) => (a.lower < b.lower ? -1 : a.lower > b.lower ? 1 : 0))
+    .map((entry) => entry.item);
+}
+
 /** Syncs Work Classification toggles, summary boxes, and project/tag assignment chips. */
 export function wireWorkClassificationSection({
   getSnapshot,
@@ -84,6 +91,7 @@ export function wireWorkClassificationSection({
       return;
     }
 
+    const chipsFrag = document.createDocumentFragment();
     for (const item of items) {
       const state: 'unassigned' | 'working' | 'non_working' = workingSet.has(item.id)
         ? 'working'
@@ -130,8 +138,9 @@ export function wireWorkClassificationSection({
         onChange();
         void onSavePrefs();
       });
-      chipsHost.append(chip);
+      chipsFrag.append(chip);
     }
+    chipsHost.replaceChildren(chipsFrag);
   };
 
   const projectGroup: ChipGroupConfig = {
@@ -149,7 +158,7 @@ export function wireWorkClassificationSection({
       for (const p of spData?.projects || []) {
         map.set(p.id, { id: p.id, title: p.title || p.id, color: p.theme?.primary });
       }
-      return Array.from(map.values()).sort((a, b) => a.title.localeCompare(b.title));
+      return sortByTitle(Array.from(map.values()));
     },
   };
 
@@ -168,7 +177,7 @@ export function wireWorkClassificationSection({
       for (const t of spData?.tags || []) {
         map.set(t.id, { id: t.id, title: t.title || t.id, color: (t as { color?: string }).color });
       }
-      return Array.from(map.values()).sort((a, b) => a.title.localeCompare(b.title));
+      return sortByTitle(Array.from(map.values()));
     },
   };
 

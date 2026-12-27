@@ -100,4 +100,18 @@ test('serializeNotesPlain, partitionNotesByAge, and estimateNotesStorage handle 
   assert.equal(estOff.archiveBytes, 0);
   assert.equal(estAlways.recentBytes, 0);
   assert.ok(estAlways.totalBytes < estOff.totalBytes);
+
+  // Precomputed lastSeenByTask yields identical partitioning across presets
+  const precomputed = new Map<string, number>([
+    ['recent', nowSec - 2 * 86400],
+    ['old', nowSec - 10 * 86400],
+  ]);
+  assert.deepEqual(
+    partitionNotesByAge(notes, sessions, 'after_days', 7, nowSec, precomputed),
+    split,
+  );
+  assert.deepEqual(
+    partitionNotesByAge(notes, sessions, 'always', 7, nowSec, precomputed),
+    always,
+  );
 });

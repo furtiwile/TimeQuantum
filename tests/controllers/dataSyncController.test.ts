@@ -231,3 +231,74 @@ test('dataSyncController subscribeDataChanged honors liveUiRefresh, open dialog 
     else (globalThis as { document?: unknown }).document = origDoc;
   }
 });
+
+test('dataSyncController uses 60s throttle when window is unfocused even on live today', async () => {
+  const ui = createUiStore();
+  let dataChangedCb: (() => void) | null = null;
+  let scheduledDelay = -1;
+  const origSetTimeout = globalThis.setTimeout;
+  const origDoc = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = { hidden: false, hasFocus: () => true, getElementById: () => null };
+  (globalThis as { setTimeout: unknown }).setTimeout = (fn: () => void, ms?: number) => {
+    scheduledDelay = ms ?? 0;
+    return origSetTimeout(fn, 100_000);
+  };
+
+  try {
+    const api = {
+      Hooks: { DATA_CHANGED: 'DATA_CHANGED' },
+      registerHook: (hook: string, cb: () => void) => {
+        if (hook === 'DATA_CHANGED') dataChangedCb = cb;
+      },
+      isWindowFocused: () => false,
+      getTasks: async () => [],
+      getArchivedTasks: async () => [],
+      getAllProjects: async () => [],
+      getAllTags: async () => [],
+      getAppState: async () => ({}),
+    } as unknown as PluginAPIType;
+
+    const ctrl = createDataSyncController({
+      pluginApi: api,
+      store: ui,
+      isDemoMode: true,
+      onDataApplied: () => {},
+      onLiveTick: () => {},
+      sendMessage: async <T>(msg: HostMessage) => {
+        if (msg.type === 'getDemoSpData') return { tasks: [], archivedTasks: [], projects: [], tags: [] } as T;
+        return makeSnap() as T;
+      },
+    });
+    ui.setSnapshot(
+      makeSnap({
+        store: makeStore([], {
+          activeSession: {
+            taskId: 't1',
+            taskTitle: 'Live',
+            projectId: 'p1',
+            projectTitle: 'Alpha',
+            startMs: Date.now() - 60_000,
+            startTimeSpentMs: 0,
+            lastHeartbeatMs: Date.now(),
+            dayKey: '2026-12-21',
+          },
+        }),
+        prefs: { ...DEFAULT_PREFS, activeTab: 'today', toggles: { ...DEFAULT_TOGGLES } },
+        powerPrefs: { ...createPowerPreset('full', false), liveUiRefresh: true },
+      }),
+    );
+    ui.setAnchorDay('2026-12-21');
+    ctrl.subscribeDataChanged();
+
+    // First event runs immediately (elapsed >= throttle), second schedules at 60s (unfocused)
+    dataChangedCb!();
+    await new Promise((r) => origSetTimeout(r, 0));
+    dataChangedCb!();
+    assert.ok(scheduledDelay > 50_000 && scheduledDelay <= 60_000, `Expected ~60s delay, got ${scheduledDelay}`);
+    ctrl.clearTimers();
+  } finally {
+    (globalThis as { setTimeout: unknown }).setTimeout = origSetTimeout;
+    if (origDoc === undefined) delete (globalThis as { document?: unknown }).document;
+    else (globalThis as { document?: unknown }).document = origDoc;
+  }
+});

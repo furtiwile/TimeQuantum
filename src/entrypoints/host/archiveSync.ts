@@ -6,7 +6,7 @@ import {
   parseYearlyArchive,
 } from '../../application/storage/yearlyArchive';
 import { applyRetentionRollup } from '../../application/storage/retentionService';
-import { HostRuntime, invalidateMergedStore } from './hostState';
+import { HostRuntime, invalidateMergedStore, runSelfPersist } from './hostState';
 
 /**
  * Moves expired sessions and telemetry into compressed `ti:archive:<deviceId>:<YYYY>` keys,
@@ -38,7 +38,7 @@ export async function archiveExpiredOwnData(rt: HostRuntime, nowMs: number): Pro
     const payload = compressYearlyArchive(merged);
     let yearFailed = false;
     rt.saveQueue = rt.saveQueue
-      .then(() => rt.api.persistDataSynced(payload, key))
+      .then(() => runSelfPersist(rt, () => rt.api.persistDataSynced(payload, key)))
       .catch((err) => {
         yearFailed = true;
         rt.logger.warn(`yearly archive persist failed (${year}):`, err);

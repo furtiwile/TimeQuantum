@@ -44,6 +44,31 @@ function combineLogicalDayAndTime(dayKey: string, hhmm: string, startOfNextDayDi
   return Math.floor(dt.getTime() / 1000);
 }
 
+interface ActivitySuggestion {
+  taskId: string;
+  title: string;
+  titleLower: string;
+  projectId: string;
+  projectName: string;
+  projectLower: string;
+  note: string;
+}
+
+interface SuggestionsCacheEntry {
+  tasksRef: SpDataInput['tasks'] | undefined;
+  tasksLen: number;
+  archivedRef: SpDataInput['archivedTasks'] | undefined;
+  archivedLen: number;
+  taskTitlesRef: Record<string, string> | undefined;
+  taskNotesRef: Record<string, string> | undefined;
+  projectTitlesRef: Record<string, string> | undefined;
+  projectsRef: SpDataInput['projects'] | undefined;
+  projectsLen: number;
+  byTitle: Map<string, ActivitySuggestion>;
+  sorted: ActivitySuggestion[];
+}
+
+let cachedSuggestions: SuggestionsCacheEntry | null = null;
 let entryDateField: DialogDateField | null = null;
 let entryProjectSelect: CustomSelectController | null = null;
 let entryStartPicker: TimePickerController | null = null;
@@ -89,53 +114,91 @@ export function openActivityEditorDialog(opts: ActivityEditorOptions): void {
   const gapList = $('tiGapPills');
 
   const projMap = new Map((opts.spData?.projects || []).map((p) => [p.id, p]));
-  interface ActivitySuggestion {
-    taskId: string;
-    title: string;
-    projectId: string;
-    projectName: string;
-    note: string;
-  }
-  const suggestionsByTitle = new Map<string, ActivitySuggestion>();
-  const addSuggestion = (taskId: string, title: string, projectId: string, note: string) => {
-    const clean = title.trim();
-    if (!clean) return;
-    const key = clean.toLowerCase();
-    if (!suggestionsByTitle.has(key)) {
-      const p = projectId ? projMap.get(projectId) : undefined;
-      suggestionsByTitle.set(key, {
-        taskId,
-        title: clean,
-        projectId,
-        projectName: p?.title || opts.snapshot.store.projectTitles?.[projectId] || '',
-        note,
-      });
+  const tasksRef = opts.spData?.tasks;
+  const archivedRef = opts.spData?.archivedTasks;
+  const taskTitlesRef = opts.snapshot.store.taskTitles;
+  const taskNotesRef = opts.snapshot.store.taskNotes;
+  const projectTitlesRef = opts.snapshot.store.projectTitles;
+  const projectsRef = opts.spData?.projects;
+  const tasksLen = tasksRef?.length ?? 0;
+  const archivedLen = archivedRef?.length ?? 0;
+  const projectsLen = projectsRef?.length ?? 0;
+
+  if (
+    !cachedSuggestions ||
+    cachedSuggestions.tasksRef !== tasksRef ||
+    cachedSuggestions.tasksLen !== tasksLen ||
+    cachedSuggestions.archivedRef !== archivedRef ||
+    cachedSuggestions.archivedLen !== archivedLen ||
+    cachedSuggestions.taskTitlesRef !== taskTitlesRef ||
+    cachedSuggestions.taskNotesRef !== taskNotesRef ||
+    cachedSuggestions.projectTitlesRef !== projectTitlesRef ||
+    cachedSuggestions.projectsRef !== projectsRef ||
+    cachedSuggestions.projectsLen !== projectsLen
+  ) {
+    const byTitle = new Map<string, ActivitySuggestion>();
+    const addSuggestion = (taskId: string, title: string, projectId: string, note: string) => {
+      const clean = title.trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!byTitle.has(key)) {
+        const p = projectId ? projMap.get(projectId) : undefined;
+        const projectName = p?.title || projectTitlesRef?.[projectId] || '';
+        byTitle.set(key, {
+          taskId,
+          title: clean,
+          titleLower: key,
+          projectId,
+          projectName,
+          projectLower: projectName.toLowerCase(),
+          note,
+        });
+      }
+    };
+    for (const t of tasksRef || []) {
+      addSuggestion(t.id, t.title || '', t.projectId || '', t.notes || '');
     }
-  };
-  for (const t of opts.spData?.tasks || []) {
-    addSuggestion(t.id, t.title || '', t.projectId || '', t.notes || '');
+    for (const t of archivedRef || []) {
+      addSuggestion(t.id, t.title || '', t.projectId || '', t.notes || '');
+    }
+    for (const [id, title] of Object.entries(taskTitlesRef || {})) {
+      addSuggestion(id, title, '', taskNotesRef?.[id] || '');
+    }
+    const sorted = Array.from(byTitle.values()).sort((a, b) =>
+      a.titleLower < b.titleLower ? -1 : a.titleLower > b.titleLower ? 1 : 0,
+    );
+    cachedSuggestions = {
+      tasksRef,
+      tasksLen,
+      archivedRef,
+      archivedLen,
+      taskTitlesRef,
+      taskNotesRef,
+      projectTitlesRef,
+      projectsRef,
+      projectsLen,
+      byTitle,
+      sorted,
+    };
   }
-  for (const t of opts.spData?.archivedTasks || []) {
-    addSuggestion(t.id, t.title || '', t.projectId || '', t.notes || '');
-  }
-  for (const [id, title] of Object.entries(opts.snapshot.store.taskTitles || {})) {
-    addSuggestion(id, title, '', opts.snapshot.store.taskNotes?.[id] || '');
-  }
-  const sortedSuggestions = Array.from(suggestionsByTitle.values()).sort((a, b) =>
-    a.title.localeCompare(b.title),
-  );
+  const suggestionsByTitle = cachedSuggestions.byTitle;
+  const sortedSuggestions = cachedSuggestions.sorted;
 
   const closeTitleMenu = () => titleMenu.classList.add('hidden');
   const renderTitleMenu = () => {
     const q = titleInput.value.trim().toLowerCase();
-    const matches = sortedSuggestions
-      .filter((s) => !q || s.title.toLowerCase().includes(q) || s.projectName.toLowerCase().includes(q))
-      .slice(0, 40);
+    const matches: ActivitySuggestion[] = [];
+    for (let i = 0; i < sortedSuggestions.length && matches.length < 40; i++) {
+      const s = sortedSuggestions[i];
+      if (!q || s.titleLower.includes(q) || s.projectLower.includes(q)) {
+        matches.push(s);
+      }
+    }
     if (matches.length === 0) {
       closeTitleMenu();
       return;
     }
-    titleMenu.replaceChildren();
+    const frag = document.createDocumentFragment();
     for (const s of matches) {
       const btn = el('button', 'ti-dropdown-option');
       btn.type = 'button';
@@ -158,8 +221,9 @@ export function openActivityEditorDialog(opts: ActivityEditorOptions): void {
         if (s.note && !noteInput.value) noteInput.value = s.note;
         closeTitleMenu();
       });
-      titleMenu.append(btn);
+      frag.append(btn);
     }
+    titleMenu.replaceChildren(frag);
     titleMenu.classList.remove('hidden');
   };
 
@@ -227,7 +291,7 @@ export function openActivityEditorDialog(opts: ActivityEditorOptions): void {
   };
 
   const dayCutoffMs = Math.max(0, opts.snapshot.dayContext.startOfNextDayDiffMs || 0);
-  durPills.replaceChildren();
+  const durFrag = document.createDocumentFragment();
   for (const [mins, label] of QUICK_DURATIONS_MIN) {
     const btn = el('button', 'ti-dur-pill', label);
     btn.type = 'button';
@@ -238,12 +302,13 @@ export function openActivityEditorDialog(opts: ActivityEditorOptions): void {
       const startSec = combineLogicalDayAndTime(dayKey, startVal, dayCutoffMs);
       endPicker.setValue(formatClockTime(startSec + mins * 60));
     });
-    durPills.append(btn);
+    durFrag.append(btn);
   }
+  durPills.replaceChildren(durFrag);
 
   const renderSlots = (dayKey: string, autoPick: boolean) => {
-    gapList.replaceChildren();
     if (opts.entry) {
+      gapList.replaceChildren();
       gapSection.classList.add('hidden');
       return;
     }
@@ -254,10 +319,12 @@ export function openActivityEditorDialog(opts: ActivityEditorOptions): void {
       Date.now(),
     );
     if (slots.length === 0) {
+      gapList.replaceChildren();
       gapSection.classList.add('hidden');
       return;
     }
     gapSection.classList.remove('hidden');
+    const slotFrag = document.createDocumentFragment();
     slots.forEach((slot, idx) => {
       const btn = el('button', 'ti-slot-item');
       btn.type = 'button';
@@ -273,8 +340,9 @@ export function openActivityEditorDialog(opts: ActivityEditorOptions): void {
         startPicker.setValue(formatClockTime(slot.startSec));
         endPicker.setValue(formatClockTime(slot.endSec));
       });
-      gapList.append(btn);
+      slotFrag.append(btn);
     });
+    gapList.replaceChildren(slotFrag);
     if (autoPick) {
       startPicker.setValue(formatClockTime(slots[0].startSec));
       endPicker.setValue(formatClockTime(slots[0].endSec));

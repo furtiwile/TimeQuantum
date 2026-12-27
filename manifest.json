@@ -25,6 +25,7 @@
     "listSyncedDataKeys",
     "getSecret",
     "setSecret",
+    "setCounter",
     "downloadFile",
     "registerHook",
     "registerHeaderButton",
@@ -40,6 +41,9 @@
     "action",
     "persistedDataChanged",
     "dayChange",
-    "dataChanged"
+    "dataChanged",
+    "taskComplete",
+    "taskDelete",
+    "taskUpdate"
   ]
 }

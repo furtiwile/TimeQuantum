@@ -18,7 +18,12 @@ import {
   sanitizeStringArray,
   sanitizeStringArrayMap,
   sanitizeStringMap,
+  sanitizeSummariesByDevice,
+  sanitizeSummariesMap,
+  createEmptyDeviceBlob,
 } from '../../src/domain/config';
+import { parseBackupJson } from '../../src/application/storage/exportService';
+import { mergeBackupIntoBlob } from '../../src/application/storage/backupService';
 
 test('normalizeConfig clamps ranges and applies defaults', () => {
   assert.deepEqual(normalizeConfig(null), DEFAULT_CONFIG);
@@ -235,4 +240,76 @@ test('hashString64 and hashValue64 distinguish values deterministically without 
   assert.notEqual(hashValue64(1), hashValue64('1'));
   assert.notEqual(hashValue64(null), hashValue64(undefined));
   assert.notEqual(hashValue64([1, 2]), hashValue64([2, 1]));
+});
+
+test('array-shaped maps are rejected safely, summary sanitizers filter invalid entries, and mergeBackupIntoBlob counts addedSessions accurately with tombstones', () => {
+  assert.deepEqual(sanitizeStringMap(['a', 'b']), {});
+  assert.deepEqual(sanitizeStringArrayMap([['a']]), {});
+  assert.deepEqual(sanitizeNumberMap([1, 2]), {});
+  assert.deepEqual(sanitizePendingRecurring([]), {});
+  assert.deepEqual(sanitizeSummariesMap(['bad']), {});
+  assert.deepEqual(sanitizeSummariesByDevice(['bad']), {});
+
+  const blobFromArrays = parseDeviceBlob(
+    JSON.stringify({
+      deviceId: 'dArr',
+      sessions: [],
+      taskTitles: ['oops'],
+      taskTags: ['oops'],
+      dailyGoals: [120],
+      pendingRecurring: ['oops'],
+      habits: ['oops'],
+      summaries: ['oops'],
+    }),
+    'fb',
+  );
+  assert.deepEqual(blobFromArrays.taskTitles, {});
+  assert.deepEqual(blobFromArrays.taskTags, {});
+  assert.deepEqual(blobFromArrays.dailyGoals, {});
+  assert.deepEqual(blobFromArrays.pendingRecurring, {});
+  assert.deepEqual(blobFromArrays.habits, {});
+  assert.deepEqual(blobFromArrays.summaries, {});
+
+  const backupFromArrays = parseBackupJson(
+    JSON.stringify({
+      schema: 1,
+      sessions: [],
+      summaries: ['oops'],
+      summariesByDevice: { d1: ['bad'] },
+    }),
+  );
+  assert.deepEqual(backupFromArrays.summaries, {});
+  assert.deepEqual(backupFromArrays.summariesByDevice, {});
+
+  const sums = sanitizeSummariesMap({
+    '2026-01': { month: '2026-01', workSec: 3600, breakSec: -5, byProject: { p1: 3600, bad: NaN }, hourTotalsSec: new Array(24).fill(1) },
+    bad: null,
+  });
+  assert.equal(sums['2026-01'].workSec, 3600);
+  assert.equal(sums['2026-01'].breakSec, 0);
+  assert.deepEqual(sums['2026-01'].byProject, { p1: 3600 });
+  assert.equal(sums.bad, undefined);
+
+  const byDev = sanitizeSummariesByDevice({ d1: sums, d2: [] });
+  assert.equal(byDev.d1['2026-01'].workSec, 3600);
+  assert.equal(byDev.d2, undefined);
+
+  // Tombstoned existing session must NOT mask a newly imported session in addedSessions
+  const target = createEmptyDeviceBlob('dev1');
+  target.sessions = [
+    [1000, 600, 'tTomb', 'p1', 0],
+    [2000, 600, 'tKeep', 'p1', 0],
+  ];
+  target.deletedSessionKeys = ['1000:600:tTomb:0'];
+  const res = mergeBackupIntoBlob(target, {
+    schema: 1,
+    exportedAt: '2026-12-27T00:00:00.000Z',
+    pluginVersion: '0.2.1',
+    sessions: [[3000, 900, 'tNew', 'p1', 0]],
+    summaries: {},
+    taskTitles: {},
+    projectTitles: {},
+  });
+  assert.equal(res.addedSessions, 1);
+  assert.equal(target.sessions.length, 2);
 });

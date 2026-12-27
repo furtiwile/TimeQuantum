@@ -30,7 +30,7 @@ export function classifyTaskWorkStatus(
     return fallback;
   }
 
-  const cacheKey = ctx.statusCache ? `${taskId}\0${projectId}` : '';
+  const cacheKey = ctx.statusCache ? (projectId === '' ? taskId : `${taskId}\0${projectId}`) : '';
   if (ctx.statusCache) {
     const cached = ctx.statusCache.get(cacheKey);
     if (cached !== undefined) return cached;

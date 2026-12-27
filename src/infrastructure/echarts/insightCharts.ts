@@ -174,7 +174,8 @@ export function buildFocusRatioOption(data: FocusRatioData, theme: ChartTheme): 
 
 export function buildBreakdownDonutOption(data: TopTasksData, theme: ChartTheme): echarts.EChartsCoreOption {
   const top = data.items.slice(0, 6);
-  const restMin = data.items.slice(6).reduce((sum, x) => sum + x.totalMin, 0);
+  let restMin = 0;
+  for (let i = 6; i < data.items.length; i++) restMin += data.items[i].totalMin;
   const slices: DonutSlice[] = top.map((x) => ({
     name: x.label,
     value: x.totalMin,

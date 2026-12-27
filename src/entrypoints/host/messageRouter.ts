@@ -16,7 +16,14 @@ import { writeLocalMeta } from '../../infrastructure/syncedStorage';
 import { detectMobileRuntime } from './deviceEnv';
 import { syncHeartbeatTimer } from './heartbeat';
 import { registerActionHookIfNeeded, registerTaskEventHooksIfNeeded } from './hooks';
-import { combinedOwnNotes, currentNotesStorageInfo, enqueuePersistOwnBlob, HostRuntime, invalidateMergedStore } from './hostState';
+import {
+  combinedOwnNotes,
+  currentNotesStorageInfo,
+  enqueuePersistOwnBlob,
+  HostRuntime,
+  invalidateMergedStore,
+  runSelfPersist,
+} from './hostState';
 import { buildHostSnapshot, syncHabitsSnapshot } from './maintenance';
 import { enqueuePersistArchiveNotes, enqueuePersistRecentNotes, ensureNotesLoaded, runNotesRollup } from './notesSync';
 
@@ -40,7 +47,7 @@ export function registerMessageRouter(rt: HostRuntime): void {
 
       case 'savePrefs':
         rt.prefs = normalizePrefs(msg.prefs);
-        await rt.api.persistDataSynced(JSON.stringify(rt.prefs), STORAGE_KEYS.PREFS_KEY);
+        await runSelfPersist(rt, () => rt.api.persistDataSynced(JSON.stringify(rt.prefs), STORAGE_KEYS.PREFS_KEY));
         return { ok: true, prefs: rt.prefs };
 
       case 'saveDevicePowerPrefs': {
@@ -73,7 +80,7 @@ export function registerMessageRouter(rt: HostRuntime): void {
         }
         if (msg.restorePrefs && msg.payload.prefs) {
           rt.prefs = normalizePrefs(msg.payload.prefs);
-          await rt.api.persistDataSynced(JSON.stringify(rt.prefs), STORAGE_KEYS.PREFS_KEY);
+          await runSelfPersist(rt, () => rt.api.persistDataSynced(JSON.stringify(rt.prefs), STORAGE_KEYS.PREFS_KEY));
         }
         await enqueuePersistOwnBlob(rt, true);
         if (notesChanged) await runNotesRollup(rt, true);
@@ -208,7 +215,7 @@ export function registerMessageRouter(rt: HostRuntime): void {
           notesCompressionMode: msg.mode,
           notesCompressionDays: msg.days,
         });
-        await rt.api.persistDataSynced(JSON.stringify(rt.prefs), STORAGE_KEYS.PREFS_KEY);
+        await runSelfPersist(rt, () => rt.api.persistDataSynced(JSON.stringify(rt.prefs), STORAGE_KEYS.PREFS_KEY));
         await runNotesRollup(rt, true);
         return { ok: true, snapshot: await buildHostSnapshot(rt) };
       }

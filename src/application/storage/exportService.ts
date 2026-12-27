@@ -15,6 +15,8 @@ import {
   sanitizeRescheduleTuples,
   sanitizeStringArray,
   sanitizeStringMap,
+  sanitizeSummariesByDevice,
+  sanitizeSummariesMap,
 } from '../../domain/config';
 import { formatDayKey, formatIsoLocalTimestamp } from '../../domain/time';
 
@@ -92,9 +94,9 @@ export function parseBackupJson(raw: string): BackupPayload {
     exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : new Date().toISOString(),
     pluginVersion: typeof parsed.pluginVersion === 'string' ? parsed.pluginVersion : 'unknown',
     sessions: parsed.sessions.filter(isValidSessionTuple),
-    summaries: parsed.summaries && typeof parsed.summaries === 'object' ? parsed.summaries : {},
-    ...(parsed.summariesByDevice && typeof parsed.summariesByDevice === 'object'
-      ? { summariesByDevice: parsed.summariesByDevice }
+    summaries: sanitizeSummariesMap(parsed.summaries),
+    ...(parsed.summariesByDevice && typeof parsed.summariesByDevice === 'object' && !Array.isArray(parsed.summariesByDevice)
+      ? { summariesByDevice: sanitizeSummariesByDevice(parsed.summariesByDevice) }
       : {}),
     ...(parsed.prefs && typeof parsed.prefs === 'object' ? { prefs: normalizePrefs(parsed.prefs) } : {}),
     taskTitles: sanitizeStringMap(parsed.taskTitles),
@@ -130,7 +132,14 @@ export function buildSessionsCsv(
   const header = ['date', 'start', 'end', 'duration_min', 'task_id', 'task', 'project_id', 'project', 'kind'];
   const rows: string[] = [header.join(',')];
 
-  const sorted = [...sessions].sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
+  let isSorted = true;
+  for (let i = 1; i < sessions.length; i++) {
+    if (sessions[i][SESSION_IDX.START_SEC] < sessions[i - 1][SESSION_IDX.START_SEC]) {
+      isSorted = false;
+      break;
+    }
+  }
+  const sorted = isSorted ? sessions : [...sessions].sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
   for (const [startSec, durSec, taskId, projId, kind] of sorted) {
     const startMs = startSec * 1000;
     const endMs = (startSec + durSec) * 1000;
