@@ -48,6 +48,9 @@ export function populateFilterSelects(snapshot: HostSnapshot, spData: SpDataInpu
   document.querySelectorAll<HTMLButtonElement>('[data-filter-group]').forEach((btn) => {
     btn.setAttribute('aria-pressed', String(btn.dataset.filterGroup === prefs.groupBy));
   });
+  document.querySelectorAll<HTMLButtonElement>('[data-filter-work-mode]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.filterWorkMode === (prefs.selectedWorkMode || 'all')));
+  });
 }
 
 export function effectiveRangePeriod(tab: ViewTab, selectedPeriod: RangePeriod): RangePeriod {
@@ -82,7 +85,9 @@ export function syncToolbarUi(snapshot: HostSnapshot, anchorDay: string): void {
   }
 
   const filterDot = $('tiFilterDot');
+  const workMode = snapshot.prefs.selectedWorkMode || 'all';
   const hasActiveFilter =
+    workMode !== 'all' ||
     snapshot.prefs.selectedProjectId !== 'all' ||
     snapshot.prefs.selectedTagId !== 'all' ||
     snapshot.prefs.groupBy !== 'project';
@@ -90,15 +95,19 @@ export function syncToolbarUi(snapshot: HostSnapshot, anchorDay: string): void {
   document.querySelectorAll<HTMLButtonElement>('[data-filter-group]').forEach((btn) => {
     btn.setAttribute('aria-pressed', String(btn.dataset.filterGroup === snapshot.prefs.groupBy));
   });
+  document.querySelectorAll<HTMLButtonElement>('[data-filter-work-mode]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.filterWorkMode === workMode));
+  });
   $('tiCompareBtn').classList.toggle('hidden', !snapshot.prefs.toggles.showFeatureComparePeriods);
 }
 
 export function stepAnchorDay(tab: ViewTab, anchorDay: string, direction: -1 | 1, selectedPeriod: RangePeriod = 'today'): string {
   const period = effectiveRangePeriod(tab, selectedPeriod);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(anchorDay)) return anchorDay;
   if (period === 'today') return addDays(anchorDay, direction);
   if (period === 'week') return addDays(anchorDay, 7 * direction);
-  if (period === 'year') return `${Number(anchorDay.slice(0, 4)) + direction}-01-01`;
   const [y, m] = anchorDay.split('-').map(Number);
+  if (period === 'year') return `${y + direction}-01-01`;
   const next = new Date(y, m - 1 + direction, 1);
   return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`;
 }
@@ -115,12 +124,16 @@ export function syncTopBarMode(mode: TopBarMode): void {
   }
 }
 
+let stickyTopBarWired = false;
+
 export function wireStickyTopBar(
   getMode: () => TopBarMode,
   isMenuOpen: () => boolean,
 ): void {
+  if (stickyTopBarWired) return;
   const bar = document.querySelector<HTMLElement>('.ti-topbar');
   if (!bar) return;
+  stickyTopBarWired = true;
   let lastY = window.scrollY;
   let ticking = false;
 

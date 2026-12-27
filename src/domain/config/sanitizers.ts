@@ -131,47 +131,67 @@ export function sanitizePendingRecurring(raw: unknown): Record<string, PendingRe
   return out;
 }
 
+export function isValidCompletionTuple(c: unknown): c is CompletionTuple {
+  return (
+    Array.isArray(c) &&
+    c.length >= 6 &&
+    typeof c[0] === 'number' &&
+    Number.isFinite(c[0]) &&
+    typeof c[1] === 'string' &&
+    typeof c[2] === 'string' &&
+    typeof c[3] === 'number' &&
+    Number.isFinite(c[3]) &&
+    typeof c[4] === 'number' &&
+    Number.isFinite(c[4]) &&
+    typeof c[5] === 'number' &&
+    Number.isFinite(c[5])
+  );
+}
+
+export function isValidRescheduleTuple(r: unknown): r is RescheduleTuple {
+  return (
+    Array.isArray(r) &&
+    r.length >= 5 &&
+    typeof r[0] === 'number' &&
+    Number.isFinite(r[0]) &&
+    typeof r[1] === 'string' &&
+    typeof r[2] === 'string' &&
+    typeof r[3] === 'string' &&
+    typeof r[4] === 'string'
+  );
+}
+
+export function isValidRecurringEventTuple(e: unknown): e is RecurringEventTuple {
+  return (
+    Array.isArray(e) &&
+    e.length >= 3 &&
+    typeof e[0] === 'string' &&
+    typeof e[1] === 'string' &&
+    (e[2] === RECURRING_OUTCOME.DONE || e[2] === RECURRING_OUTCOME.SKIPPED || e[2] === RECURRING_OUTCOME.MISSED)
+  );
+}
+
+export function sanitizeCompletionTuples(raw: unknown): CompletionTuple[] {
+  return Array.isArray(raw) ? raw.filter(isValidCompletionTuple) : [];
+}
+
+export function sanitizeRescheduleTuples(raw: unknown): RescheduleTuple[] {
+  return Array.isArray(raw) ? raw.filter(isValidRescheduleTuple) : [];
+}
+
+export function sanitizeRecurringEventTuples(raw: unknown): RecurringEventTuple[] {
+  return Array.isArray(raw) ? raw.filter(isValidRecurringEventTuple) : [];
+}
+
 export function parseDeviceBlob(raw: string | null, fallbackDeviceId: string): DeviceBlob {
   if (!raw) return createEmptyDeviceBlob(fallbackDeviceId);
   try {
     const parsed = JSON.parse(raw) as Partial<DeviceBlob>;
     if (!parsed || typeof parsed !== 'object') return createEmptyDeviceBlob(fallbackDeviceId);
     const sessions = Array.isArray(parsed.sessions) ? parsed.sessions.filter(isValidSessionTuple) : [];
-    const completions: CompletionTuple[] = Array.isArray(parsed.completions)
-      ? parsed.completions.filter(
-          (c): c is CompletionTuple =>
-            Array.isArray(c) &&
-            c.length === 6 &&
-            typeof c[0] === 'number' &&
-            typeof c[1] === 'string' &&
-            typeof c[2] === 'string' &&
-            typeof c[3] === 'number' &&
-            typeof c[4] === 'number' &&
-            typeof c[5] === 'number',
-        )
-      : [];
-    const reschedules: RescheduleTuple[] = Array.isArray(parsed.reschedules)
-      ? parsed.reschedules.filter(
-          (r): r is RescheduleTuple =>
-            Array.isArray(r) &&
-            r.length === 5 &&
-            typeof r[0] === 'number' &&
-            typeof r[1] === 'string' &&
-            typeof r[2] === 'string' &&
-            typeof r[3] === 'string' &&
-            typeof r[4] === 'string',
-        )
-      : [];
-    const recurringEvents: RecurringEventTuple[] = Array.isArray(parsed.recurringEvents)
-      ? parsed.recurringEvents.filter(
-          (e): e is RecurringEventTuple =>
-            Array.isArray(e) &&
-            e.length === 3 &&
-            typeof e[0] === 'string' &&
-            typeof e[1] === 'string' &&
-            (e[2] === RECURRING_OUTCOME.DONE || e[2] === RECURRING_OUTCOME.SKIPPED || e[2] === RECURRING_OUTCOME.MISSED),
-        )
-      : [];
+    const completions = sanitizeCompletionTuples(parsed.completions);
+    const reschedules = sanitizeRescheduleTuples(parsed.reschedules);
+    const recurringEvents = sanitizeRecurringEventTuples(parsed.recurringEvents);
     return {
       schema: 1,
       deviceId: typeof parsed.deviceId === 'string' && parsed.deviceId ? parsed.deviceId : fallbackDeviceId,

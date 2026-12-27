@@ -22,6 +22,12 @@ export function sendHostMessage<T = unknown>(message: HostMessage): Promise<T> {
     }
 
     window.addEventListener('message', handler);
-    window.parent.postMessage({ type: 'PLUGIN_MESSAGE', message, messageId }, '*');
+    try {
+      window.parent.postMessage({ type: 'PLUGIN_MESSAGE', message, messageId }, '*');
+    } catch (err) {
+      clearTimeout(timeout);
+      window.removeEventListener('message', handler);
+      reject(err);
+    }
   });
 }

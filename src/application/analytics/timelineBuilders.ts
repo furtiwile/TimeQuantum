@@ -8,12 +8,14 @@ import type {
   HourHeatmapData,
 } from '../../domain/interfaces';
 import { colorForKey } from '../../domain/config';
-import { formatDayKey, getRangeDays, minuteOfDay } from '../../domain/time';
+import { formatDayKey, getRangeDays, minuteOfDay, toLogicalDate } from '../../domain/time';
+import { rangeTimeBoundsSec, sliceSessionsByTimeRange } from './indexing';
 import {
   LookupContext,
+  classifyTaskWorkStatus,
   matchesFilters,
   resolveGroupBuckets,
-  resolveTaskGroup,
+  resolveProjectId,
 } from './shared';
 import { resolveParentTitle, taskHasNotes } from './workdayBuilders';
 
@@ -24,12 +26,18 @@ export function buildGanttData(
   activeMatches: boolean,
   ctx: LookupContext,
 ): GanttData {
-  const rows =
-    ctx.query.tab === 'month' || ctx.query.tab === 'year'
-      ? getRangeDays('week', ctx.query.anchorDay).current
-      : rangeDays;
+  const isClampedToWeek = ctx.query.tab === 'month' || ctx.query.tab === 'year';
+  const rows = isClampedToWeek
+    ? getRangeDays('week', ctx.query.anchorDay).current
+    : rangeDays;
   const rowByDay = new Map(rows.map((d, i) => [d, i]));
   const diffMs = ctx.query.startOfNextDayDiffMs;
+  const ganttSessions = isClampedToWeek
+    ? (() => {
+        const [minSec, maxSec] = rangeTimeBoundsSec(rows, diffMs);
+        return sliceSessionsByTimeRange(filteredSessions, minSec, maxSec);
+      })()
+    : filteredSessions;
   const offsetMin = Math.round(diffMs / 60000);
   const dayMinBound = offsetMin;
   const dayMaxBound = 1440 + offsetMin;
@@ -49,6 +57,7 @@ export function buildGanttData(
     taskId: string,
     parentTitle?: string,
     hasNotes?: boolean,
+    isNonWork?: boolean,
   ) => {
     const startMin = Math.max(dayMinBound, Math.min(dayMaxBound, minuteOfDay(startMs, dayKey)));
     const endMin = Math.max(dayMinBound, Math.min(dayMaxBound, minuteOfDay(endMs, dayKey)));
@@ -65,23 +74,24 @@ export function buildGanttData(
       label,
       parentTitle,
       hasNotes,
+      isNonWork,
       projectId,
       color,
       taskId,
     });
   };
 
-  for (const [startSec, durSec, taskId, projId, kind] of filteredSessions) {
+  for (const [startSec, durSec, taskId, projId, kind] of ganttSessions) {
     const dKey = formatDayKey(startSec * 1000, diffMs);
     const rowIdx = rowByDay.get(dKey);
     if (rowIdx === undefined) continue;
 
     if (kind === SESSION_KIND.WORK) {
       const title = ctx.allById.get(taskId)?.title || ctx.store.taskTitles[taskId] || '(Deleted task)';
-      const color =
-        ctx.query.groupBy === 'task'
-          ? colorForKey(resolveTaskGroup(taskId, ctx).id)
-          : colorForKey(projId || '__none__', ctx.projectById.get(projId)?.theme?.primary);
+      const effProj = resolveProjectId(taskId, projId, ctx);
+      const isNonWork = classifyTaskWorkStatus(taskId, effProj, ctx) === 'non_working';
+      const primaryBucket = resolveGroupBuckets(taskId, effProj, ctx)[0];
+      const color = primaryBucket ? primaryBucket.color : colorForKey(effProj || '__none__');
       pushClamped(
         dKey,
         rowIdx,
@@ -89,11 +99,12 @@ export function buildGanttData(
         (startSec + durSec) * 1000,
         'work',
         title,
-        projId,
+        effProj,
         color,
         taskId,
         resolveParentTitle(taskId, ctx),
         taskHasNotes(taskId, ctx),
+        isNonWork,
       );
     } else if (kind === SESSION_KIND.IDLE_DISCARDED) {
       pushClamped(dKey, rowIdx, startSec * 1000, (startSec + durSec) * 1000, 'idle', 'Idle (discarded)', projId, '#9ca3af', taskId);
@@ -108,22 +119,27 @@ export function buildGanttData(
 
   const active = ctx.store.activeSession;
   if (active && activeMatches) {
-    const rowIdx = rowByDay.get(ctx.query.anchorDay);
+    const todayStr = formatDayKey(ctx.query.nowMs, diffMs);
+    const rowIdx = rowByDay.get(todayStr);
     if (rowIdx !== undefined) {
       const title = `${active.taskTitle || ctx.allById.get(active.taskId)?.title || 'Active task'} (live)`;
-      const color = colorForKey(active.projectId || '__none__', ctx.projectById.get(active.projectId)?.theme?.primary);
+      const effProj = resolveProjectId(active.taskId, active.projectId, ctx);
+      const isNonWork = classifyTaskWorkStatus(active.taskId, effProj, ctx) === 'non_working';
+      const primaryBucket = resolveGroupBuckets(active.taskId, effProj, ctx)[0];
+      const color = primaryBucket ? primaryBucket.color : colorForKey(effProj || '__none__');
       pushClamped(
-        ctx.query.anchorDay,
+        todayStr,
         rowIdx,
         active.startMs,
         ctx.query.nowMs,
         'live',
         title,
-        active.projectId,
+        effProj,
         color,
         active.taskId,
         resolveParentTitle(active.taskId, ctx),
         taskHasNotes(active.taskId, ctx),
+        isNonWork,
       );
     }
   }
@@ -147,7 +163,14 @@ export function buildGanttData(
     maxMinute = Math.min(dayMaxBound, Math.max(minMinute + Math.max(step, 15), ceiled));
   }
 
-  return { rows, segments, minMinute, maxMinute, isLive: activeMatches };
+  return {
+    rows,
+    segments,
+    minMinute,
+    maxMinute,
+    isLive: activeMatches,
+    nonWorkStyle: ctx.query.nonWorkGanttStyle || 'stripes',
+  };
 }
 
 export function buildDailyBars(
@@ -156,8 +179,11 @@ export function buildDailyBars(
   sortedWork: SessionTuple[],
   sessionWorkByDay: Map<string, number>,
   ctx: LookupContext,
+  workByDay?: Map<string, SessionTuple[]>,
 ): DailyBarsData {
   const seriesMap = new Map<string, DailyBarSeries>();
+  const dayIdxMap = new Map(rangeDays.map((d, i) => [d, i]));
+  const dailyOnlyIdx = new Map<string, number>();
 
   const addMinutes = (dayIdx: number, taskId: string, projectId: string, minutes: number) => {
     for (const b of resolveGroupBuckets(taskId, projectId, ctx)) {
@@ -170,20 +196,46 @@ export function buildDailyBars(
     }
   };
 
-  rangeDays.forEach((day, dayIdx) => {
-    if ((sessionWorkByDay.get(day) || 0) > 0) {
-      for (const s of sortedWork) {
-        if (formatDayKey(s[SESSION_IDX.START_SEC] * 1000, ctx.query.startOfNextDayDiffMs) !== day) continue;
-        addMinutes(dayIdx, s[SESSION_IDX.TASK_ID], s[SESSION_IDX.PROJECT_ID], s[SESSION_IDX.DURATION_SEC] / 60);
+  if (workByDay) {
+    for (const day of rangeDays) {
+      const idx = dayIdxMap.get(day)!;
+      if ((sessionWorkByDay.get(day) || 0) > 0) {
+        for (const s of workByDay.get(day) || []) {
+          addMinutes(idx, s[SESSION_IDX.TASK_ID], s[SESSION_IDX.PROJECT_ID], s[SESSION_IDX.DURATION_SEC] / 60);
+        }
+      } else {
+        dailyOnlyIdx.set(day, idx);
       }
-      return;
     }
-    for (const t of ctx.leafTasks) {
-      const ms = t.timeSpentOnDay?.[day];
-      if (!ms || ms <= 0 || !matchesFilters(t.id, t.projectId || '', ctx)) continue;
-      addMinutes(dayIdx, t.id, t.projectId || '', ms / 60000);
+  } else {
+    for (const s of sortedWork) {
+      const d = formatDayKey(s[SESSION_IDX.START_SEC] * 1000, ctx.query.startOfNextDayDiffMs);
+      const idx = dayIdxMap.get(d);
+      if (idx !== undefined && (sessionWorkByDay.get(d) || 0) > 0) {
+        addMinutes(idx, s[SESSION_IDX.TASK_ID], s[SESSION_IDX.PROJECT_ID], s[SESSION_IDX.DURATION_SEC] / 60);
+      }
     }
-  });
+    for (const day of rangeDays) {
+      if ((sessionWorkByDay.get(day) || 0) <= 0) dailyOnlyIdx.set(day, dayIdxMap.get(day)!);
+    }
+  }
+
+  if (dailyOnlyIdx.size > 0) {
+    const tasks = ctx.matchingLeafTasks ?? ctx.leafTasks;
+    const needFilter = !ctx.matchingLeafTasks;
+    for (let i = 0; i < tasks.length; i++) {
+      const t = tasks[i];
+      const byDay = t.timeSpentOnDay;
+      if (!byDay) continue;
+      if (needFilter && !matchesFilters(t.id, t.projectId || '', ctx)) continue;
+      for (const d in byDay) {
+        const idx = dailyOnlyIdx.get(d);
+        const ms = byDay[d];
+        if (idx === undefined || !ms || ms <= 0) continue;
+        addMinutes(idx, t.id, t.projectId || '', ms / 60000);
+      }
+    }
+  }
 
   const series = Array.from(seriesMap.values()).map((s) => ({
     ...s,
@@ -196,29 +248,47 @@ export function buildDailyBars(
 export function buildHourHeatmap(rangeDays: string[], sortedWork: SessionTuple[], ctx: LookupContext): HourHeatmapData {
   const isGroupedByDow = ctx.query.tab === 'month' || ctx.query.tab === 'year';
   const days = isGroupedByDow ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : rangeDays;
-  const buckets = new Map<string, number>();
+  const dayIdxMap = isGroupedByDow ? null : new Map(days.map((d, i) => [d, i]));
+  const diffMs = ctx.query.startOfNextDayDiffMs;
+  const buckets = new Float64Array(days.length * 24);
   let maxMinutes = 0;
 
-  for (const s of sortedWork) {
-    const dt = new Date(s[SESSION_IDX.START_SEC] * 1000);
-    const hour = dt.getHours();
-    const rowKey = isGroupedByDow
-      ? String((dt.getDay() + 6) % 7)
-      : formatDayKey(s[SESSION_IDX.START_SEC] * 1000, ctx.query.startOfNextDayDiffMs);
-    const k = `${rowKey}|${hour}`;
-    const next = (buckets.get(k) || 0) + s[SESSION_IDX.DURATION_SEC] / 60;
-    buckets.set(k, next);
-    if (next > maxMinutes) maxMinutes = next;
+  for (let i = 0; i < sortedWork.length; i++) {
+    const s = sortedWork[i];
+    let cursorMs = s[SESSION_IDX.START_SEC] * 1000;
+    const endMs = cursorMs + s[SESSION_IDX.DURATION_SEC] * 1000;
+    while (cursorMs < endMs) {
+      const dt = new Date(cursorMs);
+      const hour = dt.getHours();
+      const msUntilNextHour =
+        (59 - dt.getMinutes()) * 60_000 +
+        (59 - dt.getSeconds()) * 1_000 +
+        (1_000 - dt.getMilliseconds());
+      const sliceEnd = Math.min(endMs, cursorMs + msUntilNextHour);
+      const sliceMin = (sliceEnd - cursorMs) / 60_000;
+      if (sliceMin > 0) {
+        const rowIdx = isGroupedByDow
+          ? (toLogicalDate(cursorMs, diffMs).getDay() + 6) % 7
+          : dayIdxMap!.get(formatDayKey(cursorMs, diffMs));
+        if (rowIdx !== undefined) {
+          const idx = rowIdx * 24 + hour;
+          const next = buckets[idx] + sliceMin;
+          buckets[idx] = next;
+          if (next > maxMinutes) maxMinutes = next;
+        }
+      }
+      cursorMs = sliceEnd > cursorMs ? sliceEnd : cursorMs + 3_600_000;
+    }
   }
 
   const cells: Array<[number, number, number]> = [];
-  days.forEach((day, rowIdx) => {
-    const rowKey = isGroupedByDow ? String(rowIdx) : day;
+  for (let rowIdx = 0; rowIdx < days.length; rowIdx++) {
+    const base = rowIdx * 24;
     for (let hour = 0; hour < 24; hour++) {
-      const val = Math.round(buckets.get(`${rowKey}|${hour}`) || 0);
+      const val = Math.round(buckets[base + hour]);
       if (val > 0) cells.push([hour, rowIdx, val]);
     }
-  });
+  }
 
   return {
     days,

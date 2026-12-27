@@ -1,0 +1,61 @@
+import type { HostSnapshot } from '../../../../domain/types';
+import type { SpDataInput } from '../../../../domain/interfaces';
+import { colorForKey } from '../../../../domain/config';
+import { $, el } from '../../core/dom';
+
+export interface GoalsTabDeps {
+  snap: HostSnapshot;
+  getSnapshot: () => HostSnapshot | null;
+  spData: SpDataInput | null;
+  onChange: () => void;
+  onSavePrefs: () => Promise<void>;
+}
+
+export function renderGoalsTab({
+  snap,
+  getSnapshot,
+  spData,
+  onChange,
+  onSavePrefs,
+}: GoalsTabDeps): void {
+  const goalsHost = $('tiProjectGoalsList');
+  goalsHost.replaceChildren();
+  const projects = spData?.projects || [];
+  if (projects.length === 0) {
+    const empty = el('div', 'ti-setting-row');
+    empty.append(el('span', 'text-muted text-sm', 'No projects found yet. Create projects in Super Productivity to set weekly targets.'));
+    goalsHost.append(empty);
+    return;
+  }
+
+  for (const p of projects) {
+    const row = el('div', 'ti-setting-row');
+    const nameWrap = el('span', 'ti-goal-name');
+    const dot = el('span', 'ti-breakdown-dot');
+    dot.style.background = colorForKey(p.id, p.theme?.primary);
+    nameWrap.append(dot, el('span', '', p.title || p.id));
+
+    const inputWrap = el('span', 'ti-goal-input-wrap');
+    const input = el('input');
+    input.type = 'number';
+    input.min = '0';
+    input.max = '168';
+    input.step = '0.5';
+    input.placeholder = '0';
+    input.style.width = '76px';
+    input.value = snap.prefs.projectWeeklyGoals?.[p.id] ? String(snap.prefs.projectWeeklyGoals[p.id]) : '';
+    input.onchange = () => {
+      const cur = getSnapshot();
+      if (!cur) return;
+      const val = Number(input.value);
+      if (!cur.prefs.projectWeeklyGoals) cur.prefs.projectWeeklyGoals = {};
+      if (Number.isFinite(val) && val > 0) cur.prefs.projectWeeklyGoals[p.id] = val;
+      else delete cur.prefs.projectWeeklyGoals[p.id];
+      onChange();
+      void onSavePrefs();
+    };
+    inputWrap.append(input, el('span', '', 'h / wk'));
+    row.append(nameWrap, inputWrap);
+    goalsHost.append(row);
+  }
+}

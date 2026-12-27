@@ -21,7 +21,8 @@ export function buildHabitsTrendOption(data: HabitAnalyticsData, theme: ChartThe
       ...baseTooltip(theme),
       trigger: 'axis',
       formatter: (params: Array<{ dataIndex?: number }>) => {
-        const b = data.trendBuckets[params[0]?.dataIndex ?? 0];
+        const idx = params[0]?.dataIndex;
+        const b = typeof idx === 'number' ? data.trendBuckets[idx] : undefined;
         if (!b) return '';
         return `<strong>${escapeHtml(b.label)}</strong><br/>${b.activeEntries} check-in${b.activeEntries === 1 ? '' : 's'}`;
       },
@@ -120,7 +121,8 @@ export function buildTagTrendOption(data: TagTrendData, theme: ChartTheme): echa
 
 export function buildRescheduleOption(data: RescheduleRecurringData, theme: ChartTheme): echarts.EChartsCoreOption {
   const hasRec = data.recurringItems.length > 0;
-  const labels = hasRec ? data.recurringItems.slice(0, 10).map((r) => r.title) : data.rescheduleByDay.days.map(formatShortDate);
+  const topRec = hasRec ? data.recurringItems.slice(0, 10) : [];
+  const labels = hasRec ? topRec.map((r) => r.title) : data.rescheduleByDay.days.map(formatShortDate);
   return {
     animationDuration: 200,
     textStyle: { fontFamily: theme.fontFamily, color: theme.text },
@@ -131,9 +133,9 @@ export function buildRescheduleOption(data: RescheduleRecurringData, theme: Char
     yAxis: { type: 'value', minInterval: 1, axisLabel: { color: theme.textMuted }, splitLine: { lineStyle: { color: theme.divider } } },
     series: hasRec
       ? [
-          { name: 'Completed', type: 'bar', stack: 'rec', barMaxWidth: 24, data: data.recurringItems.slice(0, 10).map((r) => r.done), itemStyle: { color: theme.success } },
-          { name: "Skipped (Won't do)", type: 'bar', stack: 'rec', barMaxWidth: 24, data: data.recurringItems.slice(0, 10).map((r) => r.skipped), itemStyle: { color: theme.warning } },
-          { name: 'Missed', type: 'bar', stack: 'rec', barMaxWidth: 24, data: data.recurringItems.slice(0, 10).map((r) => r.missed), itemStyle: { color: theme.danger } },
+          { name: 'Completed', type: 'bar', stack: 'rec', barMaxWidth: 24, data: topRec.map((r) => r.done), itemStyle: { color: theme.success } },
+          { name: "Skipped (Won't do)", type: 'bar', stack: 'rec', barMaxWidth: 24, data: topRec.map((r) => r.skipped), itemStyle: { color: theme.warning } },
+          { name: 'Missed', type: 'bar', stack: 'rec', barMaxWidth: 24, data: topRec.map((r) => r.missed), itemStyle: { color: theme.danger } },
         ]
       : [{ name: 'Reschedules', type: 'bar', barMaxWidth: 24, data: data.rescheduleByDay.counts, itemStyle: { color: theme.warning, borderRadius: [4, 4, 0, 0] } }],
   };
@@ -153,10 +155,13 @@ export function buildGoalHistoryOption(data: GoalHistoryData, theme: ChartTheme)
         name: 'Tracked',
         type: 'bar',
         barMaxWidth: 24,
-        data: data.actualMin.map((v, i) => ({
-          value: v,
-          itemStyle: { color: v >= data.goalMin[i] && data.goalMin[i] > 0 ? theme.success : theme.primary, borderRadius: [4, 4, 0, 0] },
-        })),
+        data: data.actualMin.map((v, i) => {
+          const goal = data.goalMin[i] ?? 0;
+          return {
+            value: v,
+            itemStyle: { color: v >= goal && goal > 0 ? theme.success : theme.primary, borderRadius: [4, 4, 0, 0] },
+          };
+        }),
       },
       { name: 'Target (that day)', type: 'line', step: 'middle', symbol: 'none', data: data.goalMin, lineStyle: { color: theme.warning, type: 'dashed', width: 2 } },
     ],

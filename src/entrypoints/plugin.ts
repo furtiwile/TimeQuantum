@@ -13,7 +13,8 @@ import {
   refreshPrefs,
   refreshProjectTitles,
 } from './host/hostState';
-import { applyLocalCheckpointIfNewer, detectMobileRuntime, syncHeartbeatTimer } from './host/heartbeat';
+import { detectMobileRuntime } from './host/deviceEnv';
+import { applyLocalCheckpointIfNewer, syncHeartbeatTimer } from './host/heartbeat';
 import { registerActionHookIfNeeded, registerCoreHooks, registerTaskEventHooksIfNeeded } from './host/hooks';
 import { runMaintenance } from './host/maintenance';
 import { registerMessageRouter } from './host/messageRouter';
@@ -22,6 +23,11 @@ declare const PluginAPI: PluginAPIType;
 
 const logger = createPluginLogger('TimeQuantum', PluginAPI.log?.warn?.bind(PluginAPI.log));
 const rt = createHostRuntime(PluginAPI, logger);
+
+let resolveReady: (() => void) | null = null;
+rt.initPromise = new Promise<void>((resolve) => {
+  resolveReady = resolve;
+});
 
 PluginAPI.registerHeaderButton({
   label: 'TimeQuantum',
@@ -51,7 +57,9 @@ async function init(): Promise<void> {
 
   await Promise.all([refreshConfig(rt), refreshDayContext(rt), refreshProjectTitles(rt), refreshPrefs(rt)]);
   rt.deviceId = await getOrCreateDeviceId(PluginAPI);
-  rt.ownBlob = parseDeviceBlob(await PluginAPI.loadSyncedData(ownBlobKey(rt)), rt.deviceId);
+  const rawOwnBlob = await PluginAPI.loadSyncedData(ownBlobKey(rt));
+  rt.ownBlob = parseDeviceBlob(rawOwnBlob, rt.deviceId);
+  rt.lastPersistedBlobStr = rawOwnBlob || '';
 
   let needsSave = false;
   if (rt.ownBlob.activeSession) {
@@ -78,11 +86,16 @@ async function init(): Promise<void> {
   }
 }
 
+const startInit = () =>
+  init()
+    .catch((err) => logger.warn('init failed:', err))
+    .finally(() => {
+      resolveReady?.();
+      resolveReady = null;
+    });
+
 if (typeof PluginAPI.onReady === 'function') {
-  PluginAPI.onReady(() => {
-    rt.initPromise = init();
-    return rt.initPromise;
-  });
+  PluginAPI.onReady(startInit);
 } else {
-  rt.initPromise = init();
+  void startInit();
 }

@@ -3,10 +3,7 @@ import { touchHeartbeat } from '../../application/tracking/sessionLogger';
 import { readLocalMeta, writeLocalMeta } from '../../infrastructure/syncedStorage';
 import { enqueuePersistOwnBlob, HostRuntime } from './hostState';
 
-export function detectMobileRuntime(): boolean {
-  if (typeof window === 'undefined') return false;
-  return Boolean(window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 720);
-}
+export { detectMobileRuntime } from './deviceEnv';
 
 export async function persistLocalCheckpoint(rt: HostRuntime): Promise<void> {
   if (!rt.ownBlob.activeSession) {

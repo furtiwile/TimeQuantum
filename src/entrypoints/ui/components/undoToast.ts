@@ -43,6 +43,11 @@ function commitActive(): void {
   cur.onCommit();
 }
 
+/** Immediately commits any pending undoable action (e.g. on pagehide). */
+export function flushPendingUndo(): void {
+  commitActive();
+}
+
 /** Defers a destructive action for 10 seconds with Undo and permanent Dismiss controls. */
 export function scheduleUndoableDelete(
   label: string,

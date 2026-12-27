@@ -6,9 +6,10 @@ import {
   PluginConfig,
   SESSION_IDX,
   SessionTuple,
+  UiPreferences,
 } from '../../domain/types';
-import { isValidSessionTuple, sanitizeHabitsMap, sanitizeStringArray, sanitizeStringMap } from '../../domain/config';
-import { formatMonthKey, subtractMonths } from '../../domain/time';
+import { isValidSessionTuple, sanitizeHabitsMap, sanitizeStringArray, sanitizeStringMap, sessionKey } from '../../domain/config';
+import { formatDayKey, formatMonthKey, subtractMonths } from '../../domain/time';
 import { cloneSummary, deduplicateSessions } from './retentionService';
 import { mergeHabits } from './habitStore';
 import {
@@ -21,13 +22,29 @@ import {
   mergeTaskTagsMap,
 } from './mergeHelpers';
 
-export function buildBackupPayload(store: MergedStoreData, nowMs: number): BackupPayload {
+export interface BackupPreview {
+  totalSessions: number;
+  newSessions: number;
+  habitCount: number;
+  noteCount: number;
+  hasPrefs: boolean;
+  oldestDay: string | null;
+  newestDay: string | null;
+}
+
+export function buildBackupPayload(
+  store: MergedStoreData,
+  nowMs: number,
+  prefs?: UiPreferences,
+): BackupPayload {
   return {
     schema: 1,
     exportedAt: new Date(nowMs).toISOString(),
     pluginVersion: PLUGIN_VERSION,
     sessions: store.sessions,
     summaries: store.summaries,
+    summariesByDevice: store.summariesByDevice,
+    ...(prefs ? { prefs } : {}),
     taskTitles: store.taskTitles,
     projectTitles: store.projectTitles,
     taskParents: store.taskParents,
@@ -48,14 +65,45 @@ export function buildBackupPayload(store: MergedStoreData, nowMs: number): Backu
   };
 }
 
-/** Idempotent backup merge: keeps whichever summary has more tracked `workSec` per month. */
+export function summarizeBackupPreview(
+  payload: BackupPayload,
+  existingSessions: SessionTuple[],
+  startOfNextDayDiffMs = 0,
+): BackupPreview {
+  const existingKeys = new Set(existingSessions.map(sessionKey));
+  let newSessions = 0;
+  let minSec = Infinity;
+  let maxSec = -Infinity;
+  for (const s of payload.sessions) {
+    if (!existingKeys.has(sessionKey(s))) newSessions += 1;
+    if (s[SESSION_IDX.START_SEC] < minSec) minSec = s[SESSION_IDX.START_SEC];
+    if (s[SESSION_IDX.START_SEC] > maxSec) maxSec = s[SESSION_IDX.START_SEC];
+  }
+  return {
+    totalSessions: payload.sessions.length,
+    newSessions,
+    habitCount: Object.keys(payload.habits || {}).length,
+    noteCount: Object.keys(payload.taskNotes || {}).length,
+    hasPrefs: Boolean(payload.prefs),
+    oldestDay: Number.isFinite(minSec) ? formatDayKey(minSec * 1000, startOfNextDayDiffMs) : null,
+    newestDay: Number.isFinite(maxSec) ? formatDayKey(maxSec * 1000, startOfNextDayDiffMs) : null,
+  };
+}
+
+/** Idempotent backup merge: uses per-device summaries when present to prevent multi-device double-counting. */
 export function mergeBackupIntoBlob(blob: DeviceBlob, payload: BackupPayload): { addedSessions: number } {
   const before = blob.sessions.length;
-  const incomingSessions = Array.isArray(payload.sessions) ? payload.sessions.filter(isValidSessionTuple) : [];
-  blob.sessions = deduplicateSessions([blob.sessions, incomingSessions]);
+  const deletedSessSet = new Set([...(blob.deletedSessionKeys || []), ...sanitizeStringArray(payload.deletedSessionKeys)]);
+  blob.deletedSessionKeys = Array.from(deletedSessSet).sort();
+  const liveExisting = blob.sessions.filter((s) => !deletedSessSet.has(sessionKey(s)));
+  const incomingSessions = Array.isArray(payload.sessions)
+    ? payload.sessions.filter(isValidSessionTuple).filter((s) => !deletedSessSet.has(sessionKey(s)))
+    : [];
+  blob.sessions = deduplicateSessions([liveExisting, incomingSessions]);
 
-  if (payload.summaries && typeof payload.summaries === 'object') {
-    for (const [month, incoming] of Object.entries(payload.summaries)) {
+  const summarySource = payload.summariesByDevice?.[blob.deviceId] ?? (payload.summariesByDevice ? undefined : payload.summaries);
+  if (summarySource && typeof summarySource === 'object') {
+    for (const [month, incoming] of Object.entries(summarySource)) {
       const existing = blob.summaries[month];
       if (!existing || (incoming.workSec || 0) > (existing.workSec || 0)) {
         blob.summaries[month] = cloneSummary(incoming);
@@ -64,8 +112,6 @@ export function mergeBackupIntoBlob(blob: DeviceBlob, payload: BackupPayload): {
   }
   const deletedSet = new Set([...(blob.deletedHabitIds || []), ...sanitizeStringArray(payload.deletedHabitIds)]);
   blob.deletedHabitIds = Array.from(deletedSet).sort();
-  const deletedSessSet = new Set([...(blob.deletedSessionKeys || []), ...sanitizeStringArray(payload.deletedSessionKeys)]);
-  blob.deletedSessionKeys = Array.from(deletedSessSet).sort();
   if (payload.habits) {
     blob.habits = mergeHabits(blob.habits || {}, sanitizeHabitsMap(payload.habits), deletedSet).merged;
   }

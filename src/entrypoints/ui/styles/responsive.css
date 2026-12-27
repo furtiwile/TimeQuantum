@@ -1,0 +1,230 @@
+.ti-mobile .page {
+  padding: 10px;
+}
+.ti-mobile .ti-topbar {
+  gap: 5px;
+  padding: 6px 8px;
+}
+.ti-mobile .ti-topbar.ti-topbar--sticky,
+.ti-mobile .ti-topbar.ti-topbar--smart {
+  top: 6px;
+}
+.ti-mobile .ti-topbar.is-scrolled {
+  border-radius: 16px;
+}
+.ti-mobile .ti-topbar-group {
+  width: 100%;
+  gap: 4px;
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+.ti-mobile .ti-topbar > .grow {
+  display: none;
+}
+.ti-mobile .ti-topbar > .ti-tabs {
+  width: 100%;
+  justify-content: space-between;
+}
+.ti-mobile .ti-topbar > .ti-tabs button {
+  flex: 1 1 0;
+}
+.ti-mobile .ti-circle-btn,
+.ti-mobile .ti-pill-btn,
+.ti-mobile .ti-range-btn,
+.ti-mobile .ti-tabs {
+  height: 32px;
+  min-height: 32px;
+}
+.ti-mobile .ti-circle-btn {
+  width: 32px;
+  flex-shrink: 0;
+}
+.ti-mobile .ti-circle-btn .material-icons {
+  font-size: 16px;
+}
+.ti-mobile .ti-range-btn {
+  padding: 0 10px;
+  font-size: 0.76rem;
+  gap: 4px;
+}
+.ti-mobile .ti-pill-btn {
+  padding: 0 10px;
+  font-size: 0.76rem;
+  gap: 4px;
+}
+.ti-mobile .ti-tabs {
+  padding: 2px;
+}
+.ti-mobile .ti-tabs button {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 7px;
+  font-size: 0.76rem;
+}
+.ti-mobile .ti-habits-nav .material-icons {
+  display: none;
+}
+.ti-mobile #tiFilterBtn {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+  font-size: 0;
+  gap: 0;
+  position: relative;
+}
+.ti-mobile #tiFilterBtn .material-icons {
+  font-size: 16px;
+}
+.ti-mobile #tiFilterBtn .ti-filter-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+}
+.ti-mobile .ti-span-6 {
+  grid-column: span 12;
+}
+.ti-mobile .ti-kpis {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ti-mobile .ti-focus-ratio-layout,
+.ti-mobile .ti-breakdown-layout {
+  grid-template-columns: 1fr;
+  justify-items: center;
+}
+.ti-mobile .ti-breakdown-list {
+  width: 100%;
+}
+.ti-mobile .ti-toggle-grid,
+.ti-mobile .ti-form-grid-2 {
+  grid-template-columns: 1fr;
+}
+.ti-mobile .ti-dialog {
+  width: calc(100vw - 16px);
+  max-width: calc(100vw - 16px);
+  max-height: 92vh;
+  padding: 14px;
+}
+.ti-mobile .ti-popover,
+.ti-mobile .ti-popover--right {
+  left: 0;
+  right: auto;
+  max-width: calc(100vw - 24px);
+}
+@media (max-width: 720px) {
+  html:not(.ti-desktop-forced) .page {
+    padding: 10px;
+  }
+  html:not(.ti-desktop-forced) .ti-topbar {
+    gap: 5px;
+    padding: 6px 8px;
+  }
+  html:not(.ti-desktop-forced) .ti-topbar.ti-topbar--sticky,
+  html:not(.ti-desktop-forced) .ti-topbar.ti-topbar--smart {
+    top: 6px;
+  }
+  html:not(.ti-desktop-forced) .ti-topbar.is-scrolled {
+    border-radius: 16px;
+  }
+  html:not(.ti-desktop-forced) .ti-topbar-group {
+    width: 100%;
+    gap: 4px;
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  html:not(.ti-desktop-forced) .ti-topbar > .grow {
+    display: none;
+  }
+  html:not(.ti-desktop-forced) .ti-topbar > .ti-tabs {
+    width: 100%;
+    justify-content: space-between;
+  }
+  html:not(.ti-desktop-forced) .ti-topbar > .ti-tabs button {
+    flex: 1 1 0;
+  }
+  html:not(.ti-desktop-forced) .ti-circle-btn,
+  html:not(.ti-desktop-forced) .ti-pill-btn,
+  html:not(.ti-desktop-forced) .ti-range-btn,
+  html:not(.ti-desktop-forced) .ti-tabs {
+    height: 32px;
+    min-height: 32px;
+  }
+  html:not(.ti-desktop-forced) .ti-circle-btn {
+    width: 32px;
+    flex-shrink: 0;
+  }
+  html:not(.ti-desktop-forced) .ti-circle-btn .material-icons {
+    font-size: 16px;
+  }
+  html:not(.ti-desktop-forced) .ti-range-btn {
+    padding: 0 10px;
+    font-size: 0.76rem;
+    gap: 4px;
+  }
+  html:not(.ti-desktop-forced) .ti-pill-btn {
+    padding: 0 10px;
+    font-size: 0.76rem;
+    gap: 4px;
+  }
+  html:not(.ti-desktop-forced) .ti-tabs {
+    padding: 2px;
+  }
+  html:not(.ti-desktop-forced) .ti-tabs button {
+    height: 26px;
+    min-height: 26px;
+    padding: 0 7px;
+    font-size: 0.76rem;
+  }
+  html:not(.ti-desktop-forced) .ti-habits-nav .material-icons {
+    display: none;
+  }
+  html:not(.ti-desktop-forced) #tiFilterBtn {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+    font-size: 0;
+    gap: 0;
+    position: relative;
+  }
+  html:not(.ti-desktop-forced) #tiFilterBtn .material-icons {
+    font-size: 16px;
+  }
+  html:not(.ti-desktop-forced) #tiFilterBtn .ti-filter-dot {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 6px;
+    height: 6px;
+  }
+  html:not(.ti-desktop-forced) .ti-span-6 {
+    grid-column: span 12;
+  }
+  html:not(.ti-desktop-forced) .ti-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  html:not(.ti-desktop-forced) .ti-focus-ratio-layout,
+  html:not(.ti-desktop-forced) .ti-breakdown-layout {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  html:not(.ti-desktop-forced) .ti-breakdown-list {
+    width: 100%;
+  }
+  html:not(.ti-desktop-forced) .ti-toggle-grid,
+  html:not(.ti-desktop-forced) .ti-form-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  html:not(.ti-desktop-forced) .ti-dialog {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: 92vh;
+    padding: 14px;
+  }
+  html:not(.ti-desktop-forced) .ti-popover,
+  html:not(.ti-desktop-forced) .ti-popover--right {
+    left: 0;
+    right: auto;
+    max-width: calc(100vw - 24px);
+  }
+}

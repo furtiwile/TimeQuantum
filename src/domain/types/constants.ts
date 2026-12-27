@@ -1,5 +1,6 @@
 export const STORAGE_KEYS = {
   DEVICE_KEY_PREFIX: 'ti:dev:',
+  ARCHIVE_KEY_PREFIX: 'ti:archive:',
   NOTES_KEY_PREFIX: 'ti:notes:',
   NOTES_RECENT_KEY_PREFIX: 'ti:notes-recent:',
   DEVICES_FALLBACK_KEY: 'ti:devices',

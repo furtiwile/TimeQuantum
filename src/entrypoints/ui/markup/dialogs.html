@@ -1,0 +1,144 @@
+      <dialog id="tiNotesDialog" class="ti-dialog ti-notes-dialog">
+        <div class="stack">
+          <div>
+            <div id="tiNotesParent" class="ti-parent-label hidden"></div>
+            <h2 id="tiNotesTitle" style="margin:0">Task Notes</h2>
+            <div id="tiNotesMeta" class="text-muted text-sm"></div>
+          </div>
+          <pre id="tiNotesContent" class="ti-notes-content"></pre>
+          <div class="actions">
+            <button id="tiNotesCopyBtn" type="button" class="btn-outline">Copy Notes</button>
+            <button id="tiNotesCloseBtn" type="button" class="btn-primary">Close</button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="tiEntryDialog" class="ti-dialog">
+        <div class="stack">
+          <h2 id="tiEntryHeading" style="margin:0">Add Activity Entry</h2>
+          <div class="ti-form-grid-2">
+            <div class="field">
+              <label for="tiEntryDateBtn">Date</label>
+              <div class="ti-date-field">
+                <button id="tiEntryDateBtn" type="button" class="ti-date-trigger" aria-expanded="false" aria-haspopup="dialog">
+                  <span id="tiEntryDateLabel"></span>
+                  <span class="material-icons" aria-hidden="true">calendar_today</span>
+                </button>
+                <div id="tiEntryDatePopover" class="ti-cal-popover ti-popover hidden" role="dialog" aria-label="Choose date"></div>
+              </div>
+            </div>
+            <div class="field">
+              <label>Type</label>
+              <div class="ti-type-toggle" role="group" aria-label="Entry type">
+                <button id="tiEntryTypeWork" type="button" aria-pressed="true">Work</button>
+                <button id="tiEntryTypeBreak" type="button" aria-pressed="false">Break</button>
+              </div>
+            </div>
+          </div>
+          <div id="tiGapSection" class="field hidden">
+            <label>Available timeslots on this day</label>
+            <div id="tiGapPills" class="ti-slot-list"></div>
+          </div>
+          <div class="ti-form-grid-2">
+            <div class="field">
+              <label>Start time</label>
+              <div id="tiEntryStartWrap"></div>
+            </div>
+            <div class="field">
+              <label>End time</label>
+              <div id="tiEntryEndWrap"></div>
+            </div>
+          </div>
+          <div class="ti-dur-pills" id="tiDurPills" aria-label="Quick duration"></div>
+          <div id="tiEntryTaskFields" class="stack">
+            <div class="field">
+              <label for="tiEntryTitle">Activity / task title</label>
+              <div class="ti-combobox-wrap">
+                <input id="tiEntryTitle" type="text" placeholder="Type or pick an activity…" autocomplete="off" />
+                <div id="tiEntryTitleMenu" class="ti-dropdown-menu hidden" role="listbox" aria-label="Activity suggestions"></div>
+              </div>
+            </div>
+            <div class="field">
+              <label>Project</label>
+              <div id="tiEntryProjectWrap"></div>
+            </div>
+            <div class="field">
+              <label for="tiEntryNote">Notes (optional)</label>
+              <textarea id="tiEntryNote" rows="3" placeholder="Optional notes…"></textarea>
+            </div>
+          </div>
+          <div id="tiEntryError" class="field-error hidden"></div>
+          <div class="actions">
+            <button id="tiEntryDeleteBtn" type="button" class="btn-outline btn-danger hidden">Delete</button>
+            <button id="tiEntrySplitBtn" type="button" class="btn-outline hidden">Split in half</button>
+            <span class="grow"></span>
+            <button id="tiEntryCancelBtn" type="button" class="btn-text">Cancel</button>
+            <button id="tiEntrySaveBtn" type="button" class="btn-primary">Save</button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="tiCompareDialog" class="ti-dialog" style="width:min(640px, 92vw)">
+        <div class="stack" style="gap:12px">
+          <h2 style="margin:0">Compare Two Periods</h2>
+          <div class="ti-type-toggle" role="group" aria-label="Comparison period">
+            <button type="button" data-compare-period="week" aria-pressed="true">7 Days</button>
+            <button type="button" data-compare-period="month" aria-pressed="false">Month</button>
+          </div>
+          <div class="ti-form-grid-2">
+            <div class="field">
+              <label>Period A</label>
+              <div class="ti-date-field">
+                <button id="tiCompareABtn" type="button" class="ti-date-trigger" aria-expanded="false" aria-haspopup="dialog">
+                  <span id="tiCompareALabel"></span>
+                  <span class="material-icons" aria-hidden="true">calendar_today</span>
+                </button>
+                <div id="tiCompareAPopover" class="ti-cal-popover ti-popover hidden" role="dialog" aria-label="Choose period A"></div>
+              </div>
+            </div>
+            <div class="field">
+              <label>Period B</label>
+              <div class="ti-date-field">
+                <button id="tiCompareBBtn" type="button" class="ti-date-trigger" aria-expanded="false" aria-haspopup="dialog">
+                  <span id="tiCompareBLabel"></span>
+                  <span class="material-icons" aria-hidden="true">calendar_today</span>
+                </button>
+                <div id="tiCompareBPopover" class="ti-cal-popover ti-popover hidden" role="dialog" aria-label="Choose period B"></div>
+              </div>
+            </div>
+          </div>
+          <div id="tiCompareResults" class="ti-table-scroll"></div>
+          <div class="actions">
+            <button id="tiCompareCloseBtn" type="button" class="btn-primary">Close</button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="tiHabitEditDialog" class="ti-dialog">
+        <div class="stack">
+          <h2 id="tiHabitEditHeading" style="margin:0">Edit Habit</h2>
+          <div class="field">
+            <label for="tiHabitEditTitle">Habit title</label>
+            <input id="tiHabitEditTitle" type="text" />
+          </div>
+          <div class="field">
+            <label for="tiHabitEditDateBtn">Date</label>
+            <div class="ti-date-field">
+              <button id="tiHabitEditDateBtn" type="button" class="ti-date-trigger" aria-expanded="false" aria-haspopup="dialog">
+                <span id="tiHabitEditDateLabel"></span>
+                <span class="material-icons" aria-hidden="true">calendar_today</span>
+              </button>
+              <div id="tiHabitEditDatePopover" class="ti-cal-popover ti-popover hidden" role="dialog" aria-label="Choose date"></div>
+            </div>
+          </div>
+          <div class="field">
+            <label id="tiHabitEditValueLabel" for="tiHabitEditValue">Value</label>
+            <div class="row">
+              <button id="tiHabitDecBtn" type="button" class="ti-circle-btn" aria-label="Decrease">−</button>
+              <input id="tiHabitEditValue" type="number" min="0" step="1" class="grow" />
+              <button id="tiHabitIncBtn" type="button" class="ti-circle-btn" aria-label="Increase">+</button>
+            </div>
+          </div>
+          <div class="actions">
+            <button id="tiHabitEditCancelBtn" type="button" class="btn-text">Cancel</button>
+            <button id="tiHabitEditSaveBtn" type="button" class="btn-primary">Save</button>
+          </div>
+        </div>
+      </dialog>

@@ -239,3 +239,68 @@ test('messageRouter handles exportBackup, importBackup, pruneNow, notes storage,
   const bgSnap = await h.send({ type: 'getSnapshot', isBackground: true });
   assert.ok(bgSnap.store && bgSnap.config && bgSnap.powerPrefs);
 });
+
+test('messageRouter splits and merges sessions originating from a remote device blob', async () => {
+  const h = createRouterHarness();
+  const baseSec = Math.floor(new Date(2026, 11, 24, 14, 0).getTime() / 1000);
+  h.synced.set(
+    `${STORAGE_KEYS.DEVICE_KEY_PREFIX}remote1`,
+    JSON.stringify({
+      schema: 1,
+      deviceId: 'remote1',
+      deviceLabel: 'Phone',
+      updatedAt: 1000,
+      sessions: [[baseSec, 3600, 'tRemote', 'p1', SESSION_KIND.WORK]],
+      summaries: {},
+      taskTitles: { tRemote: 'Remote Task' },
+      projectTitles: { p1: 'Proj' },
+    }),
+  );
+
+  // Split remote session
+  const remoteKey = `${baseSec}:3600:tRemote:${SESSION_KIND.WORK}`;
+  const splitRes = await h.send({ type: 'splitSession', key: remoteKey, splitAtSec: baseSec + 1800 });
+  assert.equal(splitRes.ok, true);
+  assert.ok(h.rt.ownBlob.deletedSessionKeys?.includes(remoteKey));
+  assert.equal(h.rt.ownBlob.sessions.length, 2);
+
+  // Merge the two split halves back
+  const keyA = `${baseSec}:1800:tRemote:${SESSION_KIND.WORK}`;
+  const keyB = `${baseSec + 1800}:1800:tRemote:${SESSION_KIND.WORK}`;
+  const mergeRes = await h.send({ type: 'mergeSessions', keyA, keyB });
+  assert.equal(mergeRes.ok, true);
+  assert.equal(h.rt.ownBlob.sessions.length, 1);
+  assert.equal(h.rt.ownBlob.sessions[0][1], 3600);
+});
+
+test('messageRouter archives expired sessions into yearly cold keys, exports full history, and respects restorePrefs', async () => {
+  const h = createRouterHarness();
+  const oldSec = Math.floor(new Date(2024, 2, 10, 10, 0).getTime() / 1000);
+  h.rt.ownBlob.sessions = [[oldSec, 2400, 'tOld', 'p1', SESSION_KIND.WORK]];
+  h.rt.ownBlob.taskTitles = { tOld: 'Archived Task' };
+
+  const pruneRes = await h.send({ type: 'pruneNow' });
+  assert.equal(pruneRes.ok, true);
+  assert.equal(h.rt.ownBlob.sessions.length, 0);
+  assert.ok(h.synced.has(`${STORAGE_KEYS.ARCHIVE_KEY_PREFIX}dev-router:2024`));
+
+  const exported = await h.send({ type: 'exportBackup' });
+  assert.equal((exported.sessions as unknown[]).length, 1);
+  assert.ok(exported.prefs);
+
+  // importBackup ignores prefs unless restorePrefs is true
+  const prevWorkMode = h.rt.prefs.defaultWorkMode;
+  await h.send({
+    type: 'importBackup',
+    payload: { ...(exported as Record<string, unknown>), prefs: { ...(exported.prefs as Record<string, unknown>), defaultWorkMode: 'non_working' } },
+    restorePrefs: false,
+  });
+  assert.equal(h.rt.prefs.defaultWorkMode, prevWorkMode);
+
+  await h.send({
+    type: 'importBackup',
+    payload: { ...(exported as Record<string, unknown>), prefs: { ...(exported.prefs as Record<string, unknown>), defaultWorkMode: 'non_working' } },
+    restorePrefs: true,
+  });
+  assert.equal(h.rt.prefs.defaultWorkMode, 'non_working');
+});

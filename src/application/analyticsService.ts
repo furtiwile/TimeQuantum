@@ -4,10 +4,12 @@ import {
   PluginConfig,
   SESSION_IDX,
   SESSION_KIND,
+  SessionTuple,
 } from '../domain/types';
 import type { AnalyticsQuery, AnalyticsResult, SpDataInput } from '../domain/interfaces';
 import { bucketIndex } from '../domain/config';
 import { formatDayKey, getRangeDays } from '../domain/time';
+import { findSortedRangeBounds, getOrBuildSpIndex, rangeTimeBoundsSec } from './analytics/indexing';
 import {
   BREAK_BUCKET_LABELS,
   LookupContext,
@@ -17,9 +19,8 @@ import {
   computeSessionMetrics,
   deriveHybridBreaks,
   getLeafTasks,
-  groupWorkByDay,
   matchesFilters,
-  sumPeriodWorkSec,
+  sumBothPeriodsWorkSec,
 } from './analytics/shared';
 import {
   buildDailyBars,
@@ -59,17 +60,33 @@ export function computeAnalytics(
   config: PluginConfig,
   query: AnalyticsQuery,
 ): AnalyticsResult {
-  const { allById, leafTasks } = getLeafTasks(sp.tasks, sp.archivedTasks);
+  const spIndex = getOrBuildSpIndex(sp);
   const ctx: LookupContext = {
     store,
     sp,
     config,
     query,
-    allById,
-    leafTasks,
-    projectById: new Map(sp.projects.map((p) => [p.id, p])),
-    tagById: new Map(sp.tags.map((t) => [t.id, t])),
+    allById: spIndex.allById,
+    leafTasks: spIndex.leafTasks,
+    projectById: spIndex.projectById,
+    tagById: spIndex.tagById,
+    workingTagSet: new Set(query.workingTagIds || []),
+    nonWorkingTagSet: new Set(query.nonWorkingTagIds || []),
+    workingProjectSet: new Set(query.workingProjectIds || []),
+    nonWorkingProjectSet: new Set(query.nonWorkingProjectIds || []),
+    filterCache: new Map(),
+    statusCache: new Map(),
+    bucketCache: new Map(),
   };
+
+  const workMode = query.selectedWorkMode || 'all';
+  const noActiveFilters =
+    workMode === 'all' &&
+    query.selectedProjectId === 'all' &&
+    query.selectedTagId === 'all';
+  ctx.matchingLeafTasks = noActiveFilters
+    ? spIndex.leafTasks
+    : spIndex.leafTasks.filter((t) => matchesFilters(t.id, t.projectId || '', ctx));
 
   const effectivePeriod =
     query.tab === 'activity' || query.tab === 'habits'
@@ -81,26 +98,70 @@ export function computeAnalytics(
   const allDaysSet = new Set([...rangeDays, ...previousRangeDays]);
   const diffMs = query.startOfNextDayDiffMs;
 
-  const filteredSessions = store.sessions.filter(
-    (s) => s[SESSION_IDX.KIND] === SESSION_KIND.BREAK || matchesFilters(s[SESSION_IDX.TASK_ID], s[SESSION_IDX.PROJECT_ID], ctx),
-  );
-  const sessionsInRange = filteredSessions.filter((s) => rangeSet.has(formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs)));
-  const sessionsInPrev = filteredSessions.filter((s) => prevSet.has(formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs)));
-  const sortedWork = sessionsInRange
-    .filter((s) => s[SESSION_IDX.KIND] === SESSION_KIND.WORK)
-    .sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
-  const workByDay = groupWorkByDay(sortedWork, diffMs);
+  const [curMinSec, curMaxSec] = rangeTimeBoundsSec(rangeDays, diffMs);
+  const [prevMinSec, prevMaxSec] = rangeTimeBoundsSec(previousRangeDays, diffMs);
+  const winMinSec = Math.min(curMinSec, prevMinSec);
+  const winMaxSec = Math.max(curMaxSec, prevMaxSec);
+  const bounds = findSortedRangeBounds(store.sessions, winMinSec, winMaxSec);
+  const scanStart = bounds ? bounds[0] : 0;
+  const scanEnd = bounds ? bounds[1] : store.sessions.length;
 
+  const sessionsInRange: SessionTuple[] = [];
+  const sessionsInPrev: SessionTuple[] = [];
+  const workEntries: Array<{ s: SessionTuple; d: string }> = [];
+  let workNeedsSort = false;
+  let lastWorkStartSec = -Infinity;
   const sessionWorkByDay = new Map<string, number>();
-  for (const s of filteredSessions) {
-    if (s[SESSION_IDX.KIND] !== SESSION_KIND.WORK) continue;
-    const d = formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs);
-    if (allDaysSet.has(d)) sessionWorkByDay.set(d, (sessionWorkByDay.get(d) || 0) + s[SESSION_IDX.DURATION_SEC]);
+
+  for (let i = scanStart; i < scanEnd; i++) {
+    const s = store.sessions[i];
+    const startSec = s[SESSION_IDX.START_SEC];
+    if (!bounds && (startSec < winMinSec || startSec > winMaxSec)) continue;
+    const isBreak = s[SESSION_IDX.KIND] === SESSION_KIND.BREAK;
+    if (!isBreak && !noActiveFilters && !matchesFilters(s[SESSION_IDX.TASK_ID], s[SESSION_IDX.PROJECT_ID], ctx)) continue;
+    const d = formatDayKey(startSec * 1000, diffMs);
+    if (rangeSet.has(d)) {
+      sessionsInRange.push(s);
+      if (s[SESSION_IDX.KIND] === SESSION_KIND.WORK) {
+        if (startSec < lastWorkStartSec) workNeedsSort = true;
+        lastWorkStartSec = startSec;
+        workEntries.push({ s, d });
+        sessionWorkByDay.set(d, (sessionWorkByDay.get(d) || 0) + s[SESSION_IDX.DURATION_SEC]);
+      }
+    } else if (prevSet.has(d)) {
+      sessionsInPrev.push(s);
+      if (s[SESSION_IDX.KIND] === SESSION_KIND.WORK) {
+        sessionWorkByDay.set(d, (sessionWorkByDay.get(d) || 0) + s[SESSION_IDX.DURATION_SEC]);
+      }
+    }
   }
 
-  const curPeriod = sumPeriodWorkSec(rangeDays, sessionWorkByDay, ctx);
-  const prevPeriod = sumPeriodWorkSec(previousRangeDays, sessionWorkByDay, ctx);
-  const spMeta = collectSpDailyMeta(sp, allDaysSet);
+  if (workNeedsSort) {
+    workEntries.sort((a, b) => a.s[SESSION_IDX.START_SEC] - b.s[SESSION_IDX.START_SEC]);
+  }
+  const sortedWork: SessionTuple[] = [];
+  const sortedWorkDayKeys: string[] = [];
+  const workByDay = new Map<string, SessionTuple[]>();
+  for (let i = 0; i < workEntries.length; i++) {
+    const { s, d } = workEntries[i];
+    sortedWork.push(s);
+    sortedWorkDayKeys.push(d);
+    let bucket = workByDay.get(d);
+    if (!bucket) {
+      bucket = [];
+      workByDay.set(d, bucket);
+    }
+    bucket.push(s);
+  }
+
+  const { current: curPeriod, previous: prevPeriod } = sumBothPeriodsWorkSec(
+    rangeDays,
+    previousRangeDays,
+    sessionWorkByDay,
+    ctx,
+    allDaysSet,
+  );
+  const spMeta = collectSpDailyMeta(sp, allDaysSet, ctx);
 
   const breaksInRange = deriveHybridBreaks(sessionsInRange, config.maxBreakGapMinutes, diffMs);
   const breaksInPrev = deriveHybridBreaks(sessionsInPrev, config.maxBreakGapMinutes, diffMs);
@@ -124,14 +185,27 @@ export function computeAnalytics(
     breaksInPrev.reduce((sum, b) => sum + b.durationSec, 0) +
     prevPeriod.dailyOnlyDays.reduce((sum, d) => sum + Math.round((spMeta.breakSecByDay[d] || 0) / 1000), 0);
 
-  const metrics = computeSessionMetrics(sortedWork, config, diffMs);
+  const metrics = computeSessionMetrics(sortedWork, config, diffMs, sortedWorkDayKeys);
+  let effectiveSessionCount = sortedWork.length;
   const monthKey = query.anchorDay.slice(0, 7);
-  if (query.tab === 'month' && sortedWork.length === 0 && store.summaries[monthKey]) {
+  if (noActiveFilters && effectivePeriod === 'month' && sortedWork.length === 0 && store.summaries[monthKey]) {
     const sum = store.summaries[monthKey];
     for (let i = 0; i < metrics.buckets.length; i++) metrics.buckets[i] += sum.sessionBuckets?.[i] || 0;
     for (let i = 0; i < breakBuckets.length; i++) breakBuckets[i] += sum.breakBuckets?.[i] || 0;
     metrics.deepWorkSec = sum.deepWorkSec || 0;
     metrics.taskSwitches = sum.contextSwitches || 0;
+    const sumWorkSec = sum.workSec || 0;
+    if (sum.sessionCount > 0) effectiveSessionCount = sum.sessionCount;
+    if (sumWorkSec > 0) {
+      metrics.totalSec = sumWorkSec;
+      metrics.deepWorkPct = Math.round((metrics.deepWorkSec / sumWorkSec) * 100);
+      metrics.switchesPerHour = Number(((metrics.taskSwitches / sumWorkSec) * 3600).toFixed(1));
+      if (effectiveSessionCount > 0) {
+        metrics.avgSessionSec = Math.round(sumWorkSec / effectiveSessionCount);
+      }
+    }
+    if (sum.breakSec > 0) totalBreakSec += sum.breakSec;
+    if (sum.breakCount > 0) totalBreakCount += sum.breakCount;
   }
 
   const totalWorkSec = rangeDays.reduce((sum, d) => sum + (curPeriod.workSecByDay.get(d) || 0), 0);
@@ -141,8 +215,7 @@ export function computeAnalytics(
   const active = store.activeSession;
   const activeMatches = Boolean(
     active &&
-      query.anchorDay === todayStr &&
-      rangeSet.has(query.anchorDay) &&
+      rangeSet.has(todayStr) &&
       matchesFilters(active.taskId, active.projectId, ctx),
   );
   const liveElapsedSec = activeMatches && active ? Math.max(0, Math.round((query.nowMs - active.startMs) / 1000)) : 0;
@@ -152,10 +225,13 @@ export function computeAnalytics(
   const goalSec = config.dailyGoalMinutes * 60;
   const daysOnTarget = rangeDays.reduce((cnt, d) => cnt + ((curPeriod.workSecByDay.get(d) || 0) >= goalSec ? 1 : 0), 0);
   const targetDayCount =
-    query.tab === 'today' ? 1 : query.tab === 'week' ? 5 : Math.max(1, curAvg.activeDays || Math.round((rangeDays.length * 5) / 7));
+    effectivePeriod === 'today'
+      ? 1
+      : effectivePeriod === 'week'
+        ? 5
+        : Math.max(1, curAvg.activeDays || Math.round((rangeDays.length * 5) / 7));
   const periodGoalMin = config.dailyGoalMinutes * targetDayCount;
 
-  const monthDays = getRangeDays('month', query.anchorDay).current;
   const isActivityTab = query.tab === 'activity';
   const isHabitsTab = query.tab === 'habits';
   const show = (key: keyof NonNullable<AnalyticsQuery['toggles']>): boolean =>
@@ -163,10 +239,7 @@ export function computeAnalytics(
 
   const needMonthCal = !isActivityTab && !isHabitsTab && query.tab === 'month' && show('showChartMonthCalendar');
   const calCells: Array<[string, number]> = needMonthCal
-    ? (() => {
-        const calWork = sumPeriodWorkSec(monthDays, sessionWorkByDay, ctx);
-        return monthDays.map((d) => [d, Math.round((calWork.workSecByDay.get(d) || 0) / 60)]);
-      })()
+    ? getRangeDays('month', query.anchorDay).current.map((d) => [d, Math.round((curPeriod.workSecByDay.get(d) || 0) / 60)])
     : [];
   const calMaxMin = calCells.reduce((max, [, m]) => Math.max(max, m), 60);
 
@@ -177,12 +250,15 @@ export function computeAnalytics(
     : { items: [], overallVariancePct: 0 };
   const needTop = !isActivityTab && !isHabitsTab && show('showChartTopTasks');
   const topTasks = needTop
-    ? buildTopTasks(rangeDays, sortedWork, sessionWorkByDay, ctx)
+    ? buildTopTasks(rangeDays, sortedWork, sessionWorkByDay, ctx, workByDay)
     : { items: [], totalMin: 0 };
-  const completedTasksCount = leafTasks.filter((t) => {
-    if (!t.doneOn || !matchesFilters(t.id, t.projectId || '', ctx)) return false;
-    return rangeSet.has(formatDayKey(t.doneOn, diffMs));
-  }).length;
+  let completedTasksCount = 0;
+  const matchingLeafTasks = ctx.matchingLeafTasks;
+  for (let i = 0; i < matchingLeafTasks.length; i++) {
+    const t = matchingLeafTasks[i];
+    if (!t.doneOn) continue;
+    if (rangeSet.has(formatDayKey(t.doneOn, diffMs))) completedTasksCount += 1;
+  }
   const needHabits = isHabitsTab || (!isActivityTab && show('showChartHabits'));
   const habits = needHabits
     ? buildHabitAnalytics(store, sp, rangeDays, curPeriod.workSecByDay, query.anchorDay, effectivePeriod)
@@ -207,7 +283,7 @@ export function computeAnalytics(
       breakSec: totalBreakSec,
       breakCount: totalBreakCount,
       avgBreakSec: totalBreakCount > 0 ? Math.round(totalBreakSec / totalBreakCount) : 0,
-      sessionCount: sortedWork.length,
+      sessionCount: effectiveSessionCount,
       avgSessionSec: metrics.avgSessionSec,
       avgDailyMin: curAvg.avgDailyMin,
       activeDays: curAvg.activeDays,
@@ -222,7 +298,7 @@ export function computeAnalytics(
       longestSessionSec: metrics.longestSessionSec,
       deepWorkSec: metrics.deepWorkSec,
       deepWorkPct: metrics.deepWorkPct,
-      callouts: buildCallouts(sortedWork, metrics, curPeriod.dailyOnlyDays.length, config, store.taskTitles, query.toggles),
+      callouts: buildCallouts(sortedWork, metrics, curPeriod.dailyOnlyDays.length, config, store.taskTitles, query.toggles, spIndex.allById),
       periodComparison: {
         currentWorkSec: totalWorkSec,
         previousWorkSec: prevWorkSec,
@@ -244,7 +320,7 @@ export function computeAnalytics(
         ? buildGanttData(rangeDays, sessionsInRange, breaksInRange, activeMatches, ctx)
         : { rows: [], segments: [], minMinute: 480, maxMinute: 1080, isLive: false },
       dailyBars: !isActivityTab && !isHabitsTab && show('showChartDailyBars')
-        ? buildDailyBars(rangeDays, curPeriod.dailyOnlyDays, sortedWork, sessionWorkByDay, ctx)
+        ? buildDailyBars(rangeDays, curPeriod.dailyOnlyDays, sortedWork, sessionWorkByDay, ctx, workByDay)
         : { days: rangeDays, series: [], goalMinutes: config.dailyGoalMinutes, dailyOnlyDays: [] },
       sessionHistogram: { title: 'Session Length Distribution', labels: SESSION_BUCKET_LABELS, counts: metrics.buckets, unit: 'sessions' },
       breakHistogram: { title: 'Break Length Distribution', labels: BREAK_BUCKET_LABELS, counts: breakBuckets, unit: 'breaks' },
@@ -254,7 +330,7 @@ export function computeAnalytics(
       estimateAccuracy,
       monthCalendar: { month: monthKey, cells: calCells, maxMinutes: calMaxMin },
       focusTrend: !isActivityTab && !isHabitsTab && show('showChartFocusTrend')
-        ? buildFocusTrend(rangeDays, sortedWork, config, diffMs, query.tab === 'year')
+        ? buildFocusTrend(rangeDays, sortedWork, config, diffMs, query.tab === 'year', sortedWorkDayKeys)
         : { labels: [], deepWorkPct: [], avgSessionMin: [], switchesPerHr: [] },
       topTasks,
       fatigueCurve: !isActivityTab && !isHabitsTab && show('showChartFatigueCurve')
@@ -267,23 +343,23 @@ export function computeAnalytics(
         ? buildWorkdayDrift(rangeDays, sortedWork, spMeta, diffMs, config.workdayDriftLines, todayStr, workByDay)
         : { labels: [], startMin: [], endMin: [], spanMin: [], startRefMin: null, endRefMin: null, startRefLabel: '', endRefLabel: '' },
       yearOverview: !isActivityTab && !isHabitsTab && query.tab === 'year' && show('showChartYearOverview')
-        ? buildYearOverview(query.anchorDay.slice(0, 4), store, sessionWorkByDay, ctx)
+        ? buildYearOverview(query.anchorDay.slice(0, 4), store, sessionWorkByDay, ctx, curPeriod.workSecByDay)
         : { year: query.anchorDay.slice(0, 4), months: [], monthTotalsMin: [], calendarCells: [], maxDayMin: 60 },
       weeklyTrend: !isActivityTab && !isHabitsTab && show('showChartWeeklyTrend')
-        ? buildWeeklyTrend(query.anchorDay, filteredSessions, ctx)
+        ? buildWeeklyTrend(query.anchorDay, store.sessions, ctx)
         : { weeks: [], avgWeeklyMin: 0, weeklyGoalMin: config.dailyGoalMinutes * 5 },
       habits,
       velocity:
         !isActivityTab && !isHabitsTab && show('showChartVelocity')
-          ? buildVelocityData(store, rangeDays, diffMs)
+          ? buildVelocityData(store, rangeDays, diffMs, ctx)
           : { days: rangeDays, completedCounts: [], accuracyPctByDay: [], totalCompleted: 0, avgCycleHours: null },
       tagTrend:
         !isActivityTab && !isHabitsTab && show('showChartTagTrend')
-          ? buildTagTrendData(store, sp, rangeDays, sortedWork, diffMs, allById)
+          ? buildTagTrendData(store, sp, rangeDays, sortedWork, diffMs, spIndex.allById)
           : { days: rangeDays, series: [] },
       reschedule:
         !isActivityTab && !isHabitsTab && show('showChartReschedule')
-          ? buildRescheduleRecurringData(store, rangeDays, diffMs)
+          ? buildRescheduleRecurringData(store, rangeDays, diffMs, ctx)
           : { totalReschedules: 0, doneCount: 0, skippedCount: 0, missedCount: 0, recurringItems: [], rescheduleByDay: { days: rangeDays, counts: [] } },
       goalHistory:
         !isActivityTab && !isHabitsTab && show('showChartGoalHistory')
@@ -291,11 +367,11 @@ export function computeAnalytics(
           : { days: rangeDays, actualMin: [], goalMin: [], hitCount: 0, currentStreak: 0, bestStreak: 0 },
       deviceBreakdown:
         !isActivityTab && !isHabitsTab && show('showChartDeviceBreakdown')
-          ? buildDeviceBreakdownData(store, rangeDays, diffMs)
+          ? buildDeviceBreakdownData(store, rangeDays, diffMs, ctx)
           : { items: [], totalMin: 0 },
       planAdherence:
         !isActivityTab && !isHabitsTab && show('showChartPlanAdherence')
-          ? buildPlanAdherenceData(store, rangeDays, diffMs)
+          ? buildPlanAdherenceData(store, rangeDays, diffMs, ctx)
           : { days: rangeDays, plannedCounts: [], completedPlannedCounts: [], unplannedCompletedCounts: [], adherencePct: null },
     },
     activityLog: isActivityTab ? buildActivityLog(sessionsInRange, breaksInRange, activeMatches, ctx) : [],

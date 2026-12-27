@@ -118,7 +118,15 @@ export function findAvailableTimeSlots(
   return slots.sort((a, b) => b.startSec - a.startSec);
 }
 
-export function deleteSessionFromBlob(blob: DeviceBlob, key: string): void {
+export type SessionBlobTarget = Pick<
+  DeviceBlob,
+  'sessions' | 'taskTitles' | 'projectTitles' | 'deletedSessionKeys' | 'updatedAt'
+>;
+
+export function deleteSessionFromBlob(
+  blob: Pick<DeviceBlob, 'sessions' | 'deletedSessionKeys' | 'updatedAt'>,
+  key: string,
+): void {
   const set = new Set(blob.deletedSessionKeys || []);
   set.add(key);
   blob.deletedSessionKeys = Array.from(set).sort();
@@ -128,12 +136,15 @@ export function deleteSessionFromBlob(blob: DeviceBlob, key: string): void {
 
 /** Splits an existing session at splitAtSec into two clean sessions (optionally separated by gapSec). */
 export function splitSessionInBlob(
-  blob: DeviceBlob,
+  blob: SessionBlobTarget,
   key: string,
   splitAtSec: number,
   gapSec = 0,
+  sourceSessions?: SessionTuple[],
 ): boolean {
-  const target = blob.sessions.find((s) => sessionKey(s) === key);
+  const target =
+    blob.sessions.find((s) => sessionKey(s) === key) ||
+    sourceSessions?.find((s) => sessionKey(s) === key);
   if (!target) return false;
   const [startSec, durSec, taskId, projectId, kind] = target;
   const endSec = startSec + durSec;
@@ -164,9 +175,17 @@ export function splitSessionInBlob(
 }
 
 /** Merges two adjacent sessions sharing taskId and kind into one continuous session. */
-export function mergeSessionsInBlob(blob: DeviceBlob, keyA: string, keyB: string): boolean {
-  const a = blob.sessions.find((s) => sessionKey(s) === keyA);
-  const b = blob.sessions.find((s) => sessionKey(s) === keyB);
+export function mergeSessionsInBlob(
+  blob: SessionBlobTarget,
+  keyA: string,
+  keyB: string,
+  sourceSessions?: SessionTuple[],
+): boolean {
+  const findTuple = (key: string) =>
+    blob.sessions.find((s) => sessionKey(s) === key) ||
+    sourceSessions?.find((s) => sessionKey(s) === key);
+  const a = findTuple(keyA);
+  const b = findTuple(keyB);
   if (!a || !b) return false;
   if (a[SESSION_IDX.KIND] !== b[SESSION_IDX.KIND] || a[SESSION_IDX.TASK_ID] !== b[SESSION_IDX.TASK_ID]) {
     return false;
@@ -192,7 +211,7 @@ export function mergeSessionsInBlob(blob: DeviceBlob, keyA: string, keyB: string
   return true;
 }
 
-export function upsertManualSession(blob: DeviceBlob, input: UpsertSessionInput): SessionTuple {
+export function upsertManualSession(blob: SessionBlobTarget, input: UpsertSessionInput): SessionTuple {
   if (input.originalKey) {
     deleteSessionFromBlob(blob, input.originalKey);
   }
@@ -216,7 +235,10 @@ export function upsertManualSession(blob: DeviceBlob, input: UpsertSessionInput)
   return tuple;
 }
 
-export function applyHabitEditToBlob(blob: DeviceBlob, input: EditHabitInput): void {
+export function applyHabitEditToBlob(
+  blob: Pick<DeviceBlob, 'habits' | 'updatedAt'>,
+  input: EditHabitInput,
+): void {
   if (!blob.habits) blob.habits = {};
   const existing = blob.habits[input.habitId];
   const safeVal = Math.max(0, Number.isFinite(input.value) ? input.value : 0);

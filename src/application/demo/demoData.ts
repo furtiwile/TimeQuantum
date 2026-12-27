@@ -338,11 +338,25 @@ export function buildDemoDataset(todayStr = formatDayKey(Date.now(), 0)): DemoDa
     oldestSessionMonth: startDay.slice(0, 7),
   };
 
+  const archivedTasks = completions.map(([completedSec, taskId, projectId, estMs, spentMs, createdSec], idx) => ({
+    id: `${taskId}__done_${idx}`,
+    title: taskTitles[taskId] || 'Completed task',
+    projectId,
+    tagIds: taskTags[taskId] || [],
+    timeEstimate: estMs,
+    timeSpent: spentMs,
+    timeSpentOnDay: {},
+    created: createdSec * 1000,
+    isDone: true,
+    doneOn: completedSec * 1000,
+    subTaskIds: [],
+  }));
+
   return {
     store,
     spData: {
       tasks: tasks as unknown as SpDataInput['tasks'],
-      archivedTasks: [],
+      archivedTasks: archivedTasks as unknown as SpDataInput['archivedTasks'],
       projects: projects as unknown as SpDataInput['projects'],
       tags: tags as unknown as SpDataInput['tags'],
       simpleCounters: habits,

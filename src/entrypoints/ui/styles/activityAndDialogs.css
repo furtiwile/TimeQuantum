@@ -1,0 +1,278 @@
+.ti-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: var(--s, 8px);
+  font-size: var(--font-size-sm, 0.85rem);
+}
+.ti-table th {
+  padding: 8px 10px;
+  text-align: left;
+  font-size: var(--font-size-xs, 0.75rem);
+  font-weight: var(--font-weight-medium, 500);
+  color: var(--text-color-muted, #64748b);
+  border-bottom: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
+}
+.ti-table td {
+  padding: 10px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--divider-color, rgba(128, 128, 128, 0.14));
+  vertical-align: middle;
+}
+.ti-table tr:last-child td {
+  border-bottom: none;
+}
+.ti-table-scroll {
+  overflow-x: auto;
+}
+.ti-log-date-month {
+  font-size: 0.72rem;
+  font-weight: var(--font-weight-semibold, 600);
+  color: var(--color-success, #10b981);
+  line-height: 1.1;
+}
+.ti-log-date-day {
+  font-size: 0.92rem;
+  font-weight: var(--font-weight-semibold, 600);
+  line-height: 1.2;
+}
+.ti-log-time {
+  white-space: nowrap;
+  color: var(--text-color-muted, #94a3b8);
+  font-variant-numeric: tabular-nums;
+}
+.ti-log-dur {
+  text-align: right !important;
+  white-space: nowrap;
+  font-family: var(--font-mono-stack, monospace);
+  font-variant-numeric: tabular-nums;
+}
+.ti-log-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.ti-log-row--break td {
+  color: var(--text-color-muted, #94a3b8);
+}
+.ti-log-row--idle td {
+  color: var(--text-color-muted, #94a3b8);
+  font-style: italic;
+}
+.ti-log-row--live {
+  background: color-mix(in srgb, var(--color-success, #10b981) 8%, transparent);
+}
+.ti-log-row--clickable {
+  cursor: pointer;
+}
+.ti-log-row--clickable:hover {
+  background: var(--state-hover, rgba(128, 128, 128, 0.08));
+}
+.ti-parent-label {
+  font-size: var(--font-size-xs, 0.72rem);
+  color: var(--text-color-muted, #94a3b8);
+  line-height: 1.2;
+}
+.ti-note-icon {
+  font-size: 15px;
+  vertical-align: middle;
+  margin-left: 6px;
+  color: var(--c-primary, #3b82f6);
+  opacity: 0.85;
+}
+dialog.ti-notes-dialog {
+  max-width: 680px;
+  width: 94vw;
+}
+.ti-notes-content {
+  margin: 0;
+  padding: var(--s2, 12px);
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--bg, rgba(128, 128, 128, 0.06));
+  border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
+  border-radius: var(--radius-md, 8px);
+  font-family: var(--font-primary-stack, sans-serif);
+  font-size: var(--font-size-sm, 0.875rem);
+  line-height: 1.5;
+}
+.ti-gap-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ti-gap-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
+  background: var(--bg, rgba(128, 128, 128, 0.06));
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.ti-gap-pill[aria-pressed='true'] {
+  background: var(--c-primary, #3b82f6);
+  color: var(--c-contrast, #ffffff);
+  border-color: var(--c-primary, #3b82f6);
+}
+.ti-row-actions {
+  white-space: nowrap;
+  text-align: right !important;
+}
+.ti-form-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+@media (max-width: 480px) {
+  .ti-form-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+dialog.ti-dialog {
+  color: var(--text-color, #f1f5f9);
+  background: var(--card-bg, #1f1f1f);
+  overflow: visible;
+  overscroll-behavior: contain;
+}
+#tiCustomizeDialog > form {
+  padding: 24px 28px;
+}
+.ti-date-field {
+  position: relative;
+}
+.ti-date-trigger {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.32));
+  background: var(--input-bg, var(--bg, #141414));
+  color: var(--text-color, #f1f5f9);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.ti-date-trigger:hover {
+  background: var(--state-hover, rgba(128, 128, 128, 0.14));
+}
+.ti-date-trigger .material-icons {
+  font-size: 18px;
+  color: var(--text-color-muted, #94a3b8);
+}
+dialog.ti-dialog label {
+  color: var(--text-color-muted, #94a3b8);
+  font-size: 0.78rem;
+  font-weight: var(--font-weight-medium, 500);
+}
+dialog.ti-dialog input:not([type='checkbox']):not([type='radio']),
+dialog.ti-dialog select,
+dialog.ti-dialog textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.32));
+  background: var(--input-bg, var(--bg, #141414));
+  color: var(--text-color, #f1f5f9);
+  font-family: inherit;
+  font-size: 0.88rem;
+  color-scheme: light dark;
+}
+dialog.ti-dialog input:focus,
+dialog.ti-dialog select:focus,
+dialog.ti-dialog textarea:focus {
+  outline: none;
+  border-color: var(--c-primary, #3b82f6);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-primary, #3b82f6) 28%, transparent);
+}
+dialog.ti-dialog option {
+  background: var(--card-bg, #1f1f1f);
+  color: var(--text-color, #f1f5f9);
+}
+.ti-slot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.ti-slot-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.28));
+  background: var(--bg, rgba(128, 128, 128, 0.08));
+  color: var(--text-color, #f1f5f9);
+  text-align: left;
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+.ti-slot-item:hover {
+  background: var(--state-hover, rgba(128, 128, 128, 0.16));
+}
+.ti-slot-item[aria-pressed='true'] {
+  border-color: var(--c-primary, #3b82f6);
+  background: color-mix(in srgb, var(--c-primary, #3b82f6) 16%, transparent);
+}
+.ti-slot-kind {
+  font-size: 0.72rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--divider-color, rgba(148, 163, 184, 0.22));
+  color: var(--text-color-muted, #cbd5e1);
+}
+.ti-slot-dur {
+  margin-left: auto;
+  font-weight: var(--font-weight-semibold, 600);
+  color: var(--c-primary, #60a5fa);
+}
+.ti-dur-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.ti-dur-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.28));
+  background: transparent;
+  color: var(--text-color, #f1f5f9);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.ti-dur-pill:hover {
+  background: var(--state-hover, rgba(128, 128, 128, 0.16));
+}
+.ti-type-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.28));
+  background: var(--bg, rgba(128, 128, 128, 0.08));
+}
+.ti-type-toggle-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+.ti-type-toggle-4 {
+  grid-template-columns: repeat(4, 1fr);
+}

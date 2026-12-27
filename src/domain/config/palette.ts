@@ -10,6 +10,11 @@ export function bucketIndex(durationSec: number, edges: number[]): number {
   return edges.length;
 }
 
+export const WORK_STATUS_COLORS = {
+  working: '#3b82f6',
+  non_working: '#8b5cf6',
+} as const;
+
 export function colorForKey(key: string, explicit?: string | null): string {
   if (explicit && /^#[0-9a-f]{3,8}$/i.test(explicit)) return explicit;
   let hash = 0;

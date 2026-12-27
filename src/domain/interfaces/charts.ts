@@ -39,13 +39,15 @@ export interface ChartTheme {
   fontFamily: string;
 }
 
+export type ThemeProvider = () => ChartTheme;
+
 export interface ChartHandle<T = unknown> {
   update(data: T, theme: ChartTheme): void;
   resize(): void;
   dispose(): void;
 }
 
-export interface ChartAdapter {
+export interface TimelineChartAdapter {
   mountGantt(
     el: HTMLElement,
     data: GanttData,
@@ -55,17 +57,23 @@ export interface ChartAdapter {
   mountDailyBars(el: HTMLElement, data: DailyBarsData, theme: ChartTheme): ChartHandle<DailyBarsData>;
   mountHistogram(el: HTMLElement, data: HistogramData, theme: ChartTheme): ChartHandle<HistogramData>;
   mountHourHeatmap(el: HTMLElement, data: HourHeatmapData, theme: ChartTheme): ChartHandle<HourHeatmapData>;
-  mountEstimateAccuracy(el: HTMLElement, data: EstimateAccuracyData, theme: ChartTheme): ChartHandle<EstimateAccuracyData>;
   mountMonthCalendar(el: HTMLElement, data: MonthCalendarData, theme: ChartTheme): ChartHandle<MonthCalendarData>;
+  mountYearMonthlyBars(el: HTMLElement, data: YearOverviewData, theme: ChartTheme): ChartHandle<YearOverviewData>;
+  mountYearCalendar(el: HTMLElement, data: YearOverviewData, theme: ChartTheme): ChartHandle<YearOverviewData>;
+  mountWeeklyTrend(el: HTMLElement, data: WeeklyTrendData, theme: ChartTheme): ChartHandle<WeeklyTrendData>;
+}
+
+export interface FocusChartAdapter {
+  mountEstimateAccuracy(el: HTMLElement, data: EstimateAccuracyData, theme: ChartTheme): ChartHandle<EstimateAccuracyData>;
   mountFocusTrend(el: HTMLElement, data: FocusTrendData, theme: ChartTheme): ChartHandle<FocusTrendData>;
   mountTopTasks(el: HTMLElement, data: TopTasksData, theme: ChartTheme): ChartHandle<TopTasksData>;
   mountFatigueCurve(el: HTMLElement, data: FatigueCurveData, theme: ChartTheme): ChartHandle<FatigueCurveData>;
   mountFocusRatio(el: HTMLElement, data: FocusRatioData, theme: ChartTheme): ChartHandle<FocusRatioData>;
   mountWorkdayDrift(el: HTMLElement, data: WorkdayDriftData, theme: ChartTheme): ChartHandle<WorkdayDriftData>;
-  mountYearMonthlyBars(el: HTMLElement, data: YearOverviewData, theme: ChartTheme): ChartHandle<YearOverviewData>;
-  mountYearCalendar(el: HTMLElement, data: YearOverviewData, theme: ChartTheme): ChartHandle<YearOverviewData>;
-  mountWeeklyTrend(el: HTMLElement, data: WeeklyTrendData, theme: ChartTheme): ChartHandle<WeeklyTrendData>;
   mountBreakdownDonut(el: HTMLElement, data: TopTasksData, theme: ChartTheme): ChartHandle<TopTasksData>;
+}
+
+export interface HabitChartAdapter {
   mountHabits(
     el: HTMLElement,
     data: HabitAnalyticsData,
@@ -83,6 +91,9 @@ export interface ChartAdapter {
     data: HabitAnalyticsData,
     theme: ChartTheme,
   ): ChartHandle<HabitAnalyticsData>;
+}
+
+export interface TelemetryChartAdapter {
   mountVelocity(el: HTMLElement, data: VelocityData, theme: ChartTheme): ChartHandle<VelocityData>;
   mountTagTrend(el: HTMLElement, data: TagTrendData, theme: ChartTheme): ChartHandle<TagTrendData>;
   mountReschedule(el: HTMLElement, data: RescheduleRecurringData, theme: ChartTheme): ChartHandle<RescheduleRecurringData>;
@@ -90,3 +101,9 @@ export interface ChartAdapter {
   mountDeviceBreakdown(el: HTMLElement, data: DeviceBreakdownData, theme: ChartTheme): ChartHandle<DeviceBreakdownData>;
   mountPlanAdherence(el: HTMLElement, data: PlanAdherenceData, theme: ChartTheme): ChartHandle<PlanAdherenceData>;
 }
+
+export interface ChartAdapter
+  extends TimelineChartAdapter,
+    FocusChartAdapter,
+    HabitChartAdapter,
+    TelemetryChartAdapter {}

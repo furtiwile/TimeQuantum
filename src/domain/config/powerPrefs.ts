@@ -8,6 +8,7 @@ import {
   RegisteredHooksState,
   VisualToggles,
 } from '../types/config';
+import { isGroupByMode } from './pluginConfig';
 
 export const MOBILE_ESSENTIALS_TOGGLES: Partial<VisualToggles> = {
   showChartGantt: true,
@@ -118,10 +119,7 @@ export function normalizeDevicePowerPrefs(raw: unknown, isMobileDefault = false)
     ? (r.heartbeatMinutes as HeartbeatIntervalMinutes)
     : base.heartbeatMinutes;
   const deviceDefaultGroupBy: GroupByMode | 'inherit' =
-    r.deviceDefaultGroupBy === 'inherit' ||
-    r.deviceDefaultGroupBy === 'project' ||
-    r.deviceDefaultGroupBy === 'tag' ||
-    r.deviceDefaultGroupBy === 'task'
+    r.deviceDefaultGroupBy === 'inherit' || isGroupByMode(r.deviceDefaultGroupBy)
       ? r.deviceDefaultGroupBy
       : base.deviceDefaultGroupBy;
   const bool = (key: keyof DevicePowerPrefs): boolean =>

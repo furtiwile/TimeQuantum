@@ -43,7 +43,9 @@ export function mergeHabits(
   return { merged, changed };
 }
 
-export function deleteHabitFromBlob(blob: DeviceBlob, habitId: string): void {
+export type HabitBlobTarget = Pick<DeviceBlob, 'habits' | 'deletedHabitIds' | 'updatedAt'>;
+
+export function deleteHabitFromBlob(blob: HabitBlobTarget, habitId: string): void {
   const set = new Set(blob.deletedHabitIds || []);
   set.add(habitId);
   blob.deletedHabitIds = Array.from(set).sort();
@@ -53,12 +55,12 @@ export function deleteHabitFromBlob(blob: DeviceBlob, habitId: string): void {
   blob.updatedAt = Date.now();
 }
 
-export function restoreHabitInBlob(blob: DeviceBlob, habitId: string): void {
+export function restoreHabitInBlob(blob: HabitBlobTarget, habitId: string): void {
   blob.deletedHabitIds = (blob.deletedHabitIds || []).filter((id) => id !== habitId);
   blob.updatedAt = Date.now();
 }
 
-export function deleteDisabledHabitsFromBlob(blob: DeviceBlob): number {
+export function deleteDisabledHabitsFromBlob(blob: HabitBlobTarget): number {
   if (!blob.habits) return 0;
   let removed = 0;
   for (const [id, h] of Object.entries(blob.habits)) {

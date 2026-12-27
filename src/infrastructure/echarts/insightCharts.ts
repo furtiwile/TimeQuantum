@@ -7,9 +7,8 @@ import type {
   HistogramData,
   HourHeatmapData,
   TopTasksData,
-  WeeklyTrendData,
 } from '../../domain/interfaces';
-import { formatDisplayDate, formatDurationMinutes, formatShortDate } from '../../domain/time';
+import { formatDurationMinutes, formatShortDate } from '../../domain/time';
 import { baseTooltip, buildDonutOption, DonutSlice, echarts, escapeHtml } from './chartCore';
 
 export function buildHistogramOption(data: HistogramData, theme: ChartTheme, color: string): echarts.EChartsCoreOption {
@@ -22,7 +21,7 @@ export function buildHistogramOption(data: HistogramData, theme: ChartTheme, col
       axisPointer: { type: 'shadow' },
       formatter: (params: Array<{ name?: string; value?: number }>) => {
         const p = params[0];
-        return p ? `<strong>${escapeHtml(p.name || '')}</strong><br/>${p.value || 0} ${data.unit}` : '';
+        return p ? `<strong>${escapeHtml(p.name || '')}</strong><br/>${p.value || 0} ${escapeHtml(data.unit)}` : '';
       },
     },
     grid: { top: 18, right: 16, bottom: 28, left: 38 },
@@ -49,7 +48,7 @@ export function buildHourHeatmapOption(data: HourHeatmapData, theme: ChartTheme)
     yAxis: { type: 'category', data: data.days.map((d) => (d.includes('-') ? formatShortDate(d) : d)), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
     visualMap: {
       min: 0,
-      max: data.maxMinutes,
+      max: Number.isFinite(data.maxMinutes) ? Math.max(1, data.maxMinutes) : 1,
       orient: 'horizontal',
       left: 'center',
       bottom: 4,
@@ -171,57 +170,6 @@ export function buildFocusRatioOption(data: FocusRatioData, theme: ChartTheme): 
   ].filter((s) => s.value > 0);
   const hasData = slices.length > 0;
   return buildDonutOption(slices, hasData ? `${deepPct}%` : '—', hasData ? 'deep work' : 'No data', theme);
-}
-
-export function buildWeeklyTrendOption(data: WeeklyTrendData, theme: ChartTheme): echarts.EChartsCoreOption {
-  const mutedBar = theme.isDark ? '#78756e' : '#94a3b8';
-  return {
-    animationDuration: 200,
-    textStyle: { fontFamily: theme.fontFamily, color: theme.text },
-    tooltip: {
-      ...baseTooltip(theme),
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      formatter: (params: Array<{ dataIndex?: number }>) => {
-        const w = data.weeks[params[0]?.dataIndex ?? 0];
-        if (!w) return '';
-        return `<strong>${formatDisplayDate(w.startDay)} – ${formatDisplayDate(w.endDay)}</strong><br/>${formatDurationMinutes(w.totalMin)}`;
-      },
-    },
-    grid: { top: 28, right: 20, bottom: 28, left: 48 },
-    xAxis: {
-      type: 'category',
-      data: data.weeks.map((w) => w.label),
-      axisLabel: { color: theme.textMuted, fontSize: 11 },
-      axisLine: { lineStyle: { color: theme.divider } },
-    },
-    yAxis: {
-      type: 'value',
-      axisLabel: { color: theme.textMuted, formatter: (v: number) => formatDurationMinutes(v) },
-      splitLine: { lineStyle: { color: theme.divider } },
-    },
-    series: [
-      {
-        type: 'bar',
-        barMaxWidth: 22,
-        data: data.weeks.map((w) => ({
-          value: w.totalMin,
-          itemStyle: { color: w.isSelected ? theme.primary : mutedBar, borderRadius: [5, 5, 0, 0] },
-          label:
-            w.isSelected && w.totalMin > 0
-              ? { show: true, position: 'top', color: theme.text, fontSize: 11, fontWeight: 600, formatter: () => formatDurationMinutes(w.totalMin) }
-              : { show: false },
-        })),
-        markLine: {
-          symbol: ['none', 'none'],
-          silent: true,
-          lineStyle: { color: theme.textMuted, type: 'dashed', width: 1 },
-          label: { show: false },
-          data: [{ yAxis: data.weeklyGoalMin }],
-        },
-      },
-    ],
-  };
 }
 
 export function buildBreakdownDonutOption(data: TopTasksData, theme: ChartTheme): echarts.EChartsCoreOption {

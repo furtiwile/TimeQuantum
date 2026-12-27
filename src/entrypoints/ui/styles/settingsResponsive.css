@@ -1,0 +1,94 @@
+.ti-mobile .ti-settings-dialog {
+  width: calc(100vw - 12px);
+  max-width: calc(100vw - 12px);
+  height: 94vh;
+  max-height: 94vh;
+  padding: 0;
+}
+.ti-mobile .ti-settings-head {
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  gap: 10px;
+}
+.ti-mobile .ti-settings-head-actions {
+  width: 100%;
+  order: 3;
+}
+.ti-mobile .ti-settings-search {
+  width: 100%;
+}
+.ti-mobile .ti-settings-body {
+  grid-template-columns: 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.ti-mobile .ti-settings-nav {
+  flex-direction: row;
+  border-right: none;
+  border-bottom: 1px solid var(--divider-color, rgba(148, 163, 184, 0.2));
+  padding: 8px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ti-mobile .ti-settings-nav::-webkit-scrollbar {
+  display: none;
+}
+.ti-mobile .ti-settings-nav-btn {
+  width: auto;
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 8px 11px;
+}
+.ti-mobile .ti-settings-pane {
+  padding: 14px 14px 24px;
+}
+.ti-mobile .ti-preset-cards {
+  grid-template-columns: 1fr;
+}
+@media (max-width: 720px) {
+  html:not(.ti-desktop-forced) .ti-settings-dialog {
+    width: calc(100vw - 12px);
+    max-width: calc(100vw - 12px);
+    height: 94vh;
+    max-height: 94vh;
+    padding: 0;
+  }
+  html:not(.ti-desktop-forced) .ti-settings-head {
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    gap: 10px;
+  }
+  html:not(.ti-desktop-forced) .ti-settings-head-actions {
+    width: 100%;
+    order: 3;
+  }
+  html:not(.ti-desktop-forced) .ti-settings-search {
+    width: 100%;
+  }
+  html:not(.ti-desktop-forced) .ti-settings-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  html:not(.ti-desktop-forced) .ti-settings-nav {
+    flex-direction: row;
+    border-right: none;
+    border-bottom: 1px solid var(--divider-color, rgba(148, 163, 184, 0.2));
+    padding: 8px 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  html:not(.ti-desktop-forced) .ti-settings-nav::-webkit-scrollbar {
+    display: none;
+  }
+  html:not(.ti-desktop-forced) .ti-settings-nav-btn {
+    width: auto;
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 8px 11px;
+  }
+  html:not(.ti-desktop-forced) .ti-settings-pane {
+    padding: 14px 14px 24px;
+  }
+  html:not(.ti-desktop-forced) .ti-preset-cards {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,5 +1,5 @@
 import { PluginConfig, SESSION_IDX, SessionTuple, VisualToggles } from '../../domain/types';
-import type { CalloutItem } from '../../domain/interfaces';
+import type { CalloutItem, TaskLike } from '../../domain/interfaces';
 import { formatDurationMinutes } from '../../domain/time';
 import { computeSessionMetrics } from './shared';
 
@@ -14,6 +14,7 @@ export function buildCallouts(
   config: PluginConfig,
   taskTitles: Record<string, string> = {},
   toggles?: Partial<VisualToggles>,
+  allById?: Map<string, TaskLike>,
 ): CalloutItem[] {
   const show = (k: keyof VisualToggles): boolean => toggles?.[k] ?? true;
   const callouts: CalloutItem[] = [];
@@ -99,7 +100,7 @@ export function buildCallouts(
         }
       }
       if (worstTaskId && worstShortCount >= 3) {
-        const label = taskTitles[worstTaskId] || worstTaskId;
+        const label = allById?.get(worstTaskId)?.title || taskTitles[worstTaskId] || worstTaskId;
         callouts.push({
           level: 'warning',
           text: `Interrupted task: "${label}" had ${worstShortCount} short (<10m) sessions — try blocking dedicated time or splitting it.`,

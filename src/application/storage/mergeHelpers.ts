@@ -5,7 +5,12 @@ import {
   RecurringEventTuple,
   RescheduleTuple,
 } from '../../domain/types';
-import { sanitizeStringArray } from '../../domain/config';
+import {
+  isValidCompletionTuple,
+  isValidRecurringEventTuple,
+  isValidRescheduleTuple,
+  sanitizeStringArray,
+} from '../../domain/config';
 
 export function mergeTaskTagsMap(
   target: Record<string, string[]>,
@@ -76,7 +81,7 @@ export function mergeCompletionTuples(
   for (const c of existing || []) map.set(`${c[1]}:${c[0]}`, c);
   if (Array.isArray(incoming)) {
     for (const c of incoming) {
-      if (Array.isArray(c) && c.length >= 6 && typeof c[0] === 'number' && typeof c[1] === 'string') {
+      if (isValidCompletionTuple(c)) {
         const k = `${c[1]}:${c[0]}`;
         if (!map.has(k)) map.set(k, c);
       }
@@ -93,14 +98,7 @@ export function mergeRescheduleTuples(
   for (const r of existing || []) map.set(`${r[1]}:${r[3]}:${r[4]}`, r);
   if (Array.isArray(incoming)) {
     for (const r of incoming) {
-      if (
-        Array.isArray(r) &&
-        r.length >= 5 &&
-        typeof r[0] === 'number' &&
-        typeof r[1] === 'string' &&
-        typeof r[3] === 'string' &&
-        typeof r[4] === 'string'
-      ) {
+      if (isValidRescheduleTuple(r)) {
         const k = `${r[1]}:${r[3]}:${r[4]}`;
         if (!map.has(k)) map.set(k, r);
       }
@@ -117,7 +115,7 @@ export function mergeRecurringEventTuples(
   for (const e of existing || []) map.set(`${e[0]}:${e[1]}`, e);
   if (Array.isArray(incoming)) {
     for (const e of incoming) {
-      if (!Array.isArray(e) || e.length < 3) continue;
+      if (!isValidRecurringEventTuple(e)) continue;
       const k = `${e[0]}:${e[1]}`;
       const prev = map.get(k);
       if (

@@ -1,0 +1,87 @@
+            <!-- POWER & DEVICE -->
+            <section class="ti-settings-panel hidden" data-settings-panel="power">
+              <div class="ti-settings-section-head">
+                <h3>Power &amp; Device</h3>
+                <span class="ti-scope-pill ti-scope-pill--local">
+                  <span class="material-icons" aria-hidden="true">devices</span>
+                  This device only
+                </span>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Device Identity</div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Friendly device label</div>
+                    <div class="ti-setting-desc">Replaces the raw device ID on the <strong>Per-Device Breakdown</strong> chart and in JSON backups (e.g. Phone, Work Laptop, Home Desktop).</div>
+                  </div>
+                  <input id="tiDeviceLabelInput" type="text" maxlength="32" placeholder="Optional label…" />
+                </div>
+              </div>
+
+              <div class="stack" style="gap:8px">
+                <div class="ti-setting-desc" style="font-weight:600; text-transform:uppercase; letter-spacing:0.03em">Energy Presets</div>
+                <div class="ti-preset-cards" role="group" aria-label="Energy preset">
+                  <button type="button" class="ti-preset-card" data-power-preset="full" aria-pressed="true">
+                    <span class="ti-preset-card-head">
+                      <span class="material-icons" aria-hidden="true">speed</span>
+                      Full
+                    </span>
+                    <span class="ti-preset-card-desc">All background hooks enabled, 5m local crash-recovery checkpoint, live UI refresh, and animated full-resolution charts. Best on plugged-in desktops.</span>
+                  </button>
+                  <button type="button" class="ti-preset-card" data-power-preset="balanced" aria-pressed="false">
+                    <span class="ti-preset-card-head">
+                      <span class="material-icons" aria-hidden="true">battery_5_bar</span>
+                      Balanced
+                    </span>
+                    <span class="ti-preset-card-desc">10m local checkpoint, defers startup scans until you open TimeQuantum, lazy-loads charts on scroll, and disables animations. Ideal for laptops &amp; phones.</span>
+                  </button>
+                  <button type="button" class="ti-preset-card" data-power-preset="ultra" aria-pressed="false">
+                    <span class="ti-preset-card-head">
+                      <span class="material-icons" aria-hidden="true">battery_saver</span>
+                      Ultra-Low-Power
+                    </span>
+                    <span class="ti-preset-card-desc">Tracks start/stop sessions only — zero timers, no ACTION/task-event hooks, no notes sync, no live refresh, and 1× chart rendering for maximum battery life.</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="tiHookReloadWarn" class="ti-warn-banner hidden" role="alert">
+                <span class="material-icons" aria-hidden="true">warning_amber</span>
+                <span id="tiHookReloadWarnText"></span>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Display &amp; Rendering</div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">UI layout mode</div>
+                    <div class="ti-setting-desc"><strong>Auto</strong> uses the compact single-column mobile layout on screens under 720px. Force <strong>Desktop</strong> or <strong>Mobile</strong> anytime if you prefer one layout.</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="UI layout mode">
+                    <button type="button" data-layout-mode="auto" aria-pressed="true">Auto</button>
+                    <button type="button" data-layout-mode="desktop" aria-pressed="false">Desktop</button>
+                    <button type="button" data-layout-mode="mobile" aria-pressed="false">Mobile</button>
+                  </div>
+                </div>
+                <div id="tiDisplayPowerToggles"></div>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Background &amp; Tracking</div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Active-task heartbeat interval</div>
+                    <div class="ti-setting-desc">Saves a tiny crash-recovery checkpoint only while a task timer is actively running. Setting <strong>Off</strong> disables the only background timer (normal start/pause/switch tracking stays 100% intact; only force-kill recovery mid-task is skipped).</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-5" role="group" aria-label="Heartbeat interval">
+                    <button type="button" data-heartbeat-min="0" aria-pressed="false">Off</button>
+                    <button type="button" data-heartbeat-min="5" aria-pressed="true">5m</button>
+                    <button type="button" data-heartbeat-min="10" aria-pressed="false">10m</button>
+                    <button type="button" data-heartbeat-min="15" aria-pressed="false">15m</button>
+                    <button type="button" data-heartbeat-min="30" aria-pressed="false">30m</button>
+                  </div>
+                </div>
+                <div id="tiBackgroundPowerToggles"></div>
+              </div>
+            </section>

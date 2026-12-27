@@ -1,0 +1,79 @@
+            <!-- DASHBOARD -->
+            <section class="ti-settings-panel hidden" data-settings-panel="dashboard">
+              <div class="ti-settings-section-head">
+                <h3>Dashboard</h3>
+                <span id="tiChartsScopeBadge" class="ti-scope-pill">
+                  <span class="material-icons" aria-hidden="true">cloud_done</span>
+                  Synced
+                </span>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">
+                  <span>Device Override</span>
+                  <span class="ti-scope-pill ti-scope-pill--local">
+                    <span class="material-icons" aria-hidden="true">devices</span>
+                    This device only
+                  </span>
+                </div>
+                <div class="ti-setting-row">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Use a custom chart list on this device</div>
+                    <div class="ti-setting-desc">When on, the chart switches below only affect this screen — useful for keeping a leaner dashboard on your phone or laptop without hiding charts on desktop.</div>
+                  </div>
+                  <label class="ti-switch">
+                    <input id="tiUseDeviceChartsCb" type="checkbox" />
+                    <span class="ti-switch-track"></span>
+                  </label>
+                </div>
+                <div id="tiDeviceChartPresets" class="ti-setting-row ti-setting-row--stack hidden">
+                  <div class="ti-setting-desc">Apply a starting set of charts for this device (you can still toggle individual charts below):</div>
+                  <div class="row" style="gap:6px; flex-wrap:wrap">
+                    <button type="button" class="ti-pill-btn" data-chart-preset="mobile">Mobile Essentials (8 + Habits)</button>
+                    <button type="button" class="ti-pill-btn" data-chart-preset="laptop">Laptop Balanced</button>
+                    <button type="button" class="ti-pill-btn" data-chart-preset="all">All Charts</button>
+                  </div>
+                </div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Default grouping on this device</div>
+                    <div class="ti-setting-desc">Choose "Inherit" to follow your synced default from General, or pin Project / Tag / Task specifically on this device.</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-5" role="group" aria-label="Device default grouping">
+                    <button type="button" data-device-group="inherit" aria-pressed="true">Inherit</button>
+                    <button type="button" data-device-group="project" aria-pressed="false">Project</button>
+                    <button type="button" data-device-group="tag" aria-pressed="false">Tag</button>
+                    <button type="button" data-device-group="task" aria-pressed="false">Task</button>
+                    <button type="button" data-device-group="work_status" aria-pressed="false">Status</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="tiChartToggles" class="stack" style="gap:12px"></div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">KPIs &amp; Features</div>
+                <div id="tiInsightToggles"></div>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Smart Coaching Callouts</div>
+                <div class="ti-setting-row">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Show smart coaching callouts</div>
+                    <div class="ti-setting-desc">Master switch for all insight banners shown above the charts. Turn off to hide them all at once, or expand below to pick individual ones.</div>
+                  </div>
+                  <label class="ti-switch">
+                    <input id="tiMasterCalloutsCb" type="checkbox" />
+                    <span class="ti-switch-track"></span>
+                  </label>
+                </div>
+                <details id="tiCalloutDetails" class="ti-subdetails">
+                  <summary>
+                    <span>Individual callouts</span>
+                    <span class="material-icons" aria-hidden="true">expand_more</span>
+                  </summary>
+                  <div id="tiCalloutToggles" class="ti-subdetails-body"></div>
+                </details>
+              </div>
+            </section>

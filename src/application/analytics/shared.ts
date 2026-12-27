@@ -5,6 +5,7 @@ import {
   SESSION_IDX,
   SESSION_KIND,
   SessionTuple,
+  WorkClassification,
 } from '../../domain/types';
 import type {
   AnalyticsQuery,
@@ -14,11 +15,35 @@ import type {
   TagLike,
   TaskLike,
 } from '../../domain/interfaces';
-import { bucketIndex, colorForKey } from '../../domain/config';
+import { bucketIndex } from '../../domain/config';
 import { formatDayKey, minuteOfDay } from '../../domain/time';
+import {
+  classifyTaskWorkStatus,
+  matchesFilters,
+  resolveGroupBuckets,
+  resolveProjectId,
+  resolveTaskGroup,
+  resolveTaskTagIds,
+} from './filtering';
+
+export {
+  classifyTaskWorkStatus,
+  matchesFilters,
+  resolveGroupBuckets,
+  resolveProjectId,
+  resolveTaskGroup,
+  resolveTaskTagIds,
+};
 
 export const SESSION_BUCKET_LABELS = ['<5m', '5–15m', '15–25m', '25–45m', '45–60m', '60–90m', '90m+'];
 export const BREAK_BUCKET_LABELS = ['<2m', '2–5m', '5–15m', '15–30m', '30–60m', '60m+'];
+
+export interface GroupBucket {
+  id: string;
+  label: string;
+  color: string;
+  weight: number;
+}
 
 export interface LookupContext {
   store: MergedStoreData;
@@ -27,8 +52,16 @@ export interface LookupContext {
   query: AnalyticsQuery;
   allById: Map<string, TaskLike>;
   leafTasks: TaskLike[];
+  matchingLeafTasks?: TaskLike[];
   projectById: Map<string, ProjectLike>;
   tagById: Map<string, TagLike>;
+  workingTagSet: Set<string>;
+  nonWorkingTagSet: Set<string>;
+  workingProjectSet: Set<string>;
+  nonWorkingProjectSet: Set<string>;
+  filterCache?: Map<string, boolean>;
+  statusCache?: Map<string, WorkClassification>;
+  bucketCache?: Map<string, GroupBucket[]>;
 }
 
 export interface SpDailyMeta {
@@ -87,47 +120,44 @@ export function deriveHybridBreaks(
   work.sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
   const derived: DerivedBreak[] = [...explicit];
   let ebIdx = 0;
+  let addedImplicit = false;
+  let prevDay = work.length > 0 ? formatDayKey(work[0][SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs) : '';
 
   for (let i = 1; i < work.length; i++) {
     const prev = work[i - 1];
     const curr = work[i];
-    const prevEnd = prev[SESSION_IDX.START_SEC] + prev[SESSION_IDX.DURATION_SEC];
     const currStart = curr[SESSION_IDX.START_SEC];
-    const gap = currStart - prevEnd;
-    if (gap <= 0 || gap > maxGapSec) continue;
-
-    while (ebIdx < explicit.length && explicit[ebIdx].startSec + explicit[ebIdx].durationSec <= prevEnd) {
-      ebIdx += 1;
-    }
-    const overlaps = ebIdx < explicit.length && explicit[ebIdx].startSec < currStart;
-    if (overlaps) continue;
-
-    const prevDay = formatDayKey(prev[SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs);
     const currDay = formatDayKey(currStart * 1000, startOfNextDayDiffMs);
-    if (prevDay === currDay) {
-      derived.push({ startSec: prevEnd, durationSec: gap, dayKey: currDay, explicit: false });
+    const prevEnd = prev[SESSION_IDX.START_SEC] + prev[SESSION_IDX.DURATION_SEC];
+    const gap = currStart - prevEnd;
+    if (gap > 0 && gap <= maxGapSec && prevDay === currDay) {
+      while (ebIdx < explicit.length && explicit[ebIdx].startSec + explicit[ebIdx].durationSec <= prevEnd) {
+        ebIdx += 1;
+      }
+      const overlaps = ebIdx < explicit.length && explicit[ebIdx].startSec < currStart;
+      if (!overlaps) {
+        derived.push({ startSec: prevEnd, durationSec: gap, dayKey: currDay, explicit: false });
+        addedImplicit = true;
+      }
     }
+    prevDay = currDay;
   }
 
-  return derived.sort((a, b) => a.startSec - b.startSec);
+  return addedImplicit ? derived.sort((a, b) => a.startSec - b.startSec) : derived;
 }
 
-export function matchesFilters(taskId: string, projectId: string, ctx: LookupContext): boolean {
-  if (ctx.query.selectedProjectId !== 'all') {
-    const effectiveProject = projectId || ctx.allById.get(taskId)?.projectId || '';
-    if (effectiveProject !== ctx.query.selectedProjectId) return false;
-  }
-  if (ctx.query.selectedTagId !== 'all') {
-    if (!ctx.allById.get(taskId)?.tagIds?.includes(ctx.query.selectedTagId)) return false;
-  }
-  return true;
-}
-
-export function collectSpDailyMeta(sp: SpDataInput, daysSet: Set<string>): SpDailyMeta {
+export function collectSpDailyMeta(sp: SpDataInput, daysSet: Set<string>, ctx?: LookupContext): SpDailyMeta {
   const breakSecByDay: Record<string, number> = {};
   const breakNrByDay: Record<string, number> = {};
   const workStartByDay: Record<string, number> = {};
   const workEndByDay: Record<string, number> = {};
+
+  if (ctx) {
+    const workMode = ctx.query.selectedWorkMode || 'all';
+    if (workMode !== 'all' || ctx.query.selectedTagId !== 'all') {
+      return { breakSecByDay, breakNrByDay, workStartByDay, workEndByDay };
+    }
+  }
 
   const merge = (
     src: Record<string, number> | undefined,
@@ -144,12 +174,16 @@ export function collectSpDailyMeta(sp: SpDataInput, daysSet: Set<string>): SpDai
     }
   };
 
-  merge(sp.workContextBreakTime, breakSecByDay, 'sum');
-  merge(sp.workContextBreakNr, breakNrByDay, 'sum');
-  merge(sp.workContextWorkStart, workStartByDay, 'min');
-  merge(sp.workContextWorkEnd, workEndByDay, 'max');
+  const selectedProject = ctx?.query.selectedProjectId ?? 'all';
+  if (selectedProject === 'all') {
+    merge(sp.workContextBreakTime, breakSecByDay, 'sum');
+    merge(sp.workContextBreakNr, breakNrByDay, 'sum');
+    merge(sp.workContextWorkStart, workStartByDay, 'min');
+    merge(sp.workContextWorkEnd, workEndByDay, 'max');
+  }
 
   for (const p of sp.projects) {
+    if (selectedProject !== 'all' && p.id !== selectedProject) continue;
     merge(p.breakTime, breakSecByDay, 'sum');
     merge(p.breakNr, breakNrByDay, 'sum');
     merge(p.workStart, workStartByDay, 'min');
@@ -159,23 +193,11 @@ export function collectSpDailyMeta(sp: SpDataInput, daysSet: Set<string>): SpDai
   return { breakSecByDay, breakNrByDay, workStartByDay, workEndByDay };
 }
 
-export function sumPeriodWorkSec(
+function buildPeriodWorkMap(
   days: string[],
+  spSecByDay: Map<string, number>,
   sessionWorkByDay: Map<string, number>,
-  ctx: LookupContext,
 ): { workSecByDay: Map<string, number>; dailyOnlyDays: string[] } {
-  const daysSet = new Set(days);
-  const spSecByDay = new Map<string, number>();
-
-  for (const t of ctx.leafTasks) {
-    const byDay = t.timeSpentOnDay;
-    if (!byDay || !matchesFilters(t.id, t.projectId || '', ctx)) continue;
-    for (const [d, ms] of Object.entries(byDay)) {
-      if (!ms || ms <= 0 || !daysSet.has(d)) continue;
-      spSecByDay.set(d, (spSecByDay.get(d) || 0) + Math.round(ms / 1000));
-    }
-  }
-
   const workSecByDay = new Map<string, number>();
   const dailyOnlyDays: string[] = [];
 
@@ -195,6 +217,52 @@ export function sumPeriodWorkSec(
   return { workSecByDay, dailyOnlyDays };
 }
 
+function collectSpSecByDay(daysSet: Set<string>, ctx: LookupContext): Map<string, number> {
+  const spSecByDay = new Map<string, number>();
+  const tasks = ctx.matchingLeafTasks ?? ctx.leafTasks;
+  const needFilter = !ctx.matchingLeafTasks;
+  for (let i = 0; i < tasks.length; i++) {
+    const t = tasks[i];
+    const byDay = t.timeSpentOnDay;
+    if (!byDay) continue;
+    if (needFilter && !matchesFilters(t.id, t.projectId || '', ctx)) continue;
+    for (const d in byDay) {
+      const ms = byDay[d];
+      if (!ms || ms <= 0 || !daysSet.has(d)) continue;
+      spSecByDay.set(d, (spSecByDay.get(d) || 0) + Math.round(ms / 1000));
+    }
+  }
+  return spSecByDay;
+}
+
+export function sumPeriodWorkSec(
+  days: string[],
+  sessionWorkByDay: Map<string, number>,
+  ctx: LookupContext,
+): { workSecByDay: Map<string, number>; dailyOnlyDays: string[] } {
+  const spSecByDay = collectSpSecByDay(new Set(days), ctx);
+  return buildPeriodWorkMap(days, spSecByDay, sessionWorkByDay);
+}
+
+/** Scans leaf tasks once across both current and previous period ranges. */
+export function sumBothPeriodsWorkSec(
+  currentDays: string[],
+  previousDays: string[],
+  sessionWorkByDay: Map<string, number>,
+  ctx: LookupContext,
+  allDaysSet?: Set<string>,
+): {
+  current: { workSecByDay: Map<string, number>; dailyOnlyDays: string[] };
+  previous: { workSecByDay: Map<string, number>; dailyOnlyDays: string[] };
+} {
+  const daysSet = allDaysSet ?? new Set([...currentDays, ...previousDays]);
+  const spSecByDay = collectSpSecByDay(daysSet, ctx);
+  return {
+    current: buildPeriodWorkMap(currentDays, spSecByDay, sessionWorkByDay),
+    previous: buildPeriodWorkMap(previousDays, spSecByDay, sessionWorkByDay),
+  };
+}
+
 export function computeActiveAverage(days: string[], workSecByDay: Map<string, number>, config: PluginConfig) {
   const minSec = config.minActiveDayMinutes * 60;
   let totalSec = 0;
@@ -208,10 +276,17 @@ export function computeActiveAverage(days: string[], workSecByDay: Map<string, n
   return { activeDays, avgDailyMin: denom > 0 ? Math.round(totalSec / 60 / denom) : 0 };
 }
 
-export function computeSessionMetrics(sortedWork: SessionTuple[], config: PluginConfig, diffMs: number) {
+export function computeSessionMetrics(
+  sortedWork: SessionTuple[],
+  config: PluginConfig,
+  diffMs: number,
+  precomputedDayKeys?: string[],
+  singleDay = false,
+) {
   const buckets = new Array(SESSION_BUCKET_EDGES_SEC.length + 1).fill(0);
   const deepThresholdSec = config.deepWorkThresholdMinutes * 60;
 
+  let totalSec = 0;
   let deepWorkSec = 0;
   let longestSessionSec = 0;
   let taskSwitches = 0;
@@ -219,22 +294,30 @@ export function computeSessionMetrics(sortedWork: SessionTuple[], config: Plugin
   let prev: SessionTuple | null = null;
   let prevDay = '';
 
-  for (const s of sortedWork) {
+  for (let i = 0; i < sortedWork.length; i++) {
+    const s = sortedWork[i];
     const dur = s[SESSION_IDX.DURATION_SEC];
+    totalSec += dur;
     buckets[bucketIndex(dur, SESSION_BUCKET_EDGES_SEC)] += 1;
     if (dur >= deepThresholdSec) deepWorkSec += dur;
     if (dur > longestSessionSec) longestSessionSec = dur;
 
-    const d = formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs);
-    if (prev && prevDay === d) {
-      if (prev[SESSION_IDX.TASK_ID] !== s[SESSION_IDX.TASK_ID]) taskSwitches += 1;
-      if (prev[SESSION_IDX.PROJECT_ID] !== s[SESSION_IDX.PROJECT_ID]) projectSwitches += 1;
+    if (singleDay) {
+      if (prev) {
+        if (prev[SESSION_IDX.TASK_ID] !== s[SESSION_IDX.TASK_ID]) taskSwitches += 1;
+        if (prev[SESSION_IDX.PROJECT_ID] !== s[SESSION_IDX.PROJECT_ID]) projectSwitches += 1;
+      }
+    } else {
+      const d = precomputedDayKeys ? precomputedDayKeys[i] : formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs);
+      if (prev && prevDay === d) {
+        if (prev[SESSION_IDX.TASK_ID] !== s[SESSION_IDX.TASK_ID]) taskSwitches += 1;
+        if (prev[SESSION_IDX.PROJECT_ID] !== s[SESSION_IDX.PROJECT_ID]) projectSwitches += 1;
+      }
+      prevDay = d;
     }
     prev = s;
-    prevDay = d;
   }
 
-  const totalSec = sortedWork.reduce((acc, s) => acc + s[SESSION_IDX.DURATION_SEC], 0);
   return {
     buckets,
     deepWorkSec,
@@ -246,45 +329,6 @@ export function computeSessionMetrics(sortedWork: SessionTuple[], config: Plugin
     deepWorkPct: totalSec > 0 ? Math.round((deepWorkSec / totalSec) * 100) : 0,
     switchesPerHour: totalSec > 0 ? Number(((taskSwitches / totalSec) * 3600).toFixed(1)) : 0,
   };
-}
-
-/** Resolves the grouping ID and display label for a task (merges recurring instances when enabled). */
-export function resolveTaskGroup(taskId: string, ctx: LookupContext): { id: string; label: string } {
-  const task = ctx.allById.get(taskId);
-  const title = task?.title || ctx.store.taskTitles[taskId] || '(Deleted task)';
-  if (ctx.config.groupRecurringTasks && task?.repeatCfgId) {
-    return {
-      id: `repeat:${task.repeatCfgId}`,
-      label: ctx.store.recurringTitles[task.repeatCfgId] || title,
-    };
-  }
-  return { id: taskId || title, label: title };
-}
-
-/** Resolves display buckets for project, task, or tag grouping. */
-export function resolveGroupBuckets(
-  taskId: string,
-  projectId: string,
-  ctx: LookupContext,
-): Array<{ id: string; label: string; color: string; weight: number }> {
-  if (ctx.query.groupBy === 'project') {
-    const pid = projectId || '__none__';
-    const proj = ctx.projectById.get(pid);
-    const label = proj?.title || ctx.store.projectTitles[pid] || (pid === '__none__' ? 'No Project' : 'Deleted Project');
-    return [{ id: pid, label, color: colorForKey(pid, proj?.theme?.primary), weight: 1 }];
-  }
-  if (ctx.query.groupBy === 'task') {
-    const { id, label } = resolveTaskGroup(taskId, ctx);
-    return [{ id, label, color: colorForKey(id), weight: 1 }];
-  }
-  const tagIds = ctx.allById.get(taskId)?.tagIds;
-  const keys = tagIds?.length ? tagIds : ['__untagged__'];
-  const weight = 1 / keys.length;
-  return keys.map((tid) => {
-    const tag = ctx.tagById.get(tid);
-    const label = tag?.title || (tid === '__untagged__' ? 'Untagged' : 'Deleted Tag');
-    return { id: tid, label, color: colorForKey(tid, tag?.color), weight };
-  });
 }
 
 export function groupWorkByDay(

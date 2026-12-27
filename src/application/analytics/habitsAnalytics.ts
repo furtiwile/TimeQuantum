@@ -97,7 +97,8 @@ export function buildHabitAnalytics(
     const isStopwatch = h.type === 'StopWatch';
     const values = rangeDays.map((d) => {
       const raw = h.countOnDay[d] || 0;
-      return isStopwatch ? Math.round(raw / 60000) : raw;
+      if (!isStopwatch) return raw;
+      return raw > 0 ? Math.max(1, Math.round(raw / 60000)) : 0;
     });
     const activeFocusMin: number[] = [];
     const inactiveFocusMin: number[] = [];

@@ -68,6 +68,7 @@ export interface VisualToggles {
   showFeatureSessionSplitMerge: boolean;
   showFeatureProjectGoals: boolean;
   showFeatureComparePeriods: boolean;
+  showWorkModeBadge: boolean;
 }
 
 export const DEFAULT_TOGGLES: VisualToggles = {
@@ -106,12 +107,17 @@ export const DEFAULT_TOGGLES: VisualToggles = {
   showFeatureSessionSplitMerge: true,
   showFeatureProjectGoals: true,
   showFeatureComparePeriods: true,
+  showWorkModeBadge: true,
 };
 
 export type RangePeriod = 'today' | 'week' | 'month' | 'year';
 export type BootView = 'overview' | 'activity' | 'habits';
 export type ViewTab = RangePeriod | 'activity' | 'habits';
-export type GroupByMode = 'project' | 'tag' | 'task';
+export type GroupByMode = 'project' | 'tag' | 'task' | 'work_status';
+export type WorkModeFilter = 'all' | 'working' | 'non_working';
+export type WorkClassification = 'working' | 'non_working';
+export type WorkTagConflictRule = 'working_wins' | 'non_working_wins';
+export type NonWorkGanttStyle = 'stripes' | 'hollow';
 export type TopBarMode = 'static' | 'sticky' | 'smart_hide';
 export type NotesCompressionMode = 'off' | 'after_days' | 'always';
 
@@ -152,6 +158,15 @@ export interface UiPreferences {
   groupBy: GroupByMode;
   selectedProjectId: string;
   selectedTagId: string;
+  workingTagIds: string[];
+  nonWorkingTagIds: string[];
+  workingProjectIds: string[];
+  nonWorkingProjectIds: string[];
+  defaultWorkClassification: WorkClassification;
+  workTagConflictRule: WorkTagConflictRule;
+  defaultWorkMode: WorkModeFilter;
+  selectedWorkMode: WorkModeFilter;
+  nonWorkGanttStyle: NonWorkGanttStyle;
   hoverIdleRefreshSeconds: number;
   notesCompressionMode: NotesCompressionMode;
   notesCompressionDays: number;
@@ -172,6 +187,15 @@ export const DEFAULT_PREFS: UiPreferences = {
   groupBy: 'project',
   selectedProjectId: 'all',
   selectedTagId: 'all',
+  workingTagIds: [],
+  nonWorkingTagIds: [],
+  workingProjectIds: [],
+  nonWorkingProjectIds: [],
+  defaultWorkClassification: 'working',
+  workTagConflictRule: 'working_wins',
+  defaultWorkMode: 'all',
+  selectedWorkMode: 'all',
+  nonWorkGanttStyle: 'stripes',
   hoverIdleRefreshSeconds: 180,
   notesCompressionMode: 'after_days',
   notesCompressionDays: 7,

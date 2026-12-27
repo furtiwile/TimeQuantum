@@ -8,10 +8,11 @@ import {
   MarkLineComponent,
   TitleComponent,
   TooltipComponent,
-  VisualMapComponent,
+  VisualMapContinuousComponent,
 } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { ChartHandle, ChartTheme } from '../../domain/interfaces';
+import { hashValue64 } from '../../domain/hash';
 import { formatDurationMinutes } from '../../domain/time';
 
 echarts.use([
@@ -26,7 +27,7 @@ echarts.use([
   MarkLineComponent,
   TitleComponent,
   CalendarComponent,
-  VisualMapComponent,
+  VisualMapContinuousComponent,
   DataZoomComponent,
   CanvasRenderer,
 ]);
@@ -57,7 +58,9 @@ export function readThemeFromCss(): ChartTheme {
   const isDarkFlag = pick('--is-dark-theme', '');
   const isDark =
     isDarkFlag === '1' ||
-    (isDarkFlag === '' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+    (isDarkFlag === '' &&
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches));
   return {
     isDark,
     bg: pick('--bg', isDark ? '#141414' : '#f8f9fa'),
@@ -78,7 +81,8 @@ export function escapeHtml(text: string): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export function baseTooltip(theme: ChartTheme) {
@@ -89,48 +93,21 @@ export function baseTooltip(theme: ChartTheme) {
   };
 }
 
-function fastHash(value: unknown, seed = 2166136261): number {
-  let h = seed >>> 0;
-  const mix = (n: number) => {
-    h ^= n & 0xff;
-    h = Math.imul(h, 16777619) >>> 0;
-  };
-  const mixStr = (s: string) => {
-    for (let i = 0; i < s.length; i++) {
-      h ^= s.charCodeAt(i);
-      h = Math.imul(h, 16777619) >>> 0;
-    }
-    mix(0);
-  };
-
-  if (value === null || value === undefined) {
-    mix(value === null ? 1 : 2);
-  } else if (typeof value === 'number') {
-    mixStr(String(value));
-  } else if (typeof value === 'boolean') {
-    mix(value ? 3 : 4);
-  } else if (typeof value === 'string') {
-    mixStr(value);
-  } else if (Array.isArray(value)) {
-    mix(value.length);
-    for (let i = 0; i < value.length; i++) {
-      h = fastHash(value[i], h);
-    }
-  } else if (typeof value === 'object') {
-    const keys = Object.keys(value as Record<string, unknown>);
-    mix(keys.length);
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i];
-      mixStr(k);
-      h = fastHash((value as Record<string, unknown>)[k], h);
-    }
-  }
-  return h >>> 0;
-}
-
 export function chartKey(data: unknown, theme: ChartTheme): string {
-  const themeTag = `${theme.isDark ? 1 : 0}|${theme.bg}|${theme.cardBg}|${theme.text}|${theme.primary}`;
-  return `${fastHash(data).toString(36)}:${themeTag}`;
+  const themeTag = [
+    theme.isDark ? 1 : 0,
+    theme.bg,
+    theme.cardBg,
+    theme.text,
+    theme.textMuted,
+    theme.divider,
+    theme.primary,
+    theme.success,
+    theme.warning,
+    theme.danger,
+    theme.fontFamily,
+  ].join('|');
+  return `${hashValue64(data)}:${themeTag}`;
 }
 
 export function buildDonutOption(
@@ -159,7 +136,9 @@ export function buildDonutOption(
       trigger: 'item',
       formatter: (p: { name?: string; value?: number; percent?: number }) => {
         if (!p.name || p.name === 'No data') return '';
-        return `<strong>${escapeHtml(p.name)}</strong><br/>${formatDurationMinutes(Number(p.value) || 0)} (${p.percent ?? 0}%)`;
+        const rawVal = Number(p.value);
+        const safeVal = Number.isFinite(rawVal) ? rawVal : 0;
+        return `<strong>${escapeHtml(p.name)}</strong><br/>${formatDurationMinutes(safeVal)} (${p.percent ?? 0}%)`;
       },
     },
     series: [
@@ -177,6 +156,43 @@ export function buildDonutOption(
       },
     ],
   };
+}
+
+const MAX_MOUNTS_PER_FRAME = 2;
+const mountQueue: Array<() => void> = [];
+let mountQueueRaf: number | null = null;
+
+function flushMountQueue(): void {
+  mountQueueRaf = null;
+  const batch = mountQueue.splice(0, MAX_MOUNTS_PER_FRAME);
+  for (const run of batch) run();
+  if (mountQueue.length > 0 && typeof requestAnimationFrame === 'function') {
+    mountQueueRaf = requestAnimationFrame(flushMountQueue);
+  }
+}
+
+/** Queues a below-the-fold chart mount onto a shared rAF batch queue and returns a cancel handle. */
+function enqueueMount(run: () => void): () => void {
+  mountQueue.push(run);
+  if (mountQueueRaf === null) {
+    mountQueueRaf = requestAnimationFrame(flushMountQueue);
+  }
+  return () => {
+    const idx = mountQueue.indexOf(run);
+    if (idx !== -1) mountQueue.splice(idx, 1);
+    if (mountQueue.length === 0 && mountQueueRaf !== null) {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(mountQueueRaf);
+      }
+      mountQueueRaf = null;
+    }
+  };
+}
+
+function isBelowInitialFold(el: HTMLElement): boolean {
+  if (typeof window === 'undefined' || typeof requestAnimationFrame !== 'function') return false;
+  const rect = el.getBoundingClientRect?.();
+  return Boolean(rect && rect.height > 0 && rect.top > window.innerHeight);
 }
 
 export function createManagedChart<T>(
@@ -198,6 +214,7 @@ export function createManagedChart<T>(
   let resizeObserver: ResizeObserver | null = null;
   let resizeRaf: number | null = null;
   let intersectionObserver: IntersectionObserver | null = null;
+  let cancelQueuedMount: (() => void) | null = null;
   let disposed = false;
   let currentData: T = initialData;
   let currentTheme: ChartTheme = initialTheme;
@@ -227,13 +244,19 @@ export function createManagedChart<T>(
   };
 
   const scheduleIdleFlush = () => {
-    clearIdleTimer();
     const idleMs = getIdleHoverRefreshMs();
     if (!isHovered || !pending || idleMs <= 0 || !instance) return;
+    if (idleTimer !== null) return;
     const remaining = Math.max(0, idleMs - (Date.now() - lastPointerMoveAt));
     idleTimer = setTimeout(() => {
       idleTimer = null;
-      if (pending) applyImmediate(pending.data, pending.theme, pending.key, false);
+      if (!isHovered || !pending || !instance) return;
+      const waited = Date.now() - lastPointerMoveAt;
+      if (waited < idleMs) {
+        scheduleIdleFlush();
+        return;
+      }
+      applyImmediate(pending.data, pending.theme, pending.key, false);
     }, remaining);
   };
 
@@ -244,7 +267,7 @@ export function createManagedChart<T>(
   };
   const onPointerMove = () => {
     lastPointerMoveAt = Date.now();
-    if (pending) scheduleIdleFlush();
+    if (pending && idleTimer === null) scheduleIdleFlush();
   };
   const onPointerLeave = () => {
     isHovered = false;
@@ -283,7 +306,7 @@ export function createManagedChart<T>(
         if (resizeRaf !== null) return;
         resizeRaf = requestAnimationFrame(() => {
           resizeRaf = null;
-          if (!disposed) inst.resize();
+          if (!disposed && el.clientWidth > 0 && el.clientHeight > 0) inst.resize();
         });
       });
       resizeObserver.observe(el);
@@ -302,6 +325,11 @@ export function createManagedChart<T>(
       { rootMargin: '250px' },
     );
     intersectionObserver.observe(el);
+  } else if (isBelowInitialFold(el)) {
+    cancelQueuedMount = enqueueMount(() => {
+      cancelQueuedMount = null;
+      mountInstance();
+    });
   } else {
     mountInstance();
   }
@@ -315,7 +343,11 @@ export function createManagedChart<T>(
         pending = { data, theme, key };
         return;
       }
-      if (key === lastKey) return;
+      if (key === lastKey) {
+        pending = null;
+        clearIdleTimer();
+        return;
+      }
       const idleMs = getIdleHoverRefreshMs();
       if (isHovered && (idleMs <= 0 || Date.now() - lastPointerMoveAt < idleMs)) {
         pending = { data, theme, key };
@@ -324,13 +356,19 @@ export function createManagedChart<T>(
       }
       applyImmediate(data, theme, key, false);
     },
-    resize: () => instance?.resize(),
+    resize: () => {
+      if (!disposed && instance && el.clientWidth > 0 && el.clientHeight > 0) {
+        instance.resize();
+      }
+    },
     dispose: () => {
       disposed = true;
+      pending = null;
       clearIdleTimer();
+      cancelQueuedMount?.();
+      cancelQueuedMount = null;
       intersectionObserver?.disconnect();
       intersectionObserver = null;
-      if (instance && onClick) instance.off('click', onClick);
       el.removeEventListener('pointerenter', onPointerEnter);
       el.removeEventListener('pointermove', onPointerMove);
       el.removeEventListener('pointerleave', onPointerLeave);

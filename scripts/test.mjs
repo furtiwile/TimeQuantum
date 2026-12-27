@@ -23,16 +23,21 @@ function walkTs(dir) {
 }
 
 function appendJsExtension(code, outFilePath) {
-  const fromDir = path.dirname(outFilePath);
-  const srcFromDir = path.join(srcDir, path.relative(path.join(outDir, 'src'), fromDir));
-  return code.replace(/(from\s+['"])(\.\.?\/[^'"]+)(['"])/g, (_, prefix, spec, quote) => {
-    if (spec.endsWith('.js')) return `${prefix}${spec}${quote}`;
-    const candidateDir = path.resolve(fromDir.includes(`${path.sep}tests`) ? path.join(root, path.relative(outDir, fromDir)) : srcFromDir, spec);
-    if (fs.existsSync(candidateDir) && fs.statSync(candidateDir).isDirectory()) {
-      return `${prefix}${spec}/index.js${quote}`;
-    }
-    return `${prefix}${spec}.js${quote}`;
-  });
+  const origDir = path.join(root, path.relative(outDir, path.dirname(outFilePath)));
+  return code.replace(
+    /(from\s+['"]|import\s*\(\s*['"]|import\s+['"])(\.\.?\/[^'"]+)(['"])/g,
+    (_, prefix, spec, quote) => {
+      if (spec.endsWith('.js') || spec.endsWith('.mjs') || spec.endsWith('.json')) {
+        return `${prefix}${spec}${quote}`;
+      }
+      if (spec.endsWith('/')) return `${prefix}${spec}index.js${quote}`;
+      const candidate = path.resolve(origDir, spec);
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+        return `${prefix}${spec}/index.js${quote}`;
+      }
+      return `${prefix}${spec}.js${quote}`;
+    },
+  );
 }
 
 fs.rmSync(outDir, { recursive: true, force: true });
@@ -60,10 +65,13 @@ try {
   }
 
   const outFiles = [];
-  for (const file of fs.readdirSync(testsDir).filter((f) => f.endsWith('.test.ts'))) {
-    const out = path.join(tmpTestsDir, path.basename(file, '.ts') + '.mjs');
+  for (const file of walkTs(testsDir)) {
+    const isTest = file.endsWith('.test.ts');
+    const rel = path.relative(testsDir, file).replace(/\.ts$/, isTest ? '.mjs' : '.js');
+    const out = path.join(tmpTestsDir, rel);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
     await esbuild.build({
-      entryPoints: [path.join(testsDir, file)],
+      entryPoints: [file],
       outfile: out,
       bundle: false,
       platform: 'node',
@@ -72,7 +80,7 @@ try {
       sourcemap: wantsCoverage ? 'inline' : false,
     });
     fs.writeFileSync(out, appendJsExtension(fs.readFileSync(out, 'utf8'), out), 'utf8');
-    outFiles.push(out);
+    if (isTest) outFiles.push(out);
   }
 
   const nodeArgs = ['--test'];

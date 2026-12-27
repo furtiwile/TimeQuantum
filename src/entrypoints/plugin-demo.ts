@@ -3,23 +3,51 @@ import type { DevicePowerPrefs, HostMessage, HostSnapshot } from '../domain/type
 import { createPowerPreset, normalizeDevicePowerPrefs, normalizePrefs, sessionKey } from '../domain/config';
 import { formatDayKey } from '../domain/time';
 import { buildBackupPayload } from '../application/storage/backupService';
-import { deleteDisabledHabitsFromBlob, deleteHabitFromBlob, restoreHabitInBlob } from '../application/storage/habitStore';
+import {
+  HabitBlobTarget,
+  deleteDisabledHabitsFromBlob,
+  deleteHabitFromBlob,
+  restoreHabitInBlob,
+} from '../application/storage/habitStore';
 import { buildDemoDataset } from '../application/demo/demoData';
 import { estimateNotesStorage } from '../application/storage/compression';
-import { mergeSessionsInBlob, splitSessionInBlob } from '../application/tracking/sessionEditor';
+import {
+  SessionBlobTarget,
+  applyHabitEditToBlob,
+  mergeSessionsInBlob,
+  splitSessionInBlob,
+} from '../application/tracking/sessionEditor';
+import { detectMobileRuntime } from './host/deviceEnv';
 
 declare const PluginAPI: PluginAPIType;
 
-function detectMobileRuntime(): boolean {
-  if (typeof window === 'undefined') return false;
-  return Boolean(window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 720);
-}
-
 const todayStr = formatDayKey(Date.now(), 0);
 const dataset = buildDemoDataset(todayStr);
-let demoPowerPrefs: DevicePowerPrefs = createPowerPreset(detectMobileRuntime() ? 'balanced' : 'full', detectMobileRuntime());
+const initialDemoHabits = Object.fromEntries(
+  Object.entries(dataset.store.habits).map(([id, h]) => [id, { ...h, countOnDay: { ...h.countOnDay } }]),
+);
+const isMobile = detectMobileRuntime();
+let demoPowerPrefs: DevicePowerPrefs = createPowerPreset(isMobile ? 'balanced' : 'full', isMobile);
 const demoRegisteredHooks = { actionHook: true, taskEventHooks: true };
 let snackShown = false;
+
+function toHabitTarget(): HabitBlobTarget {
+  return {
+    habits: dataset.store.habits,
+    deletedHabitIds: dataset.store.deletedHabitIds,
+    updatedAt: Date.now(),
+  };
+}
+
+function toSessionTarget(): SessionBlobTarget {
+  return {
+    sessions: dataset.store.sessions,
+    taskTitles: dataset.store.taskTitles,
+    projectTitles: dataset.store.projectTitles,
+    deletedSessionKeys: dataset.store.deletedSessionKeys,
+    updatedAt: Date.now(),
+  };
+}
 
 function currentSnapshot(): HostSnapshot {
   return {
@@ -55,11 +83,10 @@ if (typeof PluginAPI.onMessage === 'function') {
       return { ok: false, error: 'Invalid message' };
     }
 
-    if ((msg as { type: string }).type === 'getDemoSpData') {
-      return dataset.spData;
-    }
-
     switch (msg.type) {
+      case 'getDemoSpData':
+        return dataset.spData;
+
       case 'getSnapshot':
         return currentSnapshot();
 
@@ -81,23 +108,29 @@ if (typeof PluginAPI.onMessage === 'function') {
         return { ok: true, rolledUp: 0, snapshot: currentSnapshot() };
 
       case 'deleteHabit': {
-        const fakeBlob = { habits: dataset.store.habits, deletedHabitIds: dataset.store.deletedHabitIds } as any;
-        deleteHabitFromBlob(fakeBlob, msg.habitId);
-        dataset.store.deletedHabitIds = fakeBlob.deletedHabitIds;
+        const target = toHabitTarget();
+        deleteHabitFromBlob(target, msg.habitId);
+        dataset.store.deletedHabitIds = target.deletedHabitIds || [];
         return { ok: true, snapshot: currentSnapshot() };
       }
 
       case 'restoreHabit': {
-        const fakeBlob = { habits: dataset.store.habits, deletedHabitIds: dataset.store.deletedHabitIds } as any;
-        restoreHabitInBlob(fakeBlob, msg.habitId);
-        dataset.store.deletedHabitIds = fakeBlob.deletedHabitIds;
+        const target = toHabitTarget();
+        restoreHabitInBlob(target, msg.habitId);
+        if (!dataset.store.habits[msg.habitId] && initialDemoHabits[msg.habitId]) {
+          dataset.store.habits[msg.habitId] = {
+            ...initialDemoHabits[msg.habitId],
+            countOnDay: { ...initialDemoHabits[msg.habitId].countOnDay },
+          };
+        }
+        dataset.store.deletedHabitIds = target.deletedHabitIds || [];
         return { ok: true, snapshot: currentSnapshot() };
       }
 
       case 'deleteDisabledHabits': {
-        const fakeBlob = { habits: dataset.store.habits, deletedHabitIds: dataset.store.deletedHabitIds } as any;
-        const removed = deleteDisabledHabitsFromBlob(fakeBlob);
-        dataset.store.deletedHabitIds = fakeBlob.deletedHabitIds;
+        const target = toHabitTarget();
+        const removed = deleteDisabledHabitsFromBlob(target);
+        dataset.store.deletedHabitIds = target.deletedHabitIds || [];
         return { ok: true, removed, snapshot: currentSnapshot() };
       }
 
@@ -121,35 +154,26 @@ if (typeof PluginAPI.onMessage === 'function') {
       }
 
       case 'splitSession': {
-        const fakeBlob = {
-          sessions: dataset.store.sessions,
-          taskTitles: dataset.store.taskTitles,
-          projectTitles: dataset.store.projectTitles,
-          deletedSessionKeys: dataset.store.deletedSessionKeys,
-        } as any;
-        const ok = splitSessionInBlob(fakeBlob, msg.key, msg.splitAtSec, msg.gapSec ?? 0);
-        dataset.store.sessions = fakeBlob.sessions;
+        const target = toSessionTarget();
+        const ok = splitSessionInBlob(target, msg.key, msg.splitAtSec, msg.gapSec ?? 0);
+        dataset.store.sessions = target.sessions;
+        dataset.store.deletedSessionKeys = target.deletedSessionKeys || [];
         return { ok, snapshot: currentSnapshot() };
       }
 
       case 'mergeSessions': {
-        const fakeBlob = {
-          sessions: dataset.store.sessions,
-          taskTitles: dataset.store.taskTitles,
-          projectTitles: dataset.store.projectTitles,
-          deletedSessionKeys: dataset.store.deletedSessionKeys,
-        } as any;
-        const ok = mergeSessionsInBlob(fakeBlob, msg.keyA, msg.keyB);
-        dataset.store.sessions = fakeBlob.sessions;
+        const target = toSessionTarget();
+        const ok = mergeSessionsInBlob(target, msg.keyA, msg.keyB);
+        dataset.store.sessions = target.sessions;
+        dataset.store.deletedSessionKeys = target.deletedSessionKeys || [];
         return { ok, snapshot: currentSnapshot() };
       }
 
       case 'editHabit': {
-        const h = dataset.store.habits[msg.habitId];
-        if (h) {
-          if (msg.title) h.title = msg.title;
-          h.countOnDay[msg.dayKey] = msg.value;
-        }
+        applyHabitEditToBlob(
+          { habits: dataset.store.habits, updatedAt: Date.now() },
+          { habitId: msg.habitId, title: msg.title, dayKey: msg.dayKey, value: msg.value },
+        );
         return { ok: true, snapshot: currentSnapshot() };
       }
 

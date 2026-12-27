@@ -1,7 +1,8 @@
 import type { PluginAPI as PluginAPIType } from '@super-productivity/plugin-api';
 import { HostSnapshot, STORAGE_KEYS } from '../../domain/types';
 import { sanitizeHabitsMap } from '../../domain/config';
-import { applyRetentionRollup, collectUsedTaskIds } from '../../application/storage/retentionService';
+import { collectUsedTaskIds } from '../../application/storage/retentionService';
+import { archiveExpiredOwnData } from './archiveSync';
 import { buildBackupPayload, getDueAutoBackupMonth } from '../../application/storage/backupService';
 import { mergeHabits } from '../../application/storage/habitStore';
 import { serializeBackupJson } from '../../application/storage/exportService';
@@ -11,7 +12,8 @@ import {
   snapshotDailyPlan,
   snapshotTaskTags,
 } from '../../application/tracking/telemetryTracker';
-import { loadMergedStore, readLocalMeta, writeLocalMeta } from '../../infrastructure/syncedStorage';
+import { loadMergedStore } from '../../application/storage/mergedStoreLoader';
+import { discoverDeviceKeys, readLocalMeta, writeLocalMeta } from '../../infrastructure/syncedStorage';
 import {
   combinedOwnNotes,
   currentNotesStorageInfo,
@@ -47,9 +49,11 @@ export async function performDeviceMonthlyBackup(rt: HostRuntime, dueMonth: stri
       combinedOwnNotes(rt),
       currentNotesStorageInfo(rt),
       true,
+      'all',
+      discoverDeviceKeys,
     );
     const filename = `time-quantum-backup-${rt.deviceId}-${dueMonth}.json`;
-    await rt.api.downloadFile(filename, serializeBackupJson(buildBackupPayload(store, Date.now())));
+    await rt.api.downloadFile(filename, serializeBackupJson(buildBackupPayload(store, Date.now(), rt.prefs)));
     await writeLocalMeta(rt.api, deviceAutoBackupKey(rt), dueMonth);
     rt.promptShownForMonth = dueMonth;
     rt.api.showSnack({ msg: `Monthly backup downloaded: ${filename}`, type: 'SUCCESS' });
@@ -149,7 +153,7 @@ export async function runMaintenance(rt: HostRuntime, force: boolean): Promise<v
   ]);
 
   let blobChanged = false;
-  if (applyRetentionRollup(rt.ownBlob, rt.config, Date.now(), rt.dayContext.startOfNextDayDiffMs) > 0) {
+  if ((await archiveExpiredOwnData(rt, Date.now())) > 0) {
     blobChanged = true;
   }
   if (await syncHabitsSnapshot(rt, appState)) blobChanged = true;
@@ -170,7 +174,11 @@ export async function runMaintenance(rt: HostRuntime, force: boolean): Promise<v
   await maybePromptAutoMonthlyBackup(rt);
 }
 
-export async function buildHostSnapshot(rt: HostRuntime, isBackground = false): Promise<HostSnapshot> {
+export async function buildHostSnapshot(
+  rt: HostRuntime,
+  isBackground = false,
+  archiveYears: string[] | 'all' = [],
+): Promise<HostSnapshot> {
   if (!isBackground) {
     await Promise.all([refreshConfig(rt), refreshDayContext(rt), refreshPrefs(rt)]);
     await runMaintenance(rt, true);
@@ -178,7 +186,13 @@ export async function buildHostSnapshot(rt: HostRuntime, isBackground = false): 
   if (rt.powerPrefs.syncNotesOnDevice) {
     await ensureNotesLoaded(rt);
   }
-  if (!rt.cachedMergedStore || rt.mergedStoreDirty || !isBackground) {
+  const missingArchive = (() => {
+    if (!rt.cachedMergedStore?.archiveInfo) return false;
+    const loaded = new Set(rt.cachedMergedStore.archiveInfo.loadedYears);
+    const needed = archiveYears === 'all' ? rt.cachedMergedStore.archiveInfo.years : archiveYears;
+    return needed.some((y) => rt.cachedMergedStore!.archiveInfo!.years.includes(y) && !loaded.has(y));
+  })();
+  if (!rt.cachedMergedStore || rt.mergedStoreDirty || missingArchive || !isBackground) {
     rt.cachedMergedStore = await loadMergedStore(
       rt.api,
       rt.deviceId,
@@ -189,6 +203,8 @@ export async function buildHostSnapshot(rt: HostRuntime, isBackground = false): 
       combinedOwnNotes(rt),
       currentNotesStorageInfo(rt),
       rt.powerPrefs.syncNotesOnDevice,
+      archiveYears,
+      discoverDeviceKeys,
     );
     rt.mergedStoreDirty = false;
   }

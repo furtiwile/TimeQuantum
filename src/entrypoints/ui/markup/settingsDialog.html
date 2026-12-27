@@ -1,0 +1,54 @@
+      <dialog id="tiCustomizeDialog" class="ti-dialog ti-settings-dialog">
+        <div class="ti-settings-head">
+          <div>
+            <h2>Settings</h2>
+            <p class="ti-settings-head-sub">Changes save automatically. Synced settings apply across all devices; device settings stay local.</p>
+          </div>
+          <div class="ti-settings-head-actions">
+            <div class="ti-settings-search">
+              <span class="material-icons" aria-hidden="true">search</span>
+              <input id="tiSettingsSearchInput" type="search" placeholder="Search settings…" aria-label="Search settings" />
+              <button id="tiSettingsSearchClear" type="button" class="ti-settings-search-clear hidden" aria-label="Clear search">
+                <span class="material-icons" aria-hidden="true">close</span>
+              </button>
+            </div>
+          </div>
+          <button id="tiSettingsCloseBtn" type="button" class="ti-circle-btn" title="Close settings" aria-label="Close settings">
+            <span class="material-icons" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <div class="ti-settings-body">
+          <nav class="ti-settings-nav" role="tablist" aria-label="Settings sections">
+            <button type="button" class="ti-settings-nav-btn" role="tab" data-settings-tab="general" aria-selected="true">
+              <span class="material-icons" aria-hidden="true">tune</span>
+              General
+            </button>
+            <button type="button" class="ti-settings-nav-btn" role="tab" data-settings-tab="dashboard" aria-selected="false">
+              <span class="material-icons" aria-hidden="true">dashboard_customize</span>
+              Dashboard
+            </button>
+            <button type="button" class="ti-settings-nav-btn" role="tab" data-settings-tab="goals" aria-selected="false">
+              <span class="material-icons" aria-hidden="true">flag</span>
+              Goals
+            </button>
+            <button type="button" class="ti-settings-nav-btn" role="tab" data-settings-tab="power" aria-selected="false">
+              <span class="material-icons" aria-hidden="true">bolt</span>
+              Power &amp; Device
+              <span id="tiPowerTabWarnDot" class="ti-warn-dot hidden" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="ti-settings-nav-btn" role="tab" data-settings-tab="data" aria-selected="false">
+              <span class="material-icons" aria-hidden="true">backup</span>
+              Data &amp; Backup
+            </button>
+          </nav>
+
+          <div class="ti-settings-pane">
+            <div id="tiSettingsSearchEmpty" class="ti-info-note hidden">
+              <span class="material-icons" aria-hidden="true">search_off</span>
+              <span>No settings match your search. Try keywords like <strong>heartbeat</strong>, <strong>gantt</strong>, <strong>habits</strong>, <strong>backup</strong>, or <strong>mobile</strong>.</span>
+            </div>
+/*INLINE_SETTINGS_PANELS*/
+          </div>
+        </div>
+      </dialog>

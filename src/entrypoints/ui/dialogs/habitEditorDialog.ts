@@ -34,7 +34,7 @@ export function openHabitEditorDialog(opts: HabitEditorOptions): void {
   valueLabel.textContent = isStopwatch ? 'Minutes on selected date' : 'Count on selected date';
 
   const loadValueForDate = () => {
-    const raw = opts.snapshot.store.habits[opts.habit.id]?.countOnDay?.[dateField.getDayKey()] || 0;
+    const raw = opts.snapshot.store.habits?.[opts.habit.id]?.countOnDay?.[dateField.getDayKey()] || 0;
     valueInput.value = String(isStopwatch ? Math.round(raw / 60000) : raw);
   };
   loadValueForDate();

@@ -11,7 +11,9 @@ import {
   LookupContext,
   SpDailyMeta,
   average,
+  classifyTaskWorkStatus,
   resolveDaySpan,
+  resolveProjectId,
   stdDev,
 } from './shared';
 
@@ -186,20 +188,22 @@ export function buildActivityLog(
     const sKey = sessionKey(tuple);
     if (kind === SESSION_KIND.WORK) {
       const title = ctx.allById.get(taskId)?.title || ctx.store.taskTitles[taskId] || '(Deleted task)';
-      const proj = ctx.projectById.get(projId);
-      const projectName = proj?.title || ctx.store.projectTitles[projId] || (projId ? 'Deleted Project' : '—');
-      const projectColor = projId ? colorForKey(projId, proj?.theme?.primary) : '#94a3b8';
+      const effProj = resolveProjectId(taskId, projId, ctx);
+      const proj = ctx.projectById.get(effProj);
+      const projectName = proj?.title || ctx.store.projectTitles[effProj] || (effProj ? 'Deleted Project' : '—');
+      const projectColor = effProj ? colorForKey(effProj, proj?.theme?.primary) : '#94a3b8';
       entries.push({
         dayKey: formatDayKey(startSec * 1000, diffMs),
         startSec,
         endSec: startSec + durSec,
         durationSec: durSec,
         taskId,
-        projectId: projId,
+        projectId: effProj,
         sessionKey: sKey,
         title,
         parentTitle: resolveParentTitle(taskId, ctx),
         hasNotes: taskHasNotes(taskId, ctx),
+        isNonWork: classifyTaskWorkStatus(taskId, effProj, ctx) === 'non_working',
         projectName,
         projectColor,
         kind: 'work',
@@ -245,20 +249,23 @@ export function buildActivityLog(
   if (active && activeMatches) {
     const startSec = Math.floor(active.startMs / 1000);
     const endSec = Math.floor(ctx.query.nowMs / 1000);
-    const proj = ctx.projectById.get(active.projectId);
+    const effProj = resolveProjectId(active.taskId, active.projectId, ctx);
+    const proj = ctx.projectById.get(effProj);
+    const todayStr = formatDayKey(ctx.query.nowMs, diffMs);
     entries.push({
-      dayKey: ctx.query.anchorDay,
+      dayKey: todayStr,
       startSec,
       endSec,
       durationSec: Math.max(0, endSec - startSec),
       taskId: active.taskId,
-      projectId: active.projectId,
+      projectId: effProj,
       sessionKey: '',
       title: active.taskTitle || ctx.allById.get(active.taskId)?.title || 'Active task',
       parentTitle: resolveParentTitle(active.taskId, ctx),
       hasNotes: taskHasNotes(active.taskId, ctx),
-      projectName: proj?.title || ctx.store.projectTitles[active.projectId] || (active.projectId ? 'Project' : '—'),
-      projectColor: active.projectId ? colorForKey(active.projectId, proj?.theme?.primary) : '#10b981',
+      isNonWork: classifyTaskWorkStatus(active.taskId, effProj, ctx) === 'non_working',
+      projectName: proj?.title || ctx.store.projectTitles[effProj] || (effProj ? 'Project' : '—'),
+      projectColor: effProj ? colorForKey(effProj, proj?.theme?.primary) : '#10b981',
       kind: 'live',
     });
   }

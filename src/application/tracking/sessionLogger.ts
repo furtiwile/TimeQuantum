@@ -59,7 +59,12 @@ export function closeActiveSession(
   let workSec = wallClockSec;
   let idleDiscardedSec = 0;
 
-  if (closedTask && typeof closedTask.timeSpent === 'number' && Number.isFinite(closedTask.timeSpent)) {
+  if (
+    closedTask &&
+    closedTask.id === active.taskId &&
+    typeof closedTask.timeSpent === 'number' &&
+    Number.isFinite(closedTask.timeSpent)
+  ) {
     const spDeltaSec = Math.max(0, Math.round((closedTask.timeSpent - active.startTimeSpentMs) / 1000));
     if (wallClockSec > spDeltaSec + IDLE_TOLERANCE_SEC) {
       workSec = spDeltaSec;

@@ -107,7 +107,7 @@ export function openActivityEditorDialog(opts: ActivityEditorOptions): void {
         taskId,
         title: clean,
         projectId,
-        projectName: p?.title || opts.snapshot.store.projectTitles[projectId] || '',
+        projectName: p?.title || opts.snapshot.store.projectTitles?.[projectId] || '',
         note,
       });
     }

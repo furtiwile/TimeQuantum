@@ -1,0 +1,104 @@
+      <header class="ti-topbar">
+        <div class="ti-topbar-group">
+          <button id="tiPrevBtn" type="button" class="ti-circle-btn" aria-label="Previous period">
+            <span class="material-icons" aria-hidden="true">chevron_left</span>
+          </button>
+          <div class="ti-anchor-wrap">
+            <button id="tiRangeBtn" type="button" class="ti-range-btn" aria-expanded="false" aria-haspopup="dialog">
+              <span class="material-icons" aria-hidden="true">calendar_today</span>
+              <span id="tiRangeLabel">—</span>
+            </button>
+            <div id="tiDatePopover" class="ti-popover hidden" role="dialog" aria-label="Select date"></div>
+          </div>
+          <button id="tiNextBtn" type="button" class="ti-circle-btn" aria-label="Next period">
+            <span class="material-icons" aria-hidden="true">chevron_right</span>
+          </button>
+          <button id="tiTodayBtn" type="button" class="ti-pill-btn">Today</button>
+        </div>
+
+        <div class="ti-tabs" role="group" aria-label="Timeframe">
+          <button type="button" data-tab="today" aria-pressed="true">Today</button>
+          <button type="button" data-tab="week" aria-pressed="false">7 Days</button>
+          <button type="button" data-tab="month" aria-pressed="false">Month</button>
+          <button type="button" data-tab="year" aria-pressed="false">Year</button>
+        </div>
+
+        <div class="grow"></div>
+
+        <div class="ti-topbar-group">
+          <div class="ti-tabs" role="group" aria-label="Views">
+            <button type="button" data-view="overview" aria-pressed="true" class="ti-habits-nav">
+              <span class="material-icons" aria-hidden="true">dashboard</span>
+              Overview
+            </button>
+            <button type="button" data-tab="activity" aria-pressed="false" class="ti-habits-nav">
+              <span class="material-icons" aria-hidden="true">list_alt</span>
+              Activity
+            </button>
+            <button type="button" data-tab="habits" aria-pressed="false" class="ti-habits-nav">
+              <span class="material-icons" aria-hidden="true">repeat</span>
+              Habits
+            </button>
+          </div>
+
+          <div class="ti-anchor-wrap">
+            <button id="tiFilterBtn" type="button" class="ti-pill-btn" aria-expanded="false" aria-haspopup="true">
+              <span class="material-icons" aria-hidden="true">filter_list</span>
+              Filter
+              <span id="tiFilterDot" class="ti-filter-dot hidden" aria-hidden="true"></span>
+            </button>
+            <div id="tiFilterPopover" class="ti-popover ti-popover--right stack hidden">
+              <div class="field">
+                <label>Work Mode</label>
+                <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Work mode filter">
+                  <button type="button" data-filter-work-mode="all" aria-pressed="true">All</button>
+                  <button type="button" data-filter-work-mode="working" aria-pressed="false">Working</button>
+                  <button type="button" data-filter-work-mode="non_working" aria-pressed="false">Non-Work</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>Project</label>
+                <div id="tiProjectFilterWrap"></div>
+              </div>
+              <div class="field">
+                <label>Tag</label>
+                <div id="tiTagFilterWrap"></div>
+              </div>
+              <div class="field">
+                <label>Group bars by</label>
+                <div class="ti-type-toggle ti-type-toggle-4" role="group" aria-label="Group bars by">
+                  <button type="button" data-filter-group="project" aria-pressed="true">Project</button>
+                  <button type="button" data-filter-group="tag" aria-pressed="false">Tag</button>
+                  <button type="button" data-filter-group="task" aria-pressed="false">Task</button>
+                  <button type="button" data-filter-group="work_status" aria-pressed="false">Status</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button id="tiCompareBtn" type="button" class="ti-circle-btn" title="Compare two periods" aria-label="Compare two periods">
+            <span class="material-icons" aria-hidden="true">compare_arrows</span>
+          </button>
+          <button id="tiRefreshBtn" type="button" class="ti-circle-btn" title="Refresh" aria-label="Refresh">
+            <span class="material-icons" aria-hidden="true">refresh</span>
+          </button>
+          <button id="tiCustomizeBtn" type="button" class="ti-circle-btn" title="Settings" aria-label="Settings">
+            <span class="material-icons" aria-hidden="true">settings</span>
+            <span id="tiSettingsWarnDot" class="ti-warn-dot hidden" aria-hidden="true"></span>
+          </button>
+        </div>
+      </header>
+
+      <div id="tiStatus" class="ti-status-line">Loading tracked history…</div>
+
+      <div id="tiBanners" class="stack"></div>
+
+      <section id="tiLiveBanner" class="hidden"></section>
+
+      <section id="tiKpis" class="ti-kpis"></section>
+
+      <section id="tiCallouts" class="ti-callouts-grid"></section>
+
+      <section id="tiCharts" class="ti-chart-grid"></section>
+
+      <section id="tiActivityLog" class="card hidden"></section>

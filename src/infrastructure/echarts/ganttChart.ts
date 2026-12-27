@@ -1,0 +1,218 @@
+import type { ChartTheme, GanttData, GanttSegment } from '../../domain/interfaces';
+import { formatClockFromMinutes, formatDurationMinutes, formatShortDate } from '../../domain/time';
+import { baseTooltip, echarts, escapeHtml } from './chartCore';
+
+const GANTT_KIND_LABELS: Record<GanttSegment['kind'], string> = {
+  work: 'Work',
+  live: 'Live',
+  break: 'Break',
+  idle: 'Idle',
+};
+
+const MAX_STRIPE_PATTERNS = 64;
+const stripePatternCache = new Map<string, HTMLCanvasElement>();
+
+function colorWithAlpha(color: string, alpha: number): string {
+  const hex = color.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (!hex) return color;
+  const full = hex[1].length === 3 ? hex[1].split('').map((c) => c + c).join('') : hex[1];
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+/** Returns a cached diagonal stripe canvas pattern for non-working Gantt blocks. */
+function getStripePattern(baseColor: string, isDark: boolean): { image: HTMLCanvasElement; repeat: 'repeat' } | string {
+  if (typeof document === 'undefined') return baseColor;
+  const key = `${baseColor}|${isDark ? 'd' : 'l'}`;
+  let canvas = stripePatternCache.get(key);
+  if (!canvas) {
+    if (stripePatternCache.size >= MAX_STRIPE_PATTERNS) {
+      const oldest = stripePatternCache.keys().next().value;
+      if (oldest !== undefined) stripePatternCache.delete(oldest);
+    }
+    canvas = document.createElement('canvas');
+    canvas.width = 10;
+    canvas.height = 10;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return baseColor;
+    ctx.fillStyle = baseColor;
+    ctx.fillRect(0, 0, 10, 10);
+    ctx.strokeStyle = isDark ? 'rgba(0,0,0,0.34)' : 'rgba(255,255,255,0.42)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-2, 10);
+    ctx.lineTo(10, -2);
+    ctx.moveTo(0, 12);
+    ctx.lineTo(12, 0);
+    ctx.stroke();
+    stripePatternCache.set(key, canvas);
+  }
+  return { image: canvas, repeat: 'repeat' };
+}
+
+function ganttItemStyle(seg: GanttSegment, theme: ChartTheme, nonWorkStyle: 'stripes' | 'hollow') {
+  if (seg.kind === 'break') {
+    return { color: theme.isDark ? 'rgba(148,163,184,0.28)' : 'rgba(148,163,184,0.35)' };
+  }
+  if (seg.kind === 'idle') {
+    return {
+      color: theme.isDark ? 'rgba(156,163,175,0.2)' : 'rgba(156,163,175,0.25)',
+      borderColor: theme.textMuted,
+      borderWidth: 1,
+      borderType: 'dashed' as const,
+    };
+  }
+  if (seg.isNonWork) {
+    if (nonWorkStyle === 'hollow') {
+      return {
+        color: colorWithAlpha(seg.color, theme.isDark ? 0.18 : 0.14),
+        borderColor: seg.kind === 'live' ? theme.text : seg.color,
+        borderWidth: 1.8,
+      };
+    }
+    return {
+      color: getStripePattern(seg.color, theme.isDark),
+      opacity: 0.88,
+      borderColor: seg.kind === 'live' ? theme.text : colorWithAlpha(seg.color, 0.7),
+      borderWidth: seg.kind === 'live' ? 1.5 : 1,
+    };
+  }
+  return {
+    color: seg.color,
+    borderColor: seg.kind === 'live' ? theme.text : 'transparent',
+    borderWidth: seg.kind === 'live' ? 1.5 : 0,
+  };
+}
+
+export function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EChartsCoreOption {
+  const rows = [...data.rows].reverse();
+  const rowCount = rows.length;
+  const nonWorkStyle = data.nonWorkStyle || 'stripes';
+  const seriesData = data.segments.map((seg) => ({
+    value: [
+      rowCount - 1 - seg.rowIndex,
+      seg.startMin,
+      seg.endMin,
+      seg.durationSec,
+      seg.kind,
+      seg.label,
+      seg.parentTitle || '',
+      seg.hasNotes ? 1 : 0,
+      formatDurationMinutes(seg.durationSec / 60),
+      seg.isNonWork ? 1 : 0,
+    ],
+    seg,
+    itemStyle: ganttItemStyle(seg, theme, nonWorkStyle),
+  }));
+
+  return {
+    animationDuration: 200,
+    textStyle: { fontFamily: theme.fontFamily, color: theme.text },
+    tooltip: {
+      ...baseTooltip(theme),
+      trigger: 'item',
+      formatter: (params: { value?: Array<number | string> }) => {
+        const v = params.value;
+        if (!v) return '';
+        const kindLabel = GANTT_KIND_LABELS[String(v[4]) as GanttSegment['kind']] || 'Work';
+        const nonWorkSuffix = v[9] ? ' · Non-Working' : '';
+        const parentLine = v[6] ? `<div style="opacity:0.75;font-size:11px">${escapeHtml(String(v[6]))} →</div>` : '';
+        const notesHint = v[7] ? '<div style="opacity:0.8;font-size:11px;margin-top:2px">Click to view notes</div>' : '';
+        return (
+          `${parentLine}<strong>${escapeHtml(String(v[5]))}</strong><br/>` +
+          `${kindLabel}${nonWorkSuffix} · ${formatClockFromMinutes(Number(v[1]))}–${formatClockFromMinutes(Number(v[2]))} ` +
+          `(${escapeHtml(String(v[8]))})${notesHint}`
+        );
+      },
+    },
+    grid: { top: 14, right: 14, bottom: 46, left: 40 },
+    xAxis: {
+      type: 'value',
+      min: data.minMinute,
+      max: data.maxMinute > data.minMinute ? data.maxMinute : data.minMinute + 60,
+      interval: 60,
+      axisLabel: { color: theme.textMuted, formatter: (val: number) => formatClockFromMinutes(val) },
+      splitLine: { lineStyle: { color: theme.divider } },
+    },
+    yAxis: {
+      type: 'category',
+      data: rows.map(formatShortDate),
+      axisLabel: { color: theme.textMuted },
+      axisLine: { lineStyle: { color: theme.divider } },
+    },
+    dataZoom: [
+      { type: 'inside', xAxisIndex: 0, filterMode: 'none' },
+      { type: 'slider', xAxisIndex: 0, filterMode: 'none', height: 18, bottom: 8, borderColor: theme.divider, textStyle: { color: theme.textMuted } },
+    ],
+    series: [
+      {
+        type: 'custom',
+        clip: true,
+        renderItem: (
+          params: { coordSys?: { x: number; y: number; width: number; height: number } },
+          api: {
+            value: (idx: number) => number | string;
+            coord: (pt: [number, number]) => [number, number];
+            size: (sz: [number, number]) => [number, number];
+            style: () => Record<string, unknown>;
+          },
+        ) => {
+          const rowIdx = Number(api.value(0));
+          const start = api.coord([Number(api.value(1)), rowIdx]);
+          const end = api.coord([Number(api.value(2)), rowIdx]);
+          if (!Number.isFinite(start[0]) || !Number.isFinite(end[0]) || !Number.isFinite(start[1])) return null;
+          const slotH = Number(api.size([0, 1])[1]);
+          const barHeight = Math.min(34, Math.max(12, (Number.isFinite(slotH) ? slotH : 28) * 0.62));
+          const rawWidth = Math.max(2, end[0] - start[0]);
+          const cs = params.coordSys;
+          const xLeft = cs ? Math.max(start[0], cs.x) : start[0];
+          const xRight = cs ? Math.min(start[0] + rawWidth, cs.x + cs.width) : start[0] + rawWidth;
+          const width = xRight - xLeft;
+          if (width <= 0) return null;
+          const yTop = start[1] - barHeight / 2;
+          const rect = {
+            type: 'rect',
+            shape: { x: xLeft, y: yTop, width, height: barHeight, r: 3 },
+            style: api.style(),
+          };
+          const kind = String(api.value(4));
+          if ((kind !== 'work' && kind !== 'live') || width < 60) {
+            return rect;
+          }
+          const rawTitle = String(api.value(5));
+          const durationLabel = String(api.value(8));
+          const isNonWork = Boolean(api.value(9));
+          const text = width >= 120 ? `${rawTitle} · ${durationLabel}` : rawTitle;
+          const textFill = nonWorkStyle === 'hollow' && isNonWork ? theme.text : '#ffffff';
+          return {
+            type: 'group',
+            children: [
+              rect,
+              {
+                type: 'text',
+                silent: true,
+                style: {
+                  x: xLeft + 6,
+                  y: start[1],
+                  text,
+                  fill: textFill,
+                  textVerticalAlign: 'middle',
+                  fontSize: 11,
+                  fontWeight: 500,
+                  fontFamily: theme.fontFamily,
+                  width: Math.max(0, width - 12),
+                  overflow: 'truncate',
+                  ellipsis: '…',
+                },
+              },
+            ],
+          };
+        },
+        encode: { x: [1, 2], y: 0 },
+        data: seriesData,
+      },
+    ],
+  };
+}

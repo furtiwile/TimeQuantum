@@ -25,7 +25,9 @@ export interface HostRuntime {
   ownRecentNotes: Record<string, string>;
   ownArchiveNotes: Record<string, string>;
   notesLoaded: boolean;
+  notesLoadPromise: Promise<void> | null;
   lastMaintDay: string | null;
+  lastPersistedBlobStr: string;
   lastPersistedRecentPayload: string;
   lastPersistedArchivePayload: string;
   lastNotesRollupDay: string | null;
@@ -57,7 +59,9 @@ export function createHostRuntime(api: PluginAPIType, logger: LoggerPort): HostR
     ownRecentNotes: {},
     ownArchiveNotes: {},
     notesLoaded: false,
+    notesLoadPromise: null,
     lastMaintDay: null,
+    lastPersistedBlobStr: '',
     lastPersistedRecentPayload: '',
     lastPersistedArchivePayload: '',
     lastNotesRollupDay: null,
@@ -133,8 +137,15 @@ export function flushPersistOwnBlob(rt: HostRuntime): Promise<void> {
   const snapshotStr = JSON.stringify(rt.ownBlob);
   const key = ownBlobKey(rt);
   const waiters = rt.persistWaiters.splice(0);
+  if (snapshotStr === rt.lastPersistedBlobStr) {
+    for (const resolve of waiters) resolve();
+    return Promise.resolve();
+  }
   rt.saveQueue = rt.saveQueue
     .then(() => rt.api.persistDataSynced(snapshotStr, key))
+    .then(() => {
+      rt.lastPersistedBlobStr = snapshotStr;
+    })
     .catch((err) => rt.logger.warn('persist failed:', err))
     .finally(() => {
       for (const resolve of waiters) resolve();

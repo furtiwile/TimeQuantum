@@ -6,10 +6,13 @@ export function createPluginLogger(
 ): LoggerPort {
   return {
     warn(message: string, detail?: unknown): void {
+      const text = `[${prefix}] ${message}`;
       if (typeof hostWarn === 'function') {
-        hostWarn(`[${prefix}] ${message}`, detail);
+        if (detail !== undefined) hostWarn(text, detail);
+        else hostWarn(text);
       } else if (typeof console !== 'undefined' && typeof console.warn === 'function') {
-        console.warn(`[${prefix}] ${message}`, detail);
+        if (detail !== undefined) console.warn(text, detail);
+        else console.warn(text);
       }
     },
   };

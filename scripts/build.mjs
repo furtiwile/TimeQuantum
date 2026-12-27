@@ -64,13 +64,61 @@ const uiResult = await esbuild.build({
 });
 const uiJs = uiResult.outputFiles[0].text;
 
-// 4. Safely inline into template.html (callback avoids $& / $$ replacement corruption, escape </script)
+// 4. Assemble CSS & HTML partials in exact cascade/DOM order, minify, and inline JS safely
+const uiRoot = path.join(root, 'src', 'entrypoints', 'ui');
+const CSS_FILES = [
+  'styles/layout.css',
+  'styles/calendarAndKpis.css',
+  'styles/chartsAndStatus.css',
+  'styles/activityAndDialogs.css',
+  'styles/workAndControls.css',
+  'styles/dropdownsAndOverlays.css',
+  'styles/responsive.css',
+  'styles/settings.css',
+  'styles/settingsResponsive.css',
+];
+const SETTINGS_PANEL_FILES = [
+  'markup/settings/generalPanel.html',
+  'markup/settings/dashboardPanel.html',
+  'markup/settings/goalsPanel.html',
+  'markup/settings/powerPanel.html',
+  'markup/settings/dataPanel.html',
+];
+const readPartial = (rel) => fs.readFileSync(path.join(uiRoot, rel), 'utf8');
+
 const safeUiJs = uiJs.replace(/<\/script/gi, '<\\/script');
-const template = fs.readFileSync(path.join(root, 'src', 'entrypoints', 'template.html'), 'utf8');
-if (!template.includes('/*INLINE_APP*/')) {
-  throw new Error('src/template.html is missing /*INLINE_APP*/ placeholder');
+const shellHtml = readPartial('markup/shell.html');
+if (!shellHtml.includes('/*INLINE_APP*/')) {
+  throw new Error('src/entrypoints/ui/markup/shell.html is missing /*INLINE_APP*/ placeholder');
 }
-const indexHtml = template.replace('/*INLINE_APP*/', () => safeUiJs);
+const rawCss = CSS_FILES.map(readPartial).join('\n');
+const minCss = esbuild.transformSync(rawCss, { loader: 'css', minify: true }).code.trim();
+const settingsPanelsHtml = SETTINGS_PANEL_FILES.map(readPartial).join('\n');
+const settingsDialogHtml = readPartial('markup/settingsDialog.html').replace(
+  '/*INLINE_SETTINGS_PANELS*/',
+  () => settingsPanelsHtml,
+);
+
+const assembledHtml = shellHtml
+  .replace('/*INLINE_STYLES*/', () => minCss)
+  .replace('/*INLINE_MAIN*/', () => readPartial('markup/main.html'))
+  .replace('/*INLINE_SETTINGS_DIALOG*/', () => settingsDialogHtml)
+  .replace('/*INLINE_DIALOGS*/', () => readPartial('markup/dialogs.html'));
+
+const htmlMinifiedTemplate = assembledHtml.replace(
+  /(<style>[\s\S]*?<\/style>|<script[\s\S]*?<\/script>)|<!--[\s\S]*?-->|>\s+</g,
+  (match, preserved) => {
+    if (preserved) return preserved;
+    return match.startsWith('<!--') ? '' : '><';
+  },
+);
+const leftover = [...htmlMinifiedTemplate.matchAll(/\/\*INLINE_[A-Z0-9_]*\*\//g)]
+  .map((m) => m[0])
+  .filter((tok) => tok !== '/*INLINE_APP*/');
+if (leftover.length > 0) {
+  throw new Error(`Unreplaced template placeholders: ${leftover.join(', ')}`);
+}
+const indexHtml = htmlMinifiedTemplate.replace('/*INLINE_APP*/', () => safeUiJs);
 fs.writeFileSync(path.join(dist, 'index.html'), indexHtml, 'utf8');
 
 // 5. Copy manifest, config-schema & icon

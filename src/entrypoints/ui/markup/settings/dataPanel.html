@@ -1,0 +1,98 @@
+            <!-- DATA & BACKUP -->
+            <section class="ti-settings-panel hidden" data-settings-panel="data">
+              <div class="ti-settings-section-head">
+                <h3>Data &amp; Backup</h3>
+                <span class="ti-scope-pill">
+                  <span class="material-icons" aria-hidden="true">cloud_done</span>
+                  All synced devices
+                </span>
+              </div>
+
+              <div id="tiBackupStats" class="ti-stat-chips"></div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Export</div>
+                <div class="stack" style="padding:14px; gap:10px">
+                  <div class="ti-setting-desc">Downloads merge data from <strong>every synced device</strong> (sessions, habits, notes, goals, completions, reschedules, recurring outcomes, and per-device labels).</div>
+                  <div class="ti-export-grid">
+                    <button id="tiExportJsonBtn" type="button" class="ti-export-tile ti-export-tile--primary">
+                      <span class="ti-export-tile-head">
+                        <span class="material-icons" aria-hidden="true">download</span>
+                        JSON Backup
+                      </span>
+                      <span class="ti-export-tile-sub">Complete restorable archive across all devices</span>
+                    </button>
+                    <button id="tiExportCsvBtn" type="button" class="ti-export-tile">
+                      <span class="ti-export-tile-head">
+                        <span class="material-icons" aria-hidden="true">table_view</span>
+                        CSV Table
+                      </span>
+                      <span class="ti-export-tile-sub">Spreadsheet-ready session rows for Excel / Sheets</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Cold Yearly Archives &amp; Import</div>
+                <div class="stack" style="padding:14px; gap:10px">
+                  <div class="ti-setting-desc">Sessions and telemetry older than your retention window move losslessly into DEFLATE-compressed yearly archives (<code>ti:archive:*</code>) so multi-year history is never lost. Older years load automatically on demand.</div>
+                  <div id="tiArchiveStatusSummary" class="text-muted text-sm"></div>
+                  <div class="row" style="gap:8px; flex-wrap:wrap">
+                    <label class="ti-pill-btn ti-file-trigger" for="tiImportFile">
+                      <span class="material-icons" aria-hidden="true">upload_file</span>
+                      Import JSON Backup
+                    </label>
+                    <input id="tiImportFile" type="file" accept=".json,application/json" class="hidden" />
+                    <button id="tiPruneBtn" type="button" class="ti-pill-btn">
+                      <span class="material-icons" aria-hidden="true">archive</span>
+                      Archive old data now
+                    </button>
+                  </div>
+                  <div id="tiImportPreview" class="ti-setting-card hidden" style="padding:12px; margin-top:4px">
+                    <div id="tiImportPreviewText" class="text-sm" style="margin-bottom:8px"></div>
+                    <label id="tiImportRestorePrefsRow" class="row hidden" style="gap:8px; align-items:center; margin-bottom:10px; cursor:pointer">
+                      <input id="tiImportRestorePrefsCb" type="checkbox" />
+                      <span class="text-sm">Also restore preferences &amp; work classification</span>
+                    </label>
+                    <div class="row" style="gap:8px">
+                      <button id="tiImportConfirmBtn" type="button" class="ti-pill-btn btn-primary">Confirm Import</button>
+                      <button id="tiImportCancelBtn" type="button" class="ti-pill-btn">Cancel</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Note Compression</div>
+                <div class="stack" style="padding:14px; gap:10px">
+                  <div class="ti-setting-desc">Keep recent task notes uncompressed for fast daily sync, and DEFLATE-compress older notes once per day to shrink synced storage.</div>
+                  <div id="tiNotesStorageSummary" class="text-muted text-sm"></div>
+                  <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Note compression mode">
+                    <button type="button" data-notes-mode="off" aria-pressed="false">Off</button>
+                    <button type="button" data-notes-mode="after_days" aria-pressed="true">After N days</button>
+                    <button type="button" data-notes-mode="always" aria-pressed="false">Always</button>
+                  </div>
+                  <div id="tiNotesDaysRow" class="field">
+                    <label for="tiNotesDaysSlider">Keep uncompressed for recent days (daily rollover compresses older notes)</label>
+                    <div class="ti-slider-row">
+                      <input id="tiNotesDaysSlider" type="range" min="1" max="30" step="1" value="7" />
+                      <input id="tiNotesDaysInput" type="number" min="1" max="3650" step="1" value="7" aria-label="Custom days" />
+                    </div>
+                  </div>
+                  <div class="row" style="gap:8px; flex-wrap:wrap">
+                    <button id="tiNotesApplyBtn" type="button" class="ti-pill-btn btn-primary">
+                      <span class="material-icons" aria-hidden="true">compress</span>
+                      Apply now
+                    </button>
+                    <button id="tiNotesEstimateBtn" type="button" class="ti-pill-btn">
+                      <span class="material-icons" aria-hidden="true">calculate</span>
+                      Estimate savings
+                    </button>
+                  </div>
+                  <div id="tiNotesEstimateContainer" class="hidden"></div>
+                </div>
+              </div>
+
+              <div id="tiBackupMsg" class="text-sm"></div>
+            </section>

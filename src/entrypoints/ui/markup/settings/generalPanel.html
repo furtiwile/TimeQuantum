@@ -1,0 +1,177 @@
+            <!-- GENERAL -->
+            <section class="ti-settings-panel" data-settings-panel="general">
+              <div class="ti-settings-section-head">
+                <h3>General</h3>
+                <span class="ti-scope-pill">
+                  <span class="material-icons" aria-hidden="true">cloud_done</span>
+                  Synced
+                </span>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Startup Defaults</div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Default view on open</div>
+                    <div class="ti-setting-desc">Choose whether TimeQuantum opens on the charts dashboard (Overview), the editable session list (Activity), or your habit streaks and correlations (Habits).</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Default view">
+                    <button type="button" data-default-view="overview" aria-pressed="true">Overview</button>
+                    <button type="button" data-default-view="activity" aria-pressed="false">Activity</button>
+                    <button type="button" data-default-view="habits" aria-pressed="false">Habits</button>
+                  </div>
+                </div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Default timeframe</div>
+                    <div class="ti-setting-desc">Initial date range loaded when you open the plugin — pick Today for quick check-ins or 7 Days / Month for broader trends.</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-4" role="group" aria-label="Default timeframe">
+                    <button type="button" data-default-period="today" aria-pressed="true">Today</button>
+                    <button type="button" data-default-period="week" aria-pressed="false">7 Days</button>
+                    <button type="button" data-default-period="month" aria-pressed="false">Month</button>
+                    <button type="button" data-default-period="year" aria-pressed="false">Year</button>
+                  </div>
+                </div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Default grouping</div>
+                    <div class="ti-setting-desc">Controls how the Daily Focus bars, Breakdown donut, and Gantt colors organize your work across all devices (can be overridden per device in Dashboard).</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-4" role="group" aria-label="Default grouping">
+                    <button type="button" data-default-group="project" aria-pressed="true">Project</button>
+                    <button type="button" data-default-group="tag" aria-pressed="false">Tag</button>
+                    <button type="button" data-default-group="task" aria-pressed="false">Task</button>
+                    <button type="button" data-default-group="work_status" aria-pressed="false">Status</button>
+                  </div>
+                </div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Default filters</div>
+                    <div class="ti-setting-desc">Automatically narrow every chart and KPI to a specific project or tag at startup. Leave on "All" to see everything.</div>
+                  </div>
+                  <div class="ti-form-grid-2">
+                    <div class="field">
+                      <label>Project</label>
+                      <div id="tiDefaultProjectWrap"></div>
+                    </div>
+                    <div class="field">
+                      <label>Tag</label>
+                      <div id="tiDefaultTagWrap"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Work Classification</div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Default work mode on open</div>
+                    <div class="ti-setting-desc">Choose whether TimeQuantum starts on All sessions, Working only, or Non-Working only.</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Default work mode">
+                    <button type="button" data-default-work-mode="all" aria-pressed="true">All</button>
+                    <button type="button" data-default-work-mode="working" aria-pressed="false">Working</button>
+                    <button type="button" data-default-work-mode="non_working" aria-pressed="false">Non-Working</button>
+                  </div>
+                </div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Unassigned tags default to</div>
+                    <div class="ti-setting-desc">Applies to tasks that have no tags or only tags not placed in either list below.</div>
+                  </div>
+                  <div class="ti-type-toggle" role="group" aria-label="Default classification for unassigned tags">
+                    <button type="button" data-default-work-class="working" aria-pressed="true">Working</button>
+                    <button type="button" data-default-work-class="non_working" aria-pressed="false">Non-Working</button>
+                  </div>
+                </div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">If a task has both Working &amp; Non-Working tags</div>
+                    <div class="ti-setting-desc">Choose which classification takes precedence when tags conflict.</div>
+                  </div>
+                  <div class="ti-type-toggle" role="group" aria-label="Tag conflict rule">
+                    <button type="button" data-work-conflict="working_wins" aria-pressed="true">Working wins</button>
+                    <button type="button" data-work-conflict="non_working_wins" aria-pressed="false">Non-Working wins</button>
+                  </div>
+                </div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Non-Working Gantt block style</div>
+                    <div class="ti-setting-desc">How Non-Working sessions are distinguished on the Gantt timeline while keeping their project or tag color.</div>
+                  </div>
+                  <div class="ti-type-toggle" role="group" aria-label="Non-working Gantt style">
+                    <button type="button" data-nonwork-gantt-style="stripes" aria-pressed="true">Diagonal Stripes</button>
+                    <button type="button" data-nonwork-gantt-style="hollow" aria-pressed="false">Hollow Outline</button>
+                  </div>
+                </div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Assign projects</div>
+                    <div class="ti-setting-desc">Click any project to cycle: <strong>Unassigned → Working → Non-Working</strong>. Tags override project classification (<strong>Tags &gt; Projects &gt; Default</strong>).</div>
+                  </div>
+                  <div id="tiWorkProjectChips" class="ti-tag-chips"></div>
+                  <div class="ti-tag-summary-grid">
+                    <div class="ti-tag-summary-box">
+                      <div class="ti-tag-summary-label">Working projects</div>
+                      <div id="tiWorkingProjectsSummary" class="ti-tag-summary-val">None</div>
+                    </div>
+                    <div class="ti-tag-summary-box">
+                      <div class="ti-tag-summary-label">Non-Working projects</div>
+                      <div id="tiNonWorkingProjectsSummary" class="ti-tag-summary-val">None</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Assign tags</div>
+                    <div class="ti-setting-desc">Click any tag to cycle: <strong>Unassigned → Working → Non-Working</strong>. Overrides project classification; live Super Productivity tags take priority over saved snapshots.</div>
+                  </div>
+                  <div id="tiWorkTagChips" class="ti-tag-chips"></div>
+                  <div class="ti-tag-summary-grid">
+                    <div class="ti-tag-summary-box">
+                      <div class="ti-tag-summary-label">Working tags</div>
+                      <div id="tiWorkingTagsSummary" class="ti-tag-summary-val">None</div>
+                    </div>
+                    <div class="ti-tag-summary-box">
+                      <div class="ti-tag-summary-label">Non-Working tags</div>
+                      <div id="tiNonWorkingTagsSummary" class="ti-tag-summary-val">None</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ti-setting-card">
+                <div class="ti-setting-card-head">Interface &amp; Refresh</div>
+                <div class="ti-setting-row ti-setting-row--stack">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Top bar while scrolling</div>
+                    <div class="ti-setting-desc"><strong>Static</strong> stays at the top of the page. <strong>Sticky</strong> stays pinned as you scroll. <strong>Smart Hide</strong> tucks away when scrolling down and reappears as soon as you scroll up.</div>
+                  </div>
+                  <div class="ti-type-toggle ti-type-toggle-3" role="group" aria-label="Top bar behavior">
+                    <button type="button" data-topbar-mode="static" aria-pressed="false">Static</button>
+                    <button type="button" data-topbar-mode="sticky" aria-pressed="true">Sticky</button>
+                    <button type="button" data-topbar-mode="smart_hide" aria-pressed="false">Smart Hide</button>
+                  </div>
+                </div>
+                <div class="ti-setting-row">
+                  <div class="ti-setting-info">
+                    <div class="ti-setting-title">Refresh hovered chart after idle</div>
+                    <div class="ti-setting-desc">Prevents tooltips from jumping under your mouse during live updates. After this many idle seconds, the pending refresh applies automatically (0 = wait until your mouse leaves).</div>
+                  </div>
+                  <div class="ti-goal-input-wrap">
+                    <input id="tiHoverIdleSeconds" type="number" min="0" max="3600" step="10" style="width:76px" />
+                    <span>s</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ti-info-note">
+                <span class="material-icons" aria-hidden="true">info</span>
+                <span>
+                  Tracking rules (daily focus goal, deep-work minutes, break gap, recurring grouping, timeline rounding, and raw retention) live in
+                  <strong>Super Productivity → Settings → Plugins → TimeQuantum</strong>.
+                </span>
+              </div>
+            </section>

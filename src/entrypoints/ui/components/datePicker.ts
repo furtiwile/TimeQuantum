@@ -37,6 +37,7 @@ export interface DatePickerController {
   toggle(): void;
   close(): void;
   isOpen(): boolean;
+  destroy(): void;
 }
 
 /** Manages the interactive month calendar popover highlighting the active date or range. */
@@ -49,9 +50,12 @@ export function createDatePickerPopover(opts: DatePickerOptions): DatePickerCont
 
   const syncViewToAnchor = () => {
     const st = opts.getState();
-    const [y, m] = st.anchorDay.split('-').map(Number);
-    viewYear = Number.isFinite(y) ? y : new Date().getFullYear();
-    viewMonth0 = Number.isFinite(m) ? m - 1 : new Date().getMonth();
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(st.anchorDay);
+    const now = new Date();
+    const y = match ? Number(match[1]) : now.getFullYear();
+    const m = match ? Number(match[2]) : now.getMonth() + 1;
+    viewYear = y > 0 ? y : now.getFullYear();
+    viewMonth0 = m >= 1 && m <= 12 ? m - 1 : now.getMonth();
     yearPageStart = Math.floor(viewYear / 12) * 12;
     mode = st.preferredMode || 'day';
   };
@@ -228,7 +232,7 @@ export function createDatePickerPopover(opts: DatePickerOptions): DatePickerCont
     todayBtn.type = 'button';
     todayBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      opts.onSelectDay(todayStr);
+      if (todayStr) opts.onSelectDay(todayStr);
       close();
     });
     foot.append(todayBtn);
@@ -248,24 +252,30 @@ export function createDatePickerPopover(opts: DatePickerOptions): DatePickerCont
     opts.anchorBtn.setAttribute('aria-expanded', 'true');
   };
 
-  document.addEventListener('click', (e) => {
+  const onDocClick = (e: MouseEvent) => {
     if (!open) return;
     const target = e.target as Node | null;
     if (target && (opts.popoverEl.contains(target) || opts.anchorBtn.contains(target))) return;
     close();
-  });
-
-  document.addEventListener('keydown', (e) => {
+  };
+  const onDocKeydown = (e: KeyboardEvent) => {
     if (!open || e.key !== 'Escape') return;
     e.preventDefault();
     e.stopPropagation();
     close();
-  });
+  };
+  document.addEventListener('click', onDocClick);
+  document.addEventListener('keydown', onDocKeydown);
 
   return {
     toggle,
     close,
     isOpen: () => open,
+    destroy: () => {
+      close();
+      document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onDocKeydown);
+    },
   };
 }
 

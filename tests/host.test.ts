@@ -164,6 +164,10 @@ test('enqueuePersistOwnBlob coalesces rapid writes and flushPersistOwnBlob resol
   assert.equal(mock.counts().persistCalls, 1);
   const saved = JSON.parse(mock.synced.get(`${STORAGE_KEYS.DEVICE_KEY_PREFIX}dev1`) || '{}');
   assert.equal(saved.taskTitles.t1, 'Final');
+
+  // Calling flushPersistOwnBlob again with identical serialized blob is a no-op
+  await flushPersistOwnBlob(rt);
+  assert.equal(mock.counts().persistCalls, 1);
 });
 
 test('conditional hook registration skips disabled hooks and registers enabled hooks once', () => {

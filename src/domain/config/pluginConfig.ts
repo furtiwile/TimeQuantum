@@ -2,12 +2,17 @@ import {
   DEFAULT_CONFIG,
   DEFAULT_PREFS,
   DEFAULT_TOGGLES,
+  GroupByMode,
+  NonWorkGanttStyle,
   NotesCompressionMode,
   PluginConfig,
   UiPreferences,
+  WorkClassification,
+  WorkModeFilter,
+  WorkTagConflictRule,
   WorkdayDriftLineMode,
 } from '../types/config';
-import { sanitizeNumberMap } from './sanitizers';
+import { sanitizeNumberMap, sanitizeStringArray } from './sanitizers';
 
 export function normalizeConfig(raw: Record<string, unknown> | null | undefined): PluginConfig {
   const num = (key: keyof PluginConfig, min: number, max: number): number => {
@@ -63,6 +68,10 @@ export function normalizeNotesCompressionMode(raw: unknown): NotesCompressionMod
     : DEFAULT_PREFS.notesCompressionMode;
 }
 
+export function isGroupByMode(val: unknown): val is GroupByMode {
+  return val === 'project' || val === 'tag' || val === 'task' || val === 'work_status';
+}
+
 export function normalizePrefs(raw: unknown): UiPreferences {
   if (!raw || typeof raw !== 'object') {
     return { ...DEFAULT_PREFS, toggles: { ...DEFAULT_TOGGLES } };
@@ -86,10 +95,9 @@ export function normalizePrefs(raw: unknown): UiPreferences {
       : activeTab === 'activity' || activeTab === 'habits'
         ? 'month'
         : activeTab;
-  const groupBy =
-    r.groupBy === 'project' || r.groupBy === 'tag' || r.groupBy === 'task'
-      ? r.groupBy
-      : DEFAULT_PREFS.groupBy;
+  const isWorkMode = (val: unknown): val is WorkModeFilter =>
+    val === 'all' || val === 'working' || val === 'non_working';
+  const groupBy = isGroupByMode(r.groupBy) ? r.groupBy : DEFAULT_PREFS.groupBy;
   const toggles = { ...DEFAULT_TOGGLES };
   if (r.toggles && typeof r.toggles === 'object') {
     for (const k of Object.keys(DEFAULT_TOGGLES) as Array<keyof typeof DEFAULT_TOGGLES>) {
@@ -109,10 +117,21 @@ export function normalizePrefs(raw: unknown): UiPreferences {
     r.defaultPeriod === 'year'
       ? r.defaultPeriod
       : DEFAULT_PREFS.defaultPeriod;
-  const defaultGroupBy =
-    r.defaultGroupBy === 'project' || r.defaultGroupBy === 'tag' || r.defaultGroupBy === 'task'
-      ? r.defaultGroupBy
-      : DEFAULT_PREFS.defaultGroupBy;
+  const defaultGroupBy = isGroupByMode(r.defaultGroupBy) ? r.defaultGroupBy : DEFAULT_PREFS.defaultGroupBy;
+  const defaultWorkClassification: WorkClassification =
+    r.defaultWorkClassification === 'working' || r.defaultWorkClassification === 'non_working'
+      ? r.defaultWorkClassification
+      : DEFAULT_PREFS.defaultWorkClassification;
+  const workTagConflictRule: WorkTagConflictRule =
+    r.workTagConflictRule === 'working_wins' || r.workTagConflictRule === 'non_working_wins'
+      ? r.workTagConflictRule
+      : DEFAULT_PREFS.workTagConflictRule;
+  const defaultWorkMode = isWorkMode(r.defaultWorkMode) ? r.defaultWorkMode : DEFAULT_PREFS.defaultWorkMode;
+  const selectedWorkMode = isWorkMode(r.selectedWorkMode) ? r.selectedWorkMode : DEFAULT_PREFS.selectedWorkMode;
+  const nonWorkGanttStyle: NonWorkGanttStyle =
+    r.nonWorkGanttStyle === 'stripes' || r.nonWorkGanttStyle === 'hollow'
+      ? r.nonWorkGanttStyle
+      : DEFAULT_PREFS.nonWorkGanttStyle;
   const topBarMode =
     r.topBarMode === 'static' || r.topBarMode === 'sticky' || r.topBarMode === 'smart_hide'
       ? r.topBarMode
@@ -131,6 +150,15 @@ export function normalizePrefs(raw: unknown): UiPreferences {
     groupBy,
     selectedProjectId: typeof r.selectedProjectId === 'string' ? r.selectedProjectId : 'all',
     selectedTagId: typeof r.selectedTagId === 'string' ? r.selectedTagId : 'all',
+    workingTagIds: sanitizeStringArray(r.workingTagIds),
+    nonWorkingTagIds: sanitizeStringArray(r.nonWorkingTagIds),
+    workingProjectIds: sanitizeStringArray(r.workingProjectIds),
+    nonWorkingProjectIds: sanitizeStringArray(r.nonWorkingProjectIds),
+    defaultWorkClassification,
+    workTagConflictRule,
+    defaultWorkMode,
+    selectedWorkMode,
+    nonWorkGanttStyle,
     hoverIdleRefreshSeconds: clampHoverIdleSeconds(r.hoverIdleRefreshSeconds),
     notesCompressionMode: normalizeNotesCompressionMode(r.notesCompressionMode),
     notesCompressionDays: clampNotesCompressionDays(r.notesCompressionDays),

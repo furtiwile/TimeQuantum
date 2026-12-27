@@ -20,7 +20,8 @@ import type {
   WeeklyTrendPoint,
   YearOverviewData,
 } from '../../domain/interfaces';
-import { addDays, formatDayKey, formatDisplayDate, formatDisplayMonth, formatShortDate, getRangeDays } from '../../domain/time';
+import { findSortedRangeBounds, rangeTimeBoundsSec } from './indexing';
+import { addDays, formatDayKey, formatDisplayMonth, formatShortDate, getRangeDays } from '../../domain/time';
 import {
   LookupContext,
   average,
@@ -32,21 +33,30 @@ import {
 
 export function buildEstimateAccuracy(rangeDays: string[], ctx: LookupContext): EstimateAccuracyData {
   const accMap = new Map<string, { id: string; label: string; estMs: number; actMs: number }>();
+  const rangeSet = new Set(rangeDays);
 
-  for (const t of ctx.leafTasks) {
-    if (!t.timeEstimate || t.timeEstimate <= 0 || !matchesFilters(t.id, t.projectId || '', ctx)) continue;
-    const spentInRangeMs = rangeDays.reduce((sum, d) => sum + (t.timeSpentOnDay?.[d] || 0), 0);
+  const tasks = ctx.matchingLeafTasks ?? ctx.leafTasks;
+  const needFilter = !ctx.matchingLeafTasks;
+  for (let i = 0; i < tasks.length; i++) {
+    const t = tasks[i];
+    if (!t.timeEstimate || t.timeEstimate <= 0 || !t.timeSpentOnDay) continue;
+    if (needFilter && !matchesFilters(t.id, t.projectId || '', ctx)) continue;
+    let spentInRangeMs = 0;
+    const byDay = t.timeSpentOnDay;
+    for (const d in byDay) {
+      const ms = byDay[d];
+      if (ms > 0 && rangeSet.has(d)) spentInRangeMs += ms;
+    }
     if (spentInRangeMs <= 0) continue;
 
-    const key = ctx.query.groupBy === 'project' ? (t.projectId || '__none__') : t.id;
-    const label =
-      ctx.query.groupBy === 'project'
-        ? ctx.projectById.get(key)?.title || ctx.store.projectTitles[key] || 'No Project'
-        : t.title;
-    const cur = accMap.get(key) || { id: key, label, estMs: 0, actMs: 0 };
-    cur.estMs += t.timeEstimate;
-    cur.actMs += t.timeSpent || spentInRangeMs;
-    accMap.set(key, cur);
+    const actBase = t.timeSpent || spentInRangeMs;
+    const buckets = resolveGroupBuckets(t.id, t.projectId || '', ctx);
+    for (const b of buckets) {
+      const cur = accMap.get(b.id) || { id: b.id, label: b.label, estMs: 0, actMs: 0 };
+      cur.estMs += t.timeEstimate * b.weight;
+      cur.actMs += actBase * b.weight;
+      accMap.set(b.id, cur);
+    }
   }
 
   const items: EstimateAccuracyItem[] = Array.from(accMap.values())
@@ -70,17 +80,31 @@ export function buildFocusTrend(
   config: PluginConfig,
   diffMs: number,
   isYear: boolean,
+  precomputedDayKeys?: string[],
 ): FocusTrendData {
   const bucketKeys = isYear ? Array.from(new Set(rangeDays.map((d) => d.slice(0, 7)))) : rangeDays;
   const labels = bucketKeys.map((k) => (isYear ? formatDisplayMonth(k) : formatShortDate(k)));
   const grouped = new Map<string, SessionTuple[]>();
+  const groupedDayKeys = isYear ? new Map<string, string[]>() : null;
 
-  for (const s of sortedWork) {
-    const dKey = formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs);
+  for (let i = 0; i < sortedWork.length; i++) {
+    const s = sortedWork[i];
+    const dKey = precomputedDayKeys ? precomputedDayKeys[i] : formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs);
     const key = isYear ? dKey.slice(0, 7) : dKey;
-    const list = grouped.get(key) || [];
+    let list = grouped.get(key);
+    if (!list) {
+      list = [];
+      grouped.set(key, list);
+    }
     list.push(s);
-    grouped.set(key, list);
+    if (groupedDayKeys) {
+      let dkList = groupedDayKeys.get(key);
+      if (!dkList) {
+        dkList = [];
+        groupedDayKeys.set(key, dkList);
+      }
+      dkList.push(dKey);
+    }
   }
 
   const deepWorkPct: number[] = [];
@@ -88,14 +112,14 @@ export function buildFocusTrend(
   const switchesPerHr: number[] = [];
 
   for (const key of bucketKeys) {
-    const list = grouped.get(key) || [];
-    if (list.length === 0) {
+    const list = grouped.get(key);
+    if (!list || list.length === 0) {
       deepWorkPct.push(0);
       avgSessionMin.push(0);
       switchesPerHr.push(0);
       continue;
     }
-    const m = computeSessionMetrics(list, config, diffMs);
+    const m = computeSessionMetrics(list, config, diffMs, groupedDayKeys?.get(key), !isYear);
     deepWorkPct.push(m.deepWorkPct);
     avgSessionMin.push(Math.round(m.avgSessionSec / 60));
     switchesPerHr.push(m.switchesPerHour);
@@ -109,8 +133,10 @@ export function buildTopTasks(
   sortedWork: SessionTuple[],
   sessionWorkByDay: Map<string, number>,
   ctx: LookupContext,
+  workByDay?: Map<string, SessionTuple[]>,
 ): TopTasksData {
   const agg = new Map<string, { id: string; label: string; color: string; totalSec: number; sessionCount: number }>();
+  const dailyOnlySet = new Set<string>();
 
   const addEntry = (taskId: string, projectId: string, sec: number, count: number) => {
     for (const b of resolveGroupBuckets(taskId, projectId, ctx)) {
@@ -121,22 +147,47 @@ export function buildTopTasks(
     }
   };
 
-  for (const day of rangeDays) {
-    if ((sessionWorkByDay.get(day) || 0) > 0) {
-      for (const s of sortedWork) {
-        if (formatDayKey(s[SESSION_IDX.START_SEC] * 1000, ctx.query.startOfNextDayDiffMs) !== day) continue;
+  if (workByDay) {
+    for (const day of rangeDays) {
+      if ((sessionWorkByDay.get(day) || 0) > 0) {
+        for (const s of workByDay.get(day) || []) {
+          addEntry(s[SESSION_IDX.TASK_ID], s[SESSION_IDX.PROJECT_ID], s[SESSION_IDX.DURATION_SEC], 1);
+        }
+      } else {
+        dailyOnlySet.add(day);
+      }
+    }
+  } else {
+    const rangeSet = new Set(rangeDays);
+    for (const s of sortedWork) {
+      const d = formatDayKey(s[SESSION_IDX.START_SEC] * 1000, ctx.query.startOfNextDayDiffMs);
+      if (rangeSet.has(d) && (sessionWorkByDay.get(d) || 0) > 0) {
         addEntry(s[SESSION_IDX.TASK_ID], s[SESSION_IDX.PROJECT_ID], s[SESSION_IDX.DURATION_SEC], 1);
       }
-      continue;
     }
-    for (const t of ctx.leafTasks) {
-      const ms = t.timeSpentOnDay?.[day];
-      if (!ms || ms <= 0 || !matchesFilters(t.id, t.projectId || '', ctx)) continue;
-      addEntry(t.id, t.projectId || '', Math.round(ms / 1000), 0);
+    for (const day of rangeDays) {
+      if ((sessionWorkByDay.get(day) || 0) <= 0) dailyOnlySet.add(day);
     }
   }
 
-  const totalSec = Array.from(agg.values()).reduce((sum, x) => sum + x.totalSec, 0);
+  if (dailyOnlySet.size > 0) {
+    const tasks = ctx.matchingLeafTasks ?? ctx.leafTasks;
+    const needFilter = !ctx.matchingLeafTasks;
+    for (let i = 0; i < tasks.length; i++) {
+      const t = tasks[i];
+      const byDay = t.timeSpentOnDay;
+      if (!byDay) continue;
+      if (needFilter && !matchesFilters(t.id, t.projectId || '', ctx)) continue;
+      for (const d in byDay) {
+        const ms = byDay[d];
+        if (!dailyOnlySet.has(d) || !ms || ms <= 0) continue;
+        addEntry(t.id, t.projectId || '', Math.round(ms / 1000), 0);
+      }
+    }
+  }
+
+  let totalSec = 0;
+  for (const x of agg.values()) totalSec += x.totalSec;
   const items: TopTaskItem[] = Array.from(agg.values())
     .sort((a, b) => b.totalSec - a.totalSec)
     .slice(0, 10)
@@ -173,8 +224,23 @@ export function buildFatigueCurve(
 
   const breaksAfterDeep: number[] = [];
   const breaksAfterShallow: number[] = [];
+  let wIdx = 0;
   for (const b of breaksInRange) {
-    const prevWork = sortedWork.find((s) => Math.abs(s[SESSION_IDX.START_SEC] + s[SESSION_IDX.DURATION_SEC] - b.startSec) <= 5);
+    while (
+      wIdx < sortedWork.length &&
+      sortedWork[wIdx][SESSION_IDX.START_SEC] + sortedWork[wIdx][SESSION_IDX.DURATION_SEC] < b.startSec - 5
+    ) {
+      wIdx += 1;
+    }
+    let prevWork: SessionTuple | null = null;
+    for (let j = wIdx; j < sortedWork.length; j++) {
+      const end = sortedWork[j][SESSION_IDX.START_SEC] + sortedWork[j][SESSION_IDX.DURATION_SEC];
+      if (end > b.startSec + 5) break;
+      if (Math.abs(end - b.startSec) <= 5) {
+        prevWork = sortedWork[j];
+        break;
+      }
+    }
     if (!prevWork) continue;
     const min = b.durationSec / 60;
     if (prevWork[SESSION_IDX.DURATION_SEC] >= deepThresholdSec) breaksAfterDeep.push(min);
@@ -205,9 +271,10 @@ export function buildFocusRatio(
     if (dur >= deepThresholdSec) deepSec += dur;
     else shallowSec += dur;
   }
-  const idleSec = sessionsInRange
-    .filter((s) => s[SESSION_IDX.KIND] === SESSION_KIND.IDLE_DISCARDED)
-    .reduce((sum, s) => sum + s[SESSION_IDX.DURATION_SEC], 0);
+  let idleSec = 0;
+  for (const s of sessionsInRange) {
+    if (s[SESSION_IDX.KIND] === SESSION_KIND.IDLE_DISCARDED) idleSec += s[SESSION_IDX.DURATION_SEC];
+  }
 
   return {
     deepWorkMin: Math.round(deepSec / 60),
@@ -222,27 +289,44 @@ export function buildYearOverview(
   store: MergedStoreData,
   sessionWorkByDay: Map<string, number>,
   ctx: LookupContext,
+  precomputedWorkByDay?: Map<string, number>,
 ): YearOverviewData {
   const yearDays = getRangeDays('year', `${year}-01-01`).current;
-  const yearWork = sumPeriodWorkSec(yearDays, sessionWorkByDay, ctx);
+  const workSecByDay = precomputedWorkByDay || sumPeriodWorkSec(yearDays, sessionWorkByDay, ctx).workSecByDay;
   const monthMap = new Map<string, number>();
   const calendarCells: Array<[string, number]> = [];
   let maxDayMin = 60;
 
   for (const d of yearDays) {
-    const mins = Math.round((yearWork.workSecByDay.get(d) || 0) / 60);
+    const mins = Math.round((workSecByDay.get(d) || 0) / 60);
     calendarCells.push([d, mins]);
     if (mins > maxDayMin) maxDayMin = mins;
     const m = d.slice(0, 7);
     monthMap.set(m, (monthMap.get(m) || 0) + mins);
   }
 
+  const workMode = ctx.query.selectedWorkMode || 'all';
+  const noFilters =
+    workMode === 'all' &&
+    ctx.query.selectedProjectId === 'all' &&
+    ctx.query.selectedTagId === 'all';
+  const onlyProjectFilter =
+    workMode === 'all' &&
+    ctx.query.selectedProjectId !== 'all' &&
+    ctx.query.selectedTagId === 'all';
+
   const months: string[] = [];
   const monthTotalsMin: number[] = [];
   for (let m = 1; m <= 12; m++) {
     const key = `${year}-${String(m).padStart(2, '0')}`;
     months.push(key);
-    monthTotalsMin.push(Math.max(monthMap.get(key) || 0, Math.round((store.summaries[key]?.workSec || 0) / 60)));
+    const sum = store.summaries[key];
+    const summarySec = noFilters
+      ? sum?.workSec || 0
+      : onlyProjectFilter
+        ? sum?.byProject?.[ctx.query.selectedProjectId] || 0
+        : 0;
+    monthTotalsMin.push(Math.max(monthMap.get(key) || 0, Math.round(summarySec / 60)));
   }
 
   return { year, months, monthTotalsMin, calendarCells, maxDayMin };
@@ -251,7 +335,7 @@ export function buildYearOverview(
 /** Computes a 12-week bar trend ending at `anchorDay`, highlighting the active week. */
 export function buildWeeklyTrend(
   anchorDay: string,
-  filteredSessions: SessionTuple[],
+  sessions: SessionTuple[],
   ctx: LookupContext,
 ): WeeklyTrendData {
   const diffMs = ctx.query.startOfNextDayDiffMs;
@@ -271,10 +355,22 @@ export function buildWeeklyTrend(
   }
 
   const allSet = new Set(allWeekDays);
+  const [minSec, maxSec] = rangeTimeBoundsSec(allWeekDays, diffMs);
+  const bounds = findSortedRangeBounds(sessions, minSec, maxSec);
+  const scanStart = bounds ? bounds[0] : 0;
+  const scanEnd = bounds ? bounds[1] : sessions.length;
+  const noActiveFilters =
+    (!ctx.query.selectedWorkMode || ctx.query.selectedWorkMode === 'all') &&
+    ctx.query.selectedProjectId === 'all' &&
+    ctx.query.selectedTagId === 'all';
   const sessByDay = new Map<string, number>();
-  for (const s of filteredSessions) {
+  for (let i = scanStart; i < scanEnd; i++) {
+    const s = sessions[i];
     if (s[SESSION_IDX.KIND] !== SESSION_KIND.WORK) continue;
-    const d = formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs);
+    const startSec = s[SESSION_IDX.START_SEC];
+    if (!bounds && (startSec < minSec || startSec > maxSec)) continue;
+    if (!noActiveFilters && !matchesFilters(s[SESSION_IDX.TASK_ID], s[SESSION_IDX.PROJECT_ID], ctx)) continue;
+    const d = formatDayKey(startSec * 1000, diffMs);
     if (allSet.has(d)) sessByDay.set(d, (sessByDay.get(d) || 0) + s[SESSION_IDX.DURATION_SEC]);
   }
   const period = sumPeriodWorkSec(allWeekDays, sessByDay, ctx);

@@ -33,10 +33,6 @@ export interface TelemetryRepeatCfgLike {
   title?: string;
 }
 
-const MAX_COMPLETIONS = 5000;
-const MAX_RESCHEDULES = 3000;
-const MAX_RECURRING_EVENTS = 5000;
-
 /** Records the configured daily focus goal for a logical day if not yet stored. */
 export function recordDailyGoalSnapshot(blob: DeviceBlob, dayKey: string, goalMinutes: number): boolean {
   if (!dayKey || !Number.isFinite(goalMinutes) || goalMinutes <= 0) return false;
@@ -101,9 +97,6 @@ export function recordTaskCompletion(
     task.created && task.created > 0 ? Math.floor(task.created / 1000) : 0,
   ];
   blob.completions.push(tuple);
-  if (blob.completions.length > MAX_COMPLETIONS) {
-    blob.completions = blob.completions.slice(-MAX_COMPLETIONS);
-  }
   if (task.title && !blob.taskTitles[task.id]) blob.taskTitles[task.id] = task.title;
   return true;
 }
@@ -124,9 +117,6 @@ export function recordRescheduleIfLater(
 
   const tuple: RescheduleTuple = [Math.floor(nowMs / 1000), taskId, projectId || '', fromDay, toDay];
   blob.reschedules.push(tuple);
-  if (blob.reschedules.length > MAX_RESCHEDULES) {
-    blob.reschedules = blob.reschedules.slice(-MAX_RESCHEDULES);
-  }
   return true;
 }
 
@@ -161,9 +151,6 @@ export function recordRecurringOutcome(
 
   const tuple: RecurringEventTuple = [dayKey, repeatCfgId, outcome];
   blob.recurringEvents.push(tuple);
-  if (blob.recurringEvents.length > MAX_RECURRING_EVENTS) {
-    blob.recurringEvents = blob.recurringEvents.slice(-MAX_RECURRING_EVENTS);
-  }
   return true;
 }
 

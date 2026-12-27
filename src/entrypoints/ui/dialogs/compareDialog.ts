@@ -53,8 +53,39 @@ export function openCompareDialog(
       groupBy: snapshot.prefs.groupBy,
       selectedProjectId: snapshot.prefs.selectedProjectId,
       selectedTagId: snapshot.prefs.selectedTagId,
+      selectedWorkMode: snapshot.prefs.selectedWorkMode || 'all',
+      workingTagIds: snapshot.prefs.workingTagIds || [],
+      nonWorkingTagIds: snapshot.prefs.nonWorkingTagIds || [],
+      workingProjectIds: snapshot.prefs.workingProjectIds || [],
+      nonWorkingProjectIds: snapshot.prefs.nonWorkingProjectIds || [],
+      defaultWorkClassification: snapshot.prefs.defaultWorkClassification || 'working',
+      workTagConflictRule: snapshot.prefs.workTagConflictRule || 'working_wins',
       startOfNextDayDiffMs: snapshot.dayContext.startOfNextDayDiffMs,
       nowMs: Date.now(),
+      toggles: {
+        showChartGantt: false,
+        showChartDailyBars: false,
+        showChartHistograms: false,
+        showChartHourHeatmap: false,
+        showChartEstimateAccuracy: false,
+        showChartMonthCalendar: false,
+        showChartActivityLog: false,
+        showChartFocusTrend: false,
+        showChartTopTasks: false,
+        showChartFatigueCurve: false,
+        showChartFocusRatio: false,
+        showChartWorkdayDrift: false,
+        showChartYearOverview: false,
+        showChartWeeklyTrend: false,
+        showChartHabits: false,
+        showChartVelocity: false,
+        showChartTagTrend: false,
+        showChartReschedule: false,
+        showChartGoalHistory: false,
+        showChartDeviceBreakdown: false,
+        showChartPlanAdherence: false,
+        showInsightCallouts: false,
+      },
     };
     const resA = computeAnalytics(snapshot.store, spData, snapshot.config, { ...queryBase, anchorDay: anchorA });
     const resB = computeAnalytics(snapshot.store, spData, snapshot.config, { ...queryBase, anchorDay: anchorB });
@@ -62,7 +93,9 @@ export function openCompareDialog(
     const labelFor = (anchor: string, days: string[]) =>
       comparePeriod === 'month'
         ? formatDisplayMonth(anchor.slice(0, 7))
-        : `${formatDisplayDate(days[0])} – ${formatDisplayDate(days[days.length - 1])}`;
+        : days.length > 0
+          ? `${formatDisplayDate(days[0])} – ${formatDisplayDate(days[days.length - 1])}`
+          : formatDisplayDate(anchor);
 
     const deltaCell = (a: number, b: number, suffix = ''): string => {
       if (b === 0) return a > 0 ? '+∞' : '0';

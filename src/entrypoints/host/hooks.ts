@@ -16,7 +16,6 @@ import {
   flushPersistOwnBlob,
   HostRuntime,
   invalidateMergedStore,
-  ownBlobKey,
   refreshDayContext,
   refreshPrefs,
   refreshProjectTitles,
@@ -39,8 +38,8 @@ export function registerActionHookIfNeeded(rt: HostRuntime): void {
       task?: { id?: string; projectId?: string; changes?: { dueDay?: string | null } };
     };
     if (act.task?.id && act.task.changes && typeof act.task.changes.dueDay === 'string') {
-      const prevDue = rt.ownBlob.pendingRecurring?.[act.task.id]?.dueDay || rt.dayContext.todayStr;
-      if (recordRescheduleIfLater(rt.ownBlob, act.task.id, act.task.projectId || '', prevDue, act.task.changes.dueDay, Date.now())) {
+      const prevDue = rt.ownBlob.pendingRecurring?.[act.task.id]?.dueDay;
+      if (prevDue && recordRescheduleIfLater(rt.ownBlob, act.task.id, act.task.projectId || '', prevDue, act.task.changes.dueDay, Date.now())) {
         rt.ownBlob.updatedAt = Date.now();
         void enqueuePersistOwnBlob(rt);
       }
@@ -83,18 +82,33 @@ export function registerTaskEventHooksIfNeeded(rt: HostRuntime): void {
 }
 
 export function registerCoreHooks(rt: HostRuntime): void {
-  rt.api.registerHook(rt.api.Hooks.CURRENT_TASK_CHANGE, async ({ previous, current }) => {
+  rt.api.registerHook(rt.api.Hooks.CURRENT_TASK_CHANGE, ({ previous, current }) => {
     if (!rt.initialized) return;
-    if (current?.projectId && !rt.projectTitles[current.projectId]) {
-      await refreshProjectTitles(rt);
-    }
-    const { dirty } = handleCurrentTaskChange(rt.ownBlob, rt.loggerState, previous, current, Date.now(), {
+    const nowMs = Date.now();
+    const { dirty } = handleCurrentTaskChange(rt.ownBlob, rt.loggerState, previous, current, nowMs, {
       config: rt.config,
       startOfNextDayDiffMs: rt.dayContext.startOfNextDayDiffMs,
       projectTitles: rt.projectTitles,
     });
     if (dirty) void enqueuePersistOwnBlob(rt);
     syncHeartbeatTimer(rt);
+    const missingProjectId = current?.projectId && !rt.projectTitles[current.projectId] ? current.projectId : '';
+    if (missingProjectId) {
+      void refreshProjectTitles(rt).then(() => {
+        const title = rt.projectTitles[missingProjectId];
+        if (!title) return;
+        let updated = false;
+        if (rt.ownBlob.projectTitles[missingProjectId] !== title) {
+          rt.ownBlob.projectTitles[missingProjectId] = title;
+          updated = true;
+        }
+        if (rt.ownBlob.activeSession?.projectId === missingProjectId && !rt.ownBlob.activeSession.projectTitle) {
+          rt.ownBlob.activeSession.projectTitle = title;
+          updated = true;
+        }
+        if (updated) void enqueuePersistOwnBlob(rt);
+      });
+    }
   });
 
   if (rt.api.Hooks.DAY_CHANGE) {
@@ -115,16 +129,19 @@ export function registerCoreHooks(rt: HostRuntime): void {
 
   rt.api.onUnload?.(() => {
     stopHeartbeatTimer(rt);
-    if (rt.persistTimer !== null) {
-      void flushPersistOwnBlob(rt);
-    }
-    if (rt.initialized && rt.deviceId && rt.ownBlob.activeSession) {
+    const hasActive = Boolean(rt.initialized && rt.deviceId && rt.ownBlob.activeSession);
+    if (hasActive) {
       touchHeartbeat(rt.ownBlob, Date.now());
       if (rt.powerPrefs.localOnlyHeartbeat) {
         void persistLocalCheckpoint(rt);
-      } else {
-        void rt.api.persistDataSynced(JSON.stringify(rt.ownBlob), ownBlobKey(rt));
+        if (rt.persistTimer !== null) void flushPersistOwnBlob(rt);
+        return;
       }
+      void flushPersistOwnBlob(rt);
+      return;
+    }
+    if (rt.persistTimer !== null) {
+      void flushPersistOwnBlob(rt);
     }
   });
 }

@@ -109,9 +109,14 @@ export function formatDisplayMonth(monthKey: string): string {
   return `${parts[1]}/${parts[0].slice(-2)}`;
 }
 
-/** Wall-clock minutes elapsed since `dayKey`'s local midnight. */
+/** Wall-clock minutes elapsed since `dayKey`'s local midnight (DST-safe). */
 export function minuteOfDay(epochMs: number, dayKey: string): number {
-  return (epochMs - parseDayKey(dayKey).getTime()) / 60000;
+  const d = new Date(epochMs);
+  const parts = dayKey.split('-').map(Number);
+  const dayDiff = Math.round(
+    (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(parts[0], parts[1] - 1, parts[2])) / 86_400_000,
+  );
+  return dayDiff * 1440 + d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60 + d.getMilliseconds() / 60000;
 }
 
 export function getRangeDays(tab: ViewTab, anchorDay: string): { current: string[]; previous: string[] } {

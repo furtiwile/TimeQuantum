@@ -51,12 +51,30 @@ export function serializeNotesPlain(notes: Record<string, string>): string {
   return JSON.stringify(nonEmpty);
 }
 
+/** Compresses any JSON-serializable object into a `deflate1:<base64>` string. */
+export function compressJsonPayload(obj: unknown): string {
+  const compressed = deflateSync(strToU8(JSON.stringify(obj)), { level: 6 });
+  return `${DEFLATE_PREFIX}${bytesToBase64(compressed)}`;
+}
+
+/** Decompresses a `deflate1:<base64>` payload (or plain JSON fallback) into an unknown value. */
+export function decompressJsonPayload(raw: string | null | undefined): unknown {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    if (raw.startsWith(DEFLATE_PREFIX)) {
+      return JSON.parse(strFromU8(inflateSync(base64ToBytes(raw.slice(DEFLATE_PREFIX.length)))));
+    }
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
 /** Compresses a task notes dictionary into a compact `deflate1:<base64>` string. */
 export function compressNotesMap(notes: Record<string, string>): string {
   const nonEmpty = filterNonEmptyNotes(notes);
   if (Object.keys(nonEmpty).length === 0) return '';
-  const compressed = deflateSync(strToU8(JSON.stringify(nonEmpty)), { level: 6 });
-  return `${DEFLATE_PREFIX}${bytesToBase64(compressed)}`;
+  return compressJsonPayload(nonEmpty);
 }
 
 /** True when a raw persisted notes payload uses DEFLATE compression. */
@@ -139,16 +157,7 @@ export function estimateNotesStorage(
 
 /** Decompresses a `deflate1:<base64>` payload (or plain JSON fallback) into a sanitized map. */
 export function decompressNotesMap(raw: string | null | undefined): Record<string, string> {
-  if (!raw || typeof raw !== 'string') return {};
-  try {
-    if (raw.startsWith(DEFLATE_PREFIX)) {
-      const json = strFromU8(inflateSync(base64ToBytes(raw.slice(DEFLATE_PREFIX.length))));
-      return sanitizeStringMap(JSON.parse(json));
-    }
-    return sanitizeStringMap(JSON.parse(raw));
-  } catch {
-    return {};
-  }
+  return sanitizeStringMap(decompressJsonPayload(raw));
 }
 
 /** Deterministically merges task notes across devices or backups, keeping non-empty longer text on conflict. */

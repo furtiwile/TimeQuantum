@@ -3,10 +3,17 @@ import type { AnalyticsResult } from '../../../domain/interfaces';
 import { formatClockFromMinutes, formatDurationMinutes, formatDurationSeconds } from '../../../domain/time';
 import { $, SectionDiffer, el } from '../core/dom';
 
-export function updateStatusText(snapshot: HostSnapshot, differ: SectionDiffer): void {
+export function updateStatusText(snapshot: HostSnapshot, differ: SectionDiffer, toggles?: VisualToggles): void {
   const devCount = snapshot.store.deviceCount;
-  if (!differ.shouldUpdate('status', [snapshot.store.sessions.length, devCount])) return;
-  $('tiStatus').textContent = `${snapshot.store.sessions.length} logged sessions · ${devCount} device${devCount === 1 ? '' : 's'} synced`;
+  const workMode = snapshot.prefs.selectedWorkMode || 'all';
+  const showBadge = toggles?.showWorkModeBadge ?? snapshot.prefs.toggles.showWorkModeBadge ?? true;
+  if (!differ.shouldUpdate('status', [snapshot.store.sessions.length, devCount, workMode, showBadge])) return;
+  const statusEl = $('tiStatus');
+  statusEl.textContent = `${snapshot.store.sessions.length} logged sessions · ${devCount} device${devCount === 1 ? '' : 's'} synced`;
+  if (workMode !== 'all' && showBadge) {
+    const label = workMode === 'working' ? 'Working only' : 'Non-Working only';
+    statusEl.append(el('span', `ti-workmode-badge ti-workmode-badge--${workMode}`, label));
+  }
 }
 
 export function renderBanners(snapshot: HostSnapshot, res: AnalyticsResult, differ: SectionDiffer): void {
@@ -75,21 +82,24 @@ export function renderKpis(
   differ: SectionDiffer,
 ): void {
   const tab = snapshot.prefs.activeTab;
+  const activityNotesCount = tab === 'activity' ? res.activityLog.filter((e) => e.hasNotes).length : 0;
   const kpiKey =
     tab === 'habits'
       ? [
           tab,
+          snapshot.prefs.selectedPeriod,
           snapshot.store.deletedHabitIds.length,
           res.charts.habits.items.map((h) => [h.id, h.isEnabled, h.activeDays, h.bestStreak]),
         ]
       : tab === 'activity'
         ? [
             tab,
+            snapshot.prefs.selectedPeriod,
             formatDurationSeconds(res.totals.workSec),
             res.totals.sessionCount,
             res.totals.breakCount,
             formatDurationSeconds(res.totals.breakSec),
-            res.activityLog.filter((e) => e.hasNotes).length,
+            activityNotesCount,
           ]
         : [
           tab,
@@ -128,6 +138,14 @@ export function renderKpis(
     host.append(card);
   };
 
+  const periodLabel = (() => {
+    const p = snapshot.prefs.selectedPeriod || 'month';
+    if (p === 'today') return 'today';
+    if (p === 'week') return 'in the last 7 days';
+    if (p === 'year') return 'this year';
+    return 'this month';
+  })();
+
   if (tab === 'habits') {
     host.classList.remove('ti-kpis--hero');
     const items = res.charts.habits.items;
@@ -136,7 +154,7 @@ export function renderKpis(
     const bestStreak = items.reduce((max, h) => Math.max(max, h.bestStreak), 0);
     const activeEntries = items.reduce((sum, h) => sum + h.activeDays, 0);
     addCard('Total Habits', String(items.length), `${snapshot.store.deletedHabitIds.length} deleted / ignored`);
-    addCard('Active', String(enabledCount), `${activeEntries} active day-entries this month`);
+    addCard('Active', String(enabledCount), `${activeEntries} active day-entries ${periodLabel}`);
     addCard('Disabled', String(disabledCount), disabledCount > 0 ? 'Safe to remove below' : 'None disabled');
     addCard('Best Streak', `${bestStreak}d`, 'Across tracked habits');
     return;
@@ -144,12 +162,11 @@ export function renderKpis(
 
   if (tab === 'activity') {
     host.classList.remove('ti-kpis--hero');
-    const withNotes = res.activityLog.filter((e) => e.hasNotes).length;
     const daysWithActivity = new Set(res.activityLog.map((e) => e.dayKey)).size;
     addCard('Focus Time', formatDurationSeconds(res.totals.workSec), `${daysWithActivity} day${daysWithActivity === 1 ? '' : 's'} with entries`);
     addCard('Sessions', String(res.totals.sessionCount), `${res.activityLog.length} total log entries`);
     addCard('Breaks', formatDurationSeconds(res.totals.breakSec), `${res.totals.breakCount} break${res.totals.breakCount === 1 ? '' : 's'}`);
-    addCard('With Notes', String(withNotes), withNotes > 0 ? 'Click any noted row to read' : 'No saved notes in this month');
+    addCard('With Notes', String(activityNotesCount), activityNotesCount > 0 ? 'Click any noted row to read' : `No saved notes ${periodLabel}`);
     return;
   }
 

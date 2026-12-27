@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_CONFIG } from '../src/domain/types';
+import { DEFAULT_CONFIG, SESSION_KIND } from '../src/domain/types';
 import { createEmptyDeviceBlob } from '../src/domain/config';
 import {
   WATCHED_BREAK_ACTIONS,
@@ -108,4 +108,23 @@ test('recovers orphaned active session and handles empty heartbeat/recovery', ()
   assert.equal(touchHeartbeat(blob, t0 + 900_000), true);
   assert.equal(recoverOrphanedSession(blob, { t1: { id: 't1', timeSpent: 900_000 } }, baseCtx.config), true);
   assert.equal(blob.sessions[0][1], 900);
+});
+
+test('closeActiveSession ignores closedTask.timeSpent when task ID does not match active session', () => {
+  const blob = createEmptyDeviceBlob('dev1');
+  const startMs = Date.UTC(2026, 11, 27, 9, 0, 0);
+  blob.activeSession = {
+    taskId: 'tActive',
+    taskTitle: 'Active',
+    projectId: 'p1',
+    projectTitle: 'Proj',
+    startMs,
+    startTimeSpentMs: 1_800_000,
+    lastHeartbeatMs: startMs + 600_000,
+    dayKey: '2026-12-27',
+  };
+  const emitted = closeActiveSession(blob, startMs + 1_200_000, { id: 'otherTask', timeSpent: 0 }, DEFAULT_CONFIG);
+  assert.equal(emitted.length, 1);
+  assert.equal(emitted[0][1], 1200);
+  assert.equal(emitted[0][4], SESSION_KIND.WORK);
 });

@@ -215,6 +215,11 @@ export function pruneTitleCaches(blob: DeviceBlob): void {
       if (!usedTasks.has(tid)) delete blob.taskParents[tid];
     }
   }
+  if (blob.taskTags) {
+    for (const tid of Object.keys(blob.taskTags)) {
+      if (!usedTasks.has(tid)) delete blob.taskTags[tid];
+    }
+  }
   for (const pid of Object.keys(blob.projectTitles)) {
     if (!usedProjects.has(pid)) delete blob.projectTitles[pid];
   }

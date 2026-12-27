@@ -1,5 +1,5 @@
 import type { HostMessage, HostSnapshot } from '../../../domain/types';
-import type { AnalyticsResult, ChartAdapter, ChartHandle, ChartTheme, HabitAnalyticsItem } from '../../../domain/interfaces';
+import type { AnalyticsResult, ChartHandle, ChartTheme, HabitAnalyticsItem, HabitChartAdapter } from '../../../domain/interfaces';
 import { formatDurationSeconds } from '../../../domain/time';
 import { el, iconEl } from '../core/dom';
 
@@ -149,7 +149,7 @@ export function renderHabitsCard(
   snapshot: HostSnapshot,
   res: AnalyticsResult,
   theme: ChartTheme,
-  chartAdapter: ChartAdapter,
+  chartAdapter: HabitChartAdapter,
   mountedChartMap: Map<string, ChartHandle<any>>,
   actions: HabitsViewActions,
   isDedicatedTab: boolean,
@@ -193,7 +193,7 @@ export function renderHabitsCard(
       ),
     );
   } else if (res.charts.habits.period === 'today') {
-    card.append(buildHabitsTodayGrid(items, res.charts.habits.days[0], actions));
+    card.append(buildHabitsTodayGrid(items, res.charts.habits.days[0] || '', actions));
     card.append(buildHabitsTable(items, res.charts.habits.days.length, actions));
   } else if (res.charts.habits.period === 'year') {
     const box = el('div', 'ti-chart-box--compact');

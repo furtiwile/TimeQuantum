@@ -1,4 +1,13 @@
-import type { RangePeriod, ViewTab, VisualToggles } from '../types/config';
+import type {
+  GroupByMode,
+  NonWorkGanttStyle,
+  RangePeriod,
+  ViewTab,
+  VisualToggles,
+  WorkClassification,
+  WorkModeFilter,
+  WorkTagConflictRule,
+} from '../types/config';
 import type {
   DeviceBreakdownData,
   GoalHistoryData,
@@ -12,9 +21,17 @@ export interface AnalyticsQuery {
   tab: ViewTab;
   period?: RangePeriod;
   anchorDay: string;
-  groupBy: 'project' | 'tag' | 'task';
+  groupBy: GroupByMode;
   selectedProjectId: string;
   selectedTagId: string;
+  selectedWorkMode?: WorkModeFilter;
+  workingTagIds?: string[];
+  nonWorkingTagIds?: string[];
+  workingProjectIds?: string[];
+  nonWorkingProjectIds?: string[];
+  defaultWorkClassification?: WorkClassification;
+  workTagConflictRule?: WorkTagConflictRule;
+  nonWorkGanttStyle?: NonWorkGanttStyle;
   startOfNextDayDiffMs: number;
   nowMs: number;
   toggles?: Partial<VisualToggles>;
@@ -30,6 +47,7 @@ export interface GanttSegment {
   label: string;
   parentTitle?: string;
   hasNotes?: boolean;
+  isNonWork?: boolean;
   projectId: string;
   color: string;
   taskId: string;
@@ -41,6 +59,7 @@ export interface GanttData {
   minMinute: number;
   maxMinute: number;
   isLive: boolean;
+  nonWorkStyle?: NonWorkGanttStyle;
 }
 
 export interface DailyBarSeries {
@@ -101,6 +120,7 @@ export interface ActivityLogEntry {
   title: string;
   parentTitle?: string;
   hasNotes: boolean;
+  isNonWork?: boolean;
   projectName: string;
   projectColor: string;
   kind: 'work' | 'break' | 'idle' | 'live';

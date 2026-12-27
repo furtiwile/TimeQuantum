@@ -12,6 +12,7 @@ export interface CustomSelectController {
   getValue(): string;
   close(): void;
   setOnChange(handler: (value: string, label: string) => void): void;
+  destroy(): void;
 }
 
 /** Creates a themed, accessible custom dropdown replacing native `<select>` elements. */
@@ -59,12 +60,13 @@ export function createCustomSelect(
     }
   };
 
-  const close = () => {
+  const close = (restoreFocus = false) => {
     if (!open) return;
     open = false;
     menu.classList.add('hidden');
     trigger.setAttribute('aria-expanded', 'false');
     container.classList.remove('is-open');
+    if (restoreFocus) trigger.focus();
   };
 
   const renderMenu = () => {
@@ -112,19 +114,68 @@ export function createCustomSelect(
     container.classList.add('is-open');
   });
 
-  document.addEventListener('click', (e) => {
+  const onDocClick = (e: MouseEvent) => {
     if (!open) return;
     const target = e.target as Node | null;
     if (target && container.contains(target)) return;
     close();
+  };
+  document.addEventListener('click', onDocClick);
+
+  const moveFocus = (delta: number, toEdge?: 'start' | 'end') => {
+    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+    if (items.length === 0) return;
+    if (toEdge === 'start') {
+      items[0].focus();
+      return;
+    }
+    if (toEdge === 'end') {
+      items[items.length - 1].focus();
+      return;
+    }
+    const curIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+    const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + items.length) % items.length;
+    items[nextIdx].focus();
+  };
+
+  trigger.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) {
+        renderMenu();
+        open = true;
+        menu.classList.remove('hidden');
+        trigger.setAttribute('aria-expanded', 'true');
+        container.classList.add('is-open');
+      }
+      moveFocus(e.key === 'ArrowDown' ? 1 : -1, e.key === 'ArrowDown' ? 'start' : 'end');
+    }
   });
 
-  document.addEventListener('keydown', (e) => {
+  menu.addEventListener('keydown', (e) => {
+    if (!open) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      moveFocus(1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveFocus(-1);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      moveFocus(0, 'start');
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      moveFocus(0, 'end');
+    }
+  });
+
+  const onDocKeydown = (e: KeyboardEvent) => {
     if (!open || e.key !== 'Escape') return;
     e.preventDefault();
     e.stopPropagation();
-    close();
-  });
+    close(true);
+  };
+  document.addEventListener('keydown', onDocKeydown);
 
   return {
     setOptions(nextOptions, selectedValue) {
@@ -144,11 +195,17 @@ export function createCustomSelect(
         ? nextValue
         : (options[0]?.value ?? '');
       syncTrigger();
+      if (open) renderMenu();
     },
     getValue: () => value,
     close,
     setOnChange(handler) {
       onChange = handler;
+    },
+    destroy() {
+      close();
+      document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onDocKeydown);
     },
   };
 }
@@ -157,6 +214,7 @@ export interface TimePickerController {
   getValue(): string;
   setValue(hhmm: string): void;
   close(): void;
+  destroy(): void;
 }
 
 /** Creates a themed HH:MM picker popover with scrollable hour and minute columns plus direct typing. */
@@ -214,27 +272,16 @@ export function createTimePickerField(
     for (let h = 0; h < 24; h++) {
       const btn = el('button', 'ti-time-opt', pad2(h));
       btn.type = 'button';
+      btn.dataset.hour = String(h);
       btn.setAttribute('aria-selected', String(h === curH));
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        value = `${pad2(h)}:${pad2(curM)}`;
-        input.value = value;
-        renderMenu();
-      });
       hourCol.append(btn);
     }
 
     for (let m = 0; m < 60; m++) {
       const btn = el('button', 'ti-time-opt', pad2(m));
       btn.type = 'button';
+      btn.dataset.minute = String(m);
       btn.setAttribute('aria-selected', String(m === curM));
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        value = `${pad2(curH)}:${pad2(m)}`;
-        input.value = value;
-        renderMenu();
-        close();
-      });
       minCol.append(btn);
     }
 
@@ -243,6 +290,27 @@ export function createTimePickerField(
       minCol.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'center' });
     });
   };
+
+  hourCol.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-hour]');
+    if (!btn) return;
+    e.stopPropagation();
+    const [, curM] = parseParts();
+    value = `${pad2(Number(btn.dataset.hour))}:${pad2(curM)}`;
+    input.value = value;
+    hourCol.querySelectorAll('[aria-selected="true"]').forEach((node) => node.setAttribute('aria-selected', 'false'));
+    btn.setAttribute('aria-selected', 'true');
+  });
+
+  minCol.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-minute]');
+    if (!btn) return;
+    e.stopPropagation();
+    const [curH] = parseParts();
+    value = `${pad2(curH)}:${pad2(Number(btn.dataset.minute))}`;
+    input.value = value;
+    close();
+  });
 
   const toggle = () => {
     if (open) {
@@ -279,19 +347,20 @@ export function createTimePickerField(
     if (open) renderMenu();
   });
 
-  document.addEventListener('click', (e) => {
+  const onDocClick = (e: MouseEvent) => {
     if (!open) return;
     const target = e.target as Node | null;
     if (target && container.contains(target)) return;
     close();
-  });
-
-  document.addEventListener('keydown', (e) => {
+  };
+  const onDocKeydown = (e: KeyboardEvent) => {
     if (!open || e.key !== 'Escape') return;
     e.preventDefault();
     e.stopPropagation();
     close();
-  });
+  };
+  document.addEventListener('click', onDocClick);
+  document.addEventListener('keydown', onDocKeydown);
 
   return {
     getValue: () => value,
@@ -301,5 +370,10 @@ export function createTimePickerField(
       if (open) renderMenu();
     },
     close,
+    destroy: () => {
+      close();
+      document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onDocKeydown);
+    },
   };
 }

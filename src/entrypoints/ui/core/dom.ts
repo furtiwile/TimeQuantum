@@ -1,3 +1,5 @@
+import { hashValue64 } from '../../../domain/hash';
+
 export function $<T extends HTMLElement = HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
 }
@@ -27,9 +29,14 @@ export async function copyTextToClipboard(text: string): Promise<void> {
   const ta = document.createElement('textarea');
   ta.value = text;
   document.body.append(ta);
-  ta.select();
-  document.execCommand('copy');
-  ta.remove();
+  try {
+    ta.select();
+    if (!document.execCommand('copy')) {
+      throw new Error('Copy command failed');
+    }
+  } finally {
+    ta.remove();
+  }
 }
 
 /** Tracks JSON-serialized section keys so unchanged DOM sections are never redrawn. */
@@ -42,7 +49,7 @@ export function createSectionDiffer(): SectionDiffer {
   const lastKeys = new Map<string, string>();
   return {
     shouldUpdate(section: string, keyObj: unknown): boolean {
-      const key = JSON.stringify(keyObj);
+      const key = hashValue64(keyObj);
       if (lastKeys.get(section) === key) return false;
       lastKeys.set(section, key);
       return true;

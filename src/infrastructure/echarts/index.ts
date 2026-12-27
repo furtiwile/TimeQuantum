@@ -6,13 +6,14 @@ import {
   echarts,
   readThemeFromCss,
 } from './chartCore';
+import { buildCalendarHeatmapOption } from './calendarCharts';
 import {
-  buildCalendarHeatmapOption,
   buildDailyBarsOption,
-  buildGanttOption,
+  buildWeeklyTrendOption,
   buildWorkdayDriftOption,
   buildYearMonthlyBarsOption,
-} from './timelineCharts';
+} from './dailyAndWeeklyCharts';
+import { buildGanttOption } from './ganttChart';
 import {
   buildBreakdownDonutOption,
   buildEstimateAccuracyOption,
@@ -22,7 +23,6 @@ import {
   buildHistogramOption,
   buildHourHeatmapOption,
   buildTopTasksOption,
-  buildWeeklyTrendOption,
 } from './insightCharts';
 import {
   buildDeviceBreakdownOption,

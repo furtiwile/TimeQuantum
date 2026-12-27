@@ -21,17 +21,24 @@ export type TaskSnapshot = Awaited<ReturnType<PluginAPIType['getTasks']>>;
 
 export async function ensureNotesLoaded(rt: HostRuntime): Promise<void> {
   if (rt.notesLoaded || !rt.deviceId) return;
-  const [rawArchiveNotes, rawRecentNotes, storedRollupDay] = await Promise.all([
-    rt.api.loadSyncedData(ownNotesArchiveKey(rt)),
-    rt.api.loadSyncedData(ownNotesRecentKey(rt)),
-    readLocalMeta(rt.api, notesRollupMetaKey(rt)),
-  ]);
-  rt.ownArchiveNotes = decompressNotesMap(rawArchiveNotes);
-  rt.ownRecentNotes = decompressNotesMap(rawRecentNotes);
-  rt.lastPersistedArchivePayload = rawArchiveNotes || '';
-  rt.lastPersistedRecentPayload = rawRecentNotes || '';
-  rt.lastNotesRollupDay = storedRollupDay;
-  rt.notesLoaded = true;
+  if (rt.notesLoadPromise) return rt.notesLoadPromise;
+  const load = (async () => {
+    const [rawArchiveNotes, rawRecentNotes, storedRollupDay] = await Promise.all([
+      rt.api.loadSyncedData(ownNotesArchiveKey(rt)),
+      rt.api.loadSyncedData(ownNotesRecentKey(rt)),
+      readLocalMeta(rt.api, notesRollupMetaKey(rt)),
+    ]);
+    rt.ownArchiveNotes = decompressNotesMap(rawArchiveNotes);
+    rt.ownRecentNotes = decompressNotesMap(rawRecentNotes);
+    rt.lastPersistedArchivePayload = rawArchiveNotes || '';
+    rt.lastPersistedRecentPayload = rawRecentNotes || '';
+    rt.lastNotesRollupDay = storedRollupDay;
+    rt.notesLoaded = true;
+  })();
+  rt.notesLoadPromise = load;
+  return load.finally(() => {
+    if (rt.notesLoadPromise === load) rt.notesLoadPromise = null;
+  });
 }
 
 export function enqueuePersistRecentNotes(rt: HostRuntime): Promise<void> {
@@ -39,10 +46,12 @@ export function enqueuePersistRecentNotes(rt: HostRuntime): Promise<void> {
   const payload = serializeNotesPlain(rt.ownRecentNotes);
   if (payload === rt.lastPersistedRecentPayload) return Promise.resolve();
   invalidateMergedStore(rt);
-  rt.lastPersistedRecentPayload = payload;
   const key = ownNotesRecentKey(rt);
   rt.saveQueue = rt.saveQueue
     .then(() => rt.api.persistDataSynced(payload, key))
+    .then(() => {
+      rt.lastPersistedRecentPayload = payload;
+    })
     .catch((err) => rt.logger.warn('recent notes persist failed:', err));
   return rt.saveQueue;
 }
@@ -52,10 +61,12 @@ export function enqueuePersistArchiveNotes(rt: HostRuntime): Promise<void> {
   const payload = compressNotesMap(rt.ownArchiveNotes);
   if (payload === rt.lastPersistedArchivePayload) return Promise.resolve();
   invalidateMergedStore(rt);
-  rt.lastPersistedArchivePayload = payload;
   const key = ownNotesArchiveKey(rt);
   rt.saveQueue = rt.saveQueue
     .then(() => rt.api.persistDataSynced(payload, key))
+    .then(() => {
+      rt.lastPersistedArchivePayload = payload;
+    })
     .catch((err) => rt.logger.warn('archive notes persist failed:', err));
   return rt.saveQueue;
 }

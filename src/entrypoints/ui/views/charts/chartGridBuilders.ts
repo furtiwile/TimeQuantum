@@ -1,0 +1,341 @@
+import type { AnalyticsResult, ChartAdapter, ChartHandle, ChartTheme, GanttSegment } from '../../../../domain/interfaces';
+import type { GroupByMode, HostSnapshot, VisualToggles } from '../../../../domain/types';
+import { el } from '../../core/dom';
+import { HabitsViewActions, renderHabitsCard } from '../habitsView';
+import { fillFocusRatioList, renderBreakdownCard } from './breakdownCard';
+import {
+  getBreakHistogramMeta,
+  getDailyBarsMeta,
+  getEstimateAccuracyMeta,
+  getFatigueCurveMeta,
+  getFocusRatioMeta,
+  getFocusTrendMeta,
+  getGanttMeta,
+  getGoalHistoryMeta,
+  getHourHeatmapMeta,
+  getMonthCalendarMeta,
+  getPlanAdherenceMeta,
+  getRescheduleMeta,
+  getSessionHistogramMeta,
+  getVelocityMeta,
+  getWeeklyTrendMeta,
+  getWorkdayDriftMeta,
+  getYearCalendarMeta,
+  getYearMonthlyBarsMeta,
+} from './chartCardMeta';
+
+function makeChartCard(
+  host: HTMLElement,
+  title: string,
+  spanCls: string,
+  boxCls: string,
+  badge?: string,
+  subtitle?: string,
+  metaKey?: string,
+): HTMLElement {
+  const card = el('div', `card ${spanCls}`);
+  const head = el('div', 'ti-card-head');
+  const titleGroup = el('div', 'ti-card-title-group');
+  const titleEl = el('h2', '', title);
+  if (metaKey) titleEl.dataset.cardTitle = metaKey;
+  titleGroup.append(titleEl);
+  if (subtitle || metaKey) {
+    const subEl = el('div', 'ti-card-sub', subtitle || '');
+    if (metaKey) subEl.dataset.cardSub = metaKey;
+    if (!subtitle) subEl.classList.add('hidden');
+    titleGroup.append(subEl);
+  }
+  head.append(titleGroup);
+  if (badge || metaKey) {
+    const badgeEl = el('span', 'chip text-sm', badge || '');
+    if (metaKey) badgeEl.dataset.cardBadge = metaKey;
+    if (!badge) badgeEl.classList.add('hidden');
+    head.append(badgeEl);
+  }
+  const box = el('div', `ti-chart-box ${boxCls}`);
+  card.append(head, box);
+  host.append(card);
+  return box;
+}
+
+/** Builds and mounts all enabled dashboard chart cards into `host`. */
+export function renderChartGrid(
+  host: HTMLElement,
+  snapshot: HostSnapshot,
+  res: AnalyticsResult,
+  toggles: VisualToggles,
+  theme: ChartTheme,
+  chartAdapter: ChartAdapter,
+  mountedChartMap: Map<string, ChartHandle<any>>,
+  habitActions: HabitsViewActions,
+  onGanttSegmentClick: (seg: GanttSegment) => void,
+  onChangeGroupBy: (mode: GroupByMode) => void,
+): void {
+  if (toggles.showChartGantt) {
+    const meta = getGanttMeta(snapshot, res);
+    const box = makeChartCard(
+      host,
+      meta.title || '7-Day Timeline (Gantt)',
+      'ti-span-12',
+      res.charts.gantt.rows.length > 1 ? 'ti-chart-box--tall' : 'ti-chart-box--compact',
+      meta.badge || undefined,
+      meta.subtitle || undefined,
+      'gantt',
+    );
+    if (res.charts.gantt.segments.length === 0) {
+      const note = res.hasDailyOnlyDays
+        ? 'No start/end timestamps exist for this day — Super Productivity only stores daily totals retroactively. Timeline blocks appear automatically as you start, pause, or switch tasks with TimeQuantum installed.'
+        : 'No sessions recorded yet. Start a task timer (or pause & resume if one was already running when you installed the plugin) to see blocks here.';
+      box.replaceChildren(el('p', 'text-muted text-sm', note));
+      box.style.height = 'auto';
+      box.style.minHeight = '64px';
+    } else {
+      mountedChartMap.set('gantt', chartAdapter.mountGantt(box, res.charts.gantt, theme, onGanttSegmentClick));
+    }
+  }
+
+  if (toggles.showChartDailyBars) {
+    const meta = getDailyBarsMeta(snapshot, res);
+    const barsBox = makeChartCard(host, meta.title || 'Daily Focus', 'ti-span-12', 'ti-chart-box', undefined, meta.subtitle, 'dailyBars');
+    const h2 = barsBox.parentElement?.querySelector('h2');
+    if (h2) h2.id = 'tiDailyBarsTitle';
+    mountedChartMap.set('dailyBars', chartAdapter.mountDailyBars(barsBox, res.charts.dailyBars, theme));
+  }
+
+  if (toggles.showChartHistograms) {
+    const sessMeta = getSessionHistogramMeta(res);
+    const breakMeta = getBreakHistogramMeta(res);
+    mountedChartMap.set(
+      'sessionHistogram',
+      chartAdapter.mountHistogram(
+        makeChartCard(host, 'Session Length Distribution', 'ti-span-6', 'ti-chart-box--compact', undefined, sessMeta.subtitle, 'sessionHistogram'),
+        res.charts.sessionHistogram,
+        theme,
+      ),
+    );
+    mountedChartMap.set(
+      'breakHistogram',
+      chartAdapter.mountHistogram(
+        makeChartCard(host, 'Break Length Distribution', 'ti-span-6', 'ti-chart-box--compact', undefined, breakMeta.subtitle, 'breakHistogram'),
+        res.charts.breakHistogram,
+        theme,
+      ),
+    );
+  }
+
+  if (toggles.showChartHourHeatmap) {
+    const meta = getHourHeatmapMeta(res);
+    mountedChartMap.set(
+      'hourHeatmap',
+      chartAdapter.mountHourHeatmap(
+        makeChartCard(host, 'Hour-of-Day Productivity Heatmap', 'ti-span-12', 'ti-chart-box', undefined, meta.subtitle, 'hourHeatmap'),
+        res.charts.hourHeatmap,
+        theme,
+      ),
+    );
+  }
+
+  if (toggles.showChartMonthCalendar && snapshot.prefs.activeTab === 'month') {
+    const meta = getMonthCalendarMeta(res);
+    mountedChartMap.set(
+      'monthCalendar',
+      chartAdapter.mountMonthCalendar(
+        makeChartCard(host, meta.title || 'Monthly Calendar', 'ti-span-12', 'ti-chart-box', undefined, meta.subtitle, 'monthCalendar'),
+        res.charts.monthCalendar,
+        theme,
+      ),
+    );
+  }
+
+  if (toggles.showChartYearOverview && snapshot.prefs.activeTab === 'year') {
+    const barsMeta = getYearMonthlyBarsMeta(res);
+    const calMeta = getYearCalendarMeta(res);
+    mountedChartMap.set(
+      'yearMonthlyBars',
+      chartAdapter.mountYearMonthlyBars(
+        makeChartCard(host, barsMeta.title || 'Monthly Totals', 'ti-span-12', 'ti-chart-box', undefined, barsMeta.subtitle, 'yearMonthlyBars'),
+        res.charts.yearOverview,
+        theme,
+      ),
+    );
+    mountedChartMap.set(
+      'yearCalendar',
+      chartAdapter.mountYearCalendar(
+        makeChartCard(host, calMeta.title || 'Full-Year Calendar', 'ti-span-12', 'ti-chart-box--compact', undefined, calMeta.subtitle, 'yearCalendar'),
+        res.charts.yearOverview,
+        theme,
+      ),
+    );
+  }
+
+  if (toggles.showChartFocusRatio) {
+    const fr = res.charts.focusRatio;
+    const meta = getFocusRatioMeta(res);
+    const card = el('div', 'card ti-span-6');
+    const head = el('div', 'ti-card-head');
+    const titleGroup = el('div', 'ti-card-title-group');
+    const frSub = el('div', 'ti-card-sub', meta.subtitle || '');
+    frSub.dataset.cardSub = 'focusRatio';
+    titleGroup.append(el('h2', '', 'Focus Ratio'), frSub);
+    head.append(titleGroup);
+    card.append(head);
+
+    const layout = el('div', 'ti-focus-ratio-layout');
+    const donutBox = el('div', 'ti-focus-ratio-donut');
+    mountedChartMap.set('focusRatio', chartAdapter.mountFocusRatio(donutBox, fr, theme));
+
+    const list = el('ul', 'ti-breakdown-list');
+    list.id = 'tiFocusRatioList';
+    fillFocusRatioList(list, fr, theme);
+    layout.append(donutBox, list);
+    card.append(layout);
+    host.append(card);
+  }
+
+  if (toggles.showChartTopTasks) {
+    renderBreakdownCard(host, snapshot, res, theme, chartAdapter, mountedChartMap, onChangeGroupBy);
+  }
+
+  if (toggles.showChartWeeklyTrend) {
+    const meta = getWeeklyTrendMeta(res);
+    mountedChartMap.set(
+      'weeklyTrend',
+      chartAdapter.mountWeeklyTrend(
+        makeChartCard(host, 'Last 12 Weeks', 'ti-span-12', 'ti-chart-box--compact', meta.badge, undefined, 'weeklyTrend'),
+        res.charts.weeklyTrend,
+        theme,
+      ),
+    );
+  }
+
+  if (toggles.showChartFocusTrend) {
+    const meta = getFocusTrendMeta(res);
+    mountedChartMap.set(
+      'focusTrend',
+      chartAdapter.mountFocusTrend(
+        makeChartCard(host, 'Focus vs. Fragmentation Trend', 'ti-span-12', 'ti-chart-box', undefined, meta.subtitle, 'focusTrend'),
+        res.charts.focusTrend,
+        theme,
+      ),
+    );
+  }
+
+  if (toggles.showChartFatigueCurve) {
+    const meta = getFatigueCurveMeta(res);
+    mountedChartMap.set(
+      'fatigueCurve',
+      chartAdapter.mountFatigueCurve(
+        makeChartCard(host, 'Break Timing & Fatigue Curve', 'ti-span-6', 'ti-chart-box', meta.badge || undefined, meta.subtitle, 'fatigueCurve'),
+        res.charts.fatigueCurve,
+        theme,
+      ),
+    );
+  }
+
+  if (toggles.showChartWorkdayDrift) {
+    const meta = getWorkdayDriftMeta(snapshot, res);
+    const box = makeChartCard(host, 'Workday Start / End Drift', 'ti-span-6', 'ti-chart-box', undefined, meta.subtitle, 'workdayDrift');
+    if (res.charts.workdayDrift.labels.length === 0) {
+      box.replaceChildren(el('p', 'text-muted text-sm', 'No workday start/end timestamps available in this period yet.'));
+      box.style.height = 'auto';
+    } else {
+      mountedChartMap.set('workdayDrift', chartAdapter.mountWorkdayDrift(box, res.charts.workdayDrift, theme));
+    }
+  }
+
+  if (toggles.showChartHabits) {
+    renderHabitsCard(host, snapshot, res, theme, chartAdapter, mountedChartMap, habitActions, false);
+  }
+
+  if (toggles.showChartEstimateAccuracy) {
+    const meta = getEstimateAccuracyMeta(res);
+    const card = el('div', 'card ti-span-12');
+    const head = el('div', 'ti-card-head');
+    const titleGroup = el('div', 'ti-card-title-group');
+    const estSub = el('div', 'ti-card-sub', meta.subtitle || '');
+    estSub.dataset.cardSub = 'estimateAccuracy';
+    const estBadge = el('span', 'chip text-sm', meta.badge || '');
+    estBadge.dataset.cardBadge = 'estimateAccuracy';
+    titleGroup.append(el('h2', '', 'Estimate vs. Actual Accuracy'), estSub);
+    head.append(titleGroup, estBadge);
+    card.append(head);
+    if (res.charts.estimateAccuracy.items.length > 0) {
+      const box = el('div', 'ti-chart-box');
+      card.append(box);
+      mountedChartMap.set('estimateAccuracy', chartAdapter.mountEstimateAccuracy(box, res.charts.estimateAccuracy, theme));
+    } else {
+      card.append(el('p', 'text-muted text-sm', 'Add time estimates to tasks in this period to compare estimated vs. actual time.'));
+    }
+    host.append(card);
+  }
+
+  if (toggles.showChartVelocity) {
+    const meta = getVelocityMeta(res);
+    mountedChartMap.set(
+      'velocity',
+      chartAdapter.mountVelocity(
+        makeChartCard(host, 'Task Completion & Velocity', 'ti-span-6', 'ti-chart-box--compact', undefined, meta.subtitle, 'velocity'),
+        res.charts.velocity,
+        theme,
+      ),
+    );
+  }
+
+  if (toggles.showChartGoalHistory) {
+    const meta = getGoalHistoryMeta(res);
+    mountedChartMap.set(
+      'goalHistory',
+      chartAdapter.mountGoalHistory(
+        makeChartCard(host, 'Daily Goal History', 'ti-span-6', 'ti-chart-box--compact', undefined, meta.subtitle, 'goalHistory'),
+        res.charts.goalHistory,
+        theme,
+      ),
+    );
+  }
+
+  if (toggles.showChartReschedule) {
+    const meta = getRescheduleMeta(res);
+    mountedChartMap.set(
+      'reschedule',
+      chartAdapter.mountReschedule(
+        makeChartCard(host, 'Reschedules & Recurring Tasks', 'ti-span-6', 'ti-chart-box--compact', undefined, meta.subtitle, 'reschedule'),
+        res.charts.reschedule,
+        theme,
+      ),
+    );
+  }
+
+  if (toggles.showChartPlanAdherence) {
+    const meta = getPlanAdherenceMeta(res);
+    mountedChartMap.set(
+      'planAdherence',
+      chartAdapter.mountPlanAdherence(
+        makeChartCard(host, 'Plan Adherence', 'ti-span-6', 'ti-chart-box--compact', undefined, meta.subtitle, 'planAdherence'),
+        res.charts.planAdherence,
+        theme,
+      ),
+    );
+  }
+
+  if (toggles.showChartTagTrend) {
+    const tt = res.charts.tagTrend;
+    const box = makeChartCard(host, 'Historical Tag Breakdown', 'ti-span-6', 'ti-chart-box--compact', undefined, 'Uses frozen tag snapshots');
+    if (tt.series.length === 0) {
+      box.replaceChildren(el('p', 'text-muted text-sm', 'No tagged sessions in this period yet.'));
+      box.style.height = 'auto';
+    } else {
+      mountedChartMap.set('tagTrend', chartAdapter.mountTagTrend(box, tt, theme));
+    }
+  }
+
+  if (toggles.showChartDeviceBreakdown) {
+    const db = res.charts.deviceBreakdown;
+    const box = makeChartCard(host, 'Per-Device Breakdown', 'ti-span-6', 'ti-chart-box--compact', undefined, 'Set friendly labels in Customize Dashboard');
+    if (db.items.length === 0) {
+      box.replaceChildren(el('p', 'text-muted text-sm', 'No device-tracked work in this period yet.'));
+      box.style.height = 'auto';
+    } else {
+      mountedChartMap.set('deviceBreakdown', chartAdapter.mountDeviceBreakdown(box, db, theme));
+    }
+  }
+}

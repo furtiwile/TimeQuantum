@@ -14,11 +14,14 @@ import type {
 } from '../../domain/interfaces';
 import { colorForKey } from '../../domain/config';
 import { formatDayKey } from '../../domain/time';
+import { findSortedRangeBounds, rangeTimeBoundsSec } from './indexing';
+import { LookupContext, matchesFilters } from './shared';
 
 export function buildVelocityData(
   store: MergedStoreData,
   rangeDays: string[],
   diffMs: number,
+  ctx?: LookupContext,
 ): VelocityData {
   const dayIdx = new Map(rangeDays.map((d, i) => [d, i]));
   const completedCounts = new Array<number>(rangeDays.length).fill(0);
@@ -28,8 +31,16 @@ export function buildVelocityData(
   let cycleSumSec = 0;
   let cycleCount = 0;
 
-  for (const c of store.completions || []) {
-    const [completedSec, , , estMs, spentMs, createdSec] = c;
+  const completions = store.completions || [];
+  const [minSec, maxSec] = rangeTimeBoundsSec(rangeDays, diffMs);
+  const bounds = findSortedRangeBounds(completions, minSec, maxSec);
+  const scanStart = bounds ? bounds[0] : 0;
+  const scanEnd = bounds ? bounds[1] : completions.length;
+
+  for (let i = scanStart; i < scanEnd; i++) {
+    const [completedSec, taskId, projectId, estMs, spentMs, createdSec] = completions[i];
+    if (!bounds && (completedSec < minSec || completedSec > maxSec)) continue;
+    if (ctx && !matchesFilters(taskId, projectId, ctx)) continue;
     const d = formatDayKey(completedSec * 1000, diffMs);
     const idx = dayIdx.get(d);
     if (idx === undefined) continue;
@@ -70,18 +81,16 @@ export function buildTagTrendData(
 ): TagTrendData {
   const dayIdx = new Map(rangeDays.map((d, i) => [d, i]));
   const liveTagById = new Map(sp.tags.map((t) => [t.id, t]));
-  const resolveLiveTags = (taskId: string): string[] | undefined => {
-    if (allTasksById) {
-      const tags = allTasksById.get(taskId)?.tagIds;
-      return Array.isArray(tags) && tags.length > 0 ? tags : undefined;
-    }
-    return undefined;
-  };
   let fallbackMap: Map<string, string[]> | null = null;
   const getTaskTags = (taskId: string): string[] => {
-    const snap = store.taskTags?.[taskId];
-    if (snap) return snap;
-    if (allTasksById) return resolveLiveTags(taskId) || ['__untagged__'];
+    if (allTasksById) {
+      const live = allTasksById.get(taskId);
+      if (live && Array.isArray(live.tagIds)) {
+        return live.tagIds.length > 0 ? live.tagIds : ['__untagged__'];
+      }
+      const snap = store.taskTags?.[taskId];
+      return snap && snap.length > 0 ? snap : ['__untagged__'];
+    }
     if (!fallbackMap) {
       fallbackMap = new Map<string, string[]>();
       for (const t of sp.archivedTasks) {
@@ -91,7 +100,10 @@ export function buildTagTrendData(
         if (Array.isArray(t.tagIds) && t.tagIds.length > 0) fallbackMap.set(t.id, t.tagIds);
       }
     }
-    return fallbackMap.get(taskId) || ['__untagged__'];
+    const liveTags = fallbackMap.get(taskId);
+    if (liveTags && liveTags.length > 0) return liveTags;
+    const snap = store.taskTags?.[taskId];
+    return snap && snap.length > 0 ? snap : ['__untagged__'];
   };
 
   const seriesMap = new Map<string, TagTrendSeries>();
@@ -122,8 +134,14 @@ export function buildTagTrendData(
   }
 
   const series = Array.from(seriesMap.values())
-    .sort((a, b) => b.valuesMin.reduce((x, y) => x + y, 0) - a.valuesMin.reduce((x, y) => x + y, 0))
-    .slice(0, 8);
+    .map((ser) => {
+      let total = 0;
+      for (let i = 0; i < ser.valuesMin.length; i++) total += ser.valuesMin[i];
+      return { ser, total };
+    })
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 8)
+    .map((entry) => entry.ser);
   return { days: rangeDays, series };
 }
 
@@ -131,13 +149,23 @@ export function buildRescheduleRecurringData(
   store: MergedStoreData,
   rangeDays: string[],
   diffMs: number,
+  ctx?: LookupContext,
 ): RescheduleRecurringData {
   const daySet = new Set(rangeDays);
   const dayIdx = new Map(rangeDays.map((d, i) => [d, i]));
   const counts = new Array<number>(rangeDays.length).fill(0);
   let totalReschedules = 0;
 
-  for (const r of store.reschedules || []) {
+  const reschedules = store.reschedules || [];
+  const [minSec, maxSec] = rangeTimeBoundsSec(rangeDays, diffMs);
+  const bounds = findSortedRangeBounds(reschedules, minSec, maxSec);
+  const scanStart = bounds ? bounds[0] : 0;
+  const scanEnd = bounds ? bounds[1] : reschedules.length;
+
+  for (let i = scanStart; i < scanEnd; i++) {
+    const r = reschedules[i];
+    if (!bounds && (r[0] < minSec || r[0] > maxSec)) continue;
+    if (ctx && !matchesFilters(r[1], r[2], ctx)) continue;
     const d = formatDayKey(r[0] * 1000, diffMs);
     const idx = dayIdx.get(d);
     if (idx === undefined) continue;
@@ -227,16 +255,25 @@ export function buildDeviceBreakdownData(
   store: MergedStoreData,
   rangeDays: string[],
   diffMs: number,
+  ctx?: LookupContext,
 ): DeviceBreakdownData {
   const rangeSet = new Set(rangeDays);
+  const [minSec, maxSec] = rangeTimeBoundsSec(rangeDays, diffMs);
   const items: DeviceBreakdownItem[] = [];
   let totalMin = 0;
 
   for (const bucket of store.deviceBuckets || []) {
+    const bounds = findSortedRangeBounds(bucket.sessions, minSec, maxSec);
+    const scanStart = bounds ? bounds[0] : 0;
+    const scanEnd = bounds ? bounds[1] : bucket.sessions.length;
     let sec = 0;
-    for (const s of bucket.sessions) {
+    for (let i = scanStart; i < scanEnd; i++) {
+      const s = bucket.sessions[i];
       if (s[SESSION_IDX.KIND] !== SESSION_KIND.WORK) continue;
-      if (rangeSet.has(formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs))) {
+      const startSec = s[SESSION_IDX.START_SEC];
+      if (!bounds && (startSec < minSec || startSec > maxSec)) continue;
+      if (ctx && !matchesFilters(s[SESSION_IDX.TASK_ID], s[SESSION_IDX.PROJECT_ID], ctx)) continue;
+      if (rangeSet.has(formatDayKey(startSec * 1000, diffMs))) {
         sec += s[SESSION_IDX.DURATION_SEC];
       }
     }
@@ -259,9 +296,19 @@ export function buildPlanAdherenceData(
   store: MergedStoreData,
   rangeDays: string[],
   diffMs: number,
+  ctx?: LookupContext,
 ): PlanAdherenceData {
   const completedByDay = new Map<string, Set<string>>();
-  for (const c of store.completions || []) {
+  const completions = store.completions || [];
+  const [minSec, maxSec] = rangeTimeBoundsSec(rangeDays, diffMs);
+  const bounds = findSortedRangeBounds(completions, minSec, maxSec);
+  const scanStart = bounds ? bounds[0] : 0;
+  const scanEnd = bounds ? bounds[1] : completions.length;
+
+  for (let i = scanStart; i < scanEnd; i++) {
+    const c = completions[i];
+    if (!bounds && (c[0] < minSec || c[0] > maxSec)) continue;
+    if (ctx && !matchesFilters(c[1], c[2], ctx)) continue;
     const d = formatDayKey(c[0] * 1000, diffMs);
     let set = completedByDay.get(d);
     if (!set) {
@@ -278,21 +325,22 @@ export function buildPlanAdherenceData(
   let totalDonePlanned = 0;
 
   for (const d of rangeDays) {
-    const plannedIds = store.planSnapshots?.[d] || [];
+    const rawPlanned = store.planSnapshots?.[d] || [];
+    const plannedIds = ctx ? rawPlanned.filter((id) => matchesFilters(id, '', ctx)) : rawPlanned;
     const doneSet = completedByDay.get(d) || new Set<string>();
     const plannedSet = new Set(plannedIds);
     let donePlanned = 0;
-    for (const id of plannedIds) {
+    for (const id of plannedSet) {
       if (doneSet.has(id)) donePlanned += 1;
     }
     let doneUnplanned = 0;
     for (const id of doneSet) {
       if (!plannedSet.has(id)) doneUnplanned += 1;
     }
-    plannedCounts.push(plannedIds.length);
+    plannedCounts.push(plannedSet.size);
     completedPlannedCounts.push(donePlanned);
     unplannedCompletedCounts.push(doneUnplanned);
-    totalPlanned += plannedIds.length;
+    totalPlanned += plannedSet.size;
     totalDonePlanned += donePlanned;
   }
 
