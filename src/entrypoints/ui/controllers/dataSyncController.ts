@@ -216,6 +216,10 @@ export function createDataSyncController({
     }
     syncLiveTimer();
     if (dirtyWhileHidden || store.getSnapshot()?.store.activeSession) {
+      if (refreshTimer !== null) {
+        clearTimeout(refreshTimer);
+        refreshTimer = null;
+      }
       dirtyWhileHidden = false;
       lastRefreshAt = Date.now();
       void fetchAllData(true);
@@ -224,6 +228,10 @@ export function createDataSyncController({
 
   const flushIfDirty = () => {
     if (!dirtyWhileHidden || !isViewVisible()) return;
+    if (refreshTimer !== null) {
+      clearTimeout(refreshTimer);
+      refreshTimer = null;
+    }
     dirtyWhileHidden = false;
     lastRefreshAt = Date.now();
     void fetchAllData(true);

@@ -290,6 +290,7 @@ export function createTimePickerField(
     minCol.replaceChildren(minFrag);
 
     requestAnimationFrame(() => {
+      if (!open) return;
       hourCol.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'center' });
       minCol.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'center' });
     });

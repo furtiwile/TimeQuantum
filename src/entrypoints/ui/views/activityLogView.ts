@@ -160,7 +160,10 @@ function renderGroupedList(
   periodLabel = 'this month',
 ): void {
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filtered = allEntries.filter((entry) => matchesActivityFilter(entry, normalizedQuery));
+  const filtered =
+    activeFilter === 'all' && !normalizedQuery
+      ? allEntries
+      : allEntries.filter((entry) => matchesActivityFilter(entry, normalizedQuery));
   badge.textContent =
     filtered.length === allEntries.length
       ? `${allEntries.length} entr${allEntries.length === 1 ? 'y' : 'ies'}`

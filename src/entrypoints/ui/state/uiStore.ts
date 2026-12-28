@@ -129,7 +129,7 @@ export function createUiStore(): UiStore {
     applyPendingDeletes,
     getRequestedArchiveYears: () => Array.from(requestedArchiveYears),
     collectNeededArchiveYears: () => {
-      if (!snapshot || !anchorDay || archiveFetchInFlight) return [];
+      if (!snapshot || !anchorDay || archiveFetchInFlight || !/^\d{4}-\d{2}-\d{2}$/.test(anchorDay)) return [];
       const info = snapshot.store.archiveInfo;
       if (!info || info.years.length === 0) return [];
       const available = new Set(info.years);
@@ -185,6 +185,7 @@ export function createUiStore(): UiStore {
         prefs.selectedProjectId,
         prefs.selectedTagId,
         workOpts,
+        snapshot.config || DEFAULT_CONFIG,
         snapshot.dayContext.startOfNextDayDiffMs,
         snapshot.store.activeSession ? Math.floor(nowMs / 15_000) : 0,
         toggles,

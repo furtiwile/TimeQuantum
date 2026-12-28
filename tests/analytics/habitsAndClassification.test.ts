@@ -343,3 +343,54 @@ test('project classification applies to untagged tasks and explicit tags overrid
   assert.equal(onlyNonWork.totals.workSec, 2100);
   assert.equal(onlyNonWork.totals.sessionCount, 2);
 });
+
+test('habit streaks preserve yesterday streak before today check-in, reset when missed both days, and sanitize negative/NaN counts', () => {
+  const store = makeStore([], {
+    habits: {
+      hYesterday: {
+        id: 'hYesterday',
+        title: 'Yesterday Streak',
+        type: 'ClickCounter',
+        countOnDay: { '2026-12-18': 1, '2026-12-19': 1, '2026-12-20': 1 },
+      },
+      hBroken: {
+        id: 'hBroken',
+        title: 'Broken Streak',
+        type: 'ClickCounter',
+        countOnDay: { '2026-12-18': 1, '2026-12-19': 1 },
+      },
+      hSanitized: {
+        id: 'hSanitized',
+        title: 'Dirty Counts',
+        type: 'ClickCounter',
+        countOnDay: { '2026-12-21': -5, '2026-12-20': Number.NaN, '2026-12-19': 2 },
+      },
+    },
+  });
+
+  const res = computeAnalytics(
+    store,
+    { tasks: [], archivedTasks: [], projects: [], tags: [], simpleCounters: {} },
+    DEFAULT_CONFIG,
+    {
+      tab: 'habits',
+      period: 'week',
+      anchorDay: '2026-12-21',
+      groupBy: 'project',
+      selectedProjectId: 'all',
+      selectedTagId: 'all',
+      startOfNextDayDiffMs: 0,
+      nowMs: new Date(2026, 11, 21, 12, 0).getTime(),
+    },
+  );
+
+  const y = res.charts.habits.items.find((h) => h.id === 'hYesterday')!;
+  const broken = res.charts.habits.items.find((h) => h.id === 'hBroken')!;
+  const dirty = res.charts.habits.items.find((h) => h.id === 'hSanitized')!;
+
+  assert.equal(y.currentStreak, 3);
+  assert.equal(broken.currentStreak, 0);
+  assert.equal(broken.bestStreak, 2);
+  assert.equal(dirty.totalValue, 2);
+  assert.ok(dirty.values.every((v) => Number.isFinite(v) && v >= 0));
+});

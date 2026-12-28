@@ -222,10 +222,13 @@ export function buildFatigueCurve(
     counts[h] > 0 ? Math.round(sec / 60 / counts[h]) : null,
   );
 
-  const breaksAfterDeep: number[] = [];
-  const breaksAfterShallow: number[] = [];
+  let deepBreakSum = 0;
+  let deepBreakCount = 0;
+  let shallowBreakSum = 0;
+  let shallowBreakCount = 0;
   let wIdx = 0;
-  for (const b of breaksInRange) {
+  for (let i = 0; i < breaksInRange.length; i++) {
+    const b = breaksInRange[i];
     while (
       wIdx < sortedWork.length &&
       sortedWork[wIdx][SESSION_IDX.START_SEC] + sortedWork[wIdx][SESSION_IDX.DURATION_SEC] < b.startSec - 5
@@ -243,18 +246,21 @@ export function buildFatigueCurve(
     }
     if (!prevWork) continue;
     const min = b.durationSec / 60;
-    if (prevWork[SESSION_IDX.DURATION_SEC] >= deepThresholdSec) breaksAfterDeep.push(min);
-    else breaksAfterShallow.push(min);
+    if (prevWork[SESSION_IDX.DURATION_SEC] >= deepThresholdSec) {
+      deepBreakSum += min;
+      deepBreakCount += 1;
+    } else {
+      shallowBreakSum += min;
+      shallowBreakCount += 1;
+    }
   }
 
-  const avgDeep = average(breaksAfterDeep);
-  const avgShallow = average(breaksAfterShallow);
   return {
     hours: Array.from({ length: 24 }, (_, i) => i),
     avgSessionMinByHour,
     sessionCountByHour: counts,
-    avgBreakAfterDeepMin: avgDeep !== null ? Math.round(avgDeep) : null,
-    avgBreakAfterShallowMin: avgShallow !== null ? Math.round(avgShallow) : null,
+    avgBreakAfterDeepMin: deepBreakCount > 0 ? Math.round(deepBreakSum / deepBreakCount) : null,
+    avgBreakAfterShallowMin: shallowBreakCount > 0 ? Math.round(shallowBreakSum / shallowBreakCount) : null,
   };
 }
 

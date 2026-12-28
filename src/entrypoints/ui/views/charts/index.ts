@@ -33,7 +33,7 @@ export function updateGroupByInPlace(
   groupBy: GroupByMode,
   getTheme: ThemeProvider,
 ): void {
-  setLatestBreakdownState(res);
+  setLatestBreakdownState(res, undefined, groupBy);
   const theme = getTheme();
   const modeLabel = groupByLabel(groupBy);
   const dailyTitle = document.getElementById('tiDailyBarsTitle');

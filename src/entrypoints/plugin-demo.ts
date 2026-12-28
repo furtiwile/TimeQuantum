@@ -1,6 +1,6 @@
 import type { PluginAPI as PluginAPIType } from '@super-productivity/plugin-api';
 import type { DevicePowerPrefs, HostMessage, HostSnapshot } from '../domain/types';
-import { createPowerPreset, normalizeDevicePowerPrefs, normalizePrefs, sessionKey } from '../domain/config';
+import { createPowerPreset, normalizeDevicePowerPrefs, normalizePrefs } from '../domain/config';
 import { formatDayKey } from '../domain/time';
 import { buildBackupPayload } from '../application/storage/backupService';
 import {
@@ -14,8 +14,10 @@ import { estimateNotesStorage } from '../application/storage/compression';
 import {
   SessionBlobTarget,
   applyHabitEditToBlob,
+  deleteSessionFromBlob,
   mergeSessionsInBlob,
   splitSessionInBlob,
+  upsertManualSession,
 } from '../application/tracking/sessionEditor';
 import { detectMobileRuntime } from './host/deviceEnv';
 
@@ -95,7 +97,7 @@ if (typeof PluginAPI.onMessage === 'function') {
         return { ok: true, prefs: dataset.prefs };
 
       case 'saveDevicePowerPrefs':
-        demoPowerPrefs = normalizeDevicePowerPrefs(msg.powerPrefs, detectMobileRuntime());
+        demoPowerPrefs = normalizeDevicePowerPrefs(msg.powerPrefs, isMobile);
         return { ok: true, snapshot: currentSnapshot() };
 
       case 'exportBackup':
@@ -135,12 +137,19 @@ if (typeof PluginAPI.onMessage === 'function') {
       }
 
       case 'upsertSession': {
-        if (msg.originalKey) {
-          dataset.store.sessions = dataset.store.sessions.filter((s) => sessionKey(s) !== msg.originalKey);
-        }
-        dataset.store.sessions.push([msg.startSec, msg.durationSec, msg.taskId, msg.projectId, msg.kind]);
-        if (msg.taskId && msg.title) dataset.store.taskTitles[msg.taskId] = msg.title;
-        if (msg.projectId && msg.projectTitle) dataset.store.projectTitles[msg.projectId] = msg.projectTitle;
+        const target = toSessionTarget();
+        upsertManualSession(target, {
+          originalKey: msg.originalKey,
+          startSec: msg.startSec,
+          durationSec: msg.durationSec,
+          taskId: msg.taskId,
+          title: msg.title,
+          projectId: msg.projectId,
+          projectTitle: msg.projectTitle,
+          kind: msg.kind,
+        });
+        dataset.store.sessions = target.sessions;
+        dataset.store.deletedSessionKeys = target.deletedSessionKeys || [];
         if (msg.taskId && typeof msg.note === 'string') {
           if (msg.note.length > 0) dataset.store.taskNotes[msg.taskId] = msg.note;
           else delete dataset.store.taskNotes[msg.taskId];
@@ -149,7 +158,10 @@ if (typeof PluginAPI.onMessage === 'function') {
       }
 
       case 'deleteSession': {
-        dataset.store.sessions = dataset.store.sessions.filter((s) => sessionKey(s) !== msg.key);
+        const target = toSessionTarget();
+        deleteSessionFromBlob(target, msg.key);
+        dataset.store.sessions = target.sessions;
+        dataset.store.deletedSessionKeys = target.deletedSessionKeys || [];
         return { ok: true, snapshot: currentSnapshot() };
       }
 
@@ -181,7 +193,7 @@ if (typeof PluginAPI.onMessage === 'function') {
         const trimmed = typeof msg.label === 'string' ? msg.label.trim().slice(0, 32) : '';
         dataset.store.ownDeviceLabel = trimmed;
         const bucket = dataset.store.deviceBuckets.find((b) => b.deviceId === dataset.store.ownDeviceId);
-        if (bucket) bucket.label = trimmed || bucket.deviceId;
+        if (bucket) bucket.label = trimmed || bucket.deviceId.slice(0, 8);
         return { ok: true, snapshot: currentSnapshot() };
       }
 

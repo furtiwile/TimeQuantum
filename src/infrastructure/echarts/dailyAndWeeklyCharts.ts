@@ -16,7 +16,8 @@ import { baseTooltip, echarts, escapeHtml } from './chartCore';
 
 export function buildDailyBarsOption(data: DailyBarsData, theme: ChartTheme): echarts.EChartsCoreOption {
   const showZoom = data.days.length > 10;
-  const dailyOnlySet = new Set(data.dailyOnlyDays);
+  let dailyOnlySet: Set<string> | null = null;
+  const goalMin = Number.isFinite(data.goalMinutes) ? data.goalMinutes : 0;
   const series: echarts.EChartsCoreOption[] = data.series.map((s) => ({
     name: s.name,
     type: 'bar',
@@ -37,8 +38,8 @@ export function buildDailyBarsOption(data: DailyBarsData, theme: ChartTheme): ec
       symbol: ['none', 'none'],
       silent: true,
       lineStyle: { color: theme.warning, type: 'dashed', width: 1.5 },
-      label: { color: theme.warning, formatter: `Goal ${formatDurationMinutes(data.goalMinutes)}`, position: 'insideEndTop' },
-      data: [{ yAxis: data.goalMinutes }],
+      label: { color: theme.warning, formatter: `Goal ${formatDurationMinutes(goalMin)}`, position: 'insideEndTop' },
+      data: [{ yAxis: goalMin }],
     },
   };
 
@@ -53,15 +54,24 @@ export function buildDailyBarsOption(data: DailyBarsData, theme: ChartTheme): ec
         if (!Array.isArray(params) || params.length === 0) return '';
         const idx = params[0].dataIndex ?? 0;
         const fullDay = data.days[idx] || params[0].axisValue || '';
-        const total = params.reduce((a, p) => a + (Number(p.value) || 0), 0);
-        const lines = params
-          .filter((p) => (Number(p.value) || 0) > 0)
-          .map(
-            (p) =>
+        let total = 0;
+        const lines: string[] = [];
+        for (let i = 0; i < params.length; i++) {
+          const p = params[i];
+          const val = Number(p.value) || 0;
+          total += val;
+          if (val > 0) {
+            lines.push(
               `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${escapeHtml(String(p.color || ''))};margin-right:6px;"></span>` +
-              `${escapeHtml(p.seriesName || '')}: ${formatDurationMinutes(Number(p.value) || 0)}`,
-          );
-        const dailyNote = dailyOnlySet.has(fullDay) ? '<br/><em style="opacity:0.75">Daily total only</em>' : '';
+              `${escapeHtml(p.seriesName || '')}: ${formatDurationMinutes(val)}`,
+            );
+          }
+        }
+        let dailyNote = '';
+        if (data.dailyOnlyDays.length > 0) {
+          if (dailyOnlySet === null) dailyOnlySet = new Set(data.dailyOnlyDays);
+          if (dailyOnlySet.has(fullDay)) dailyNote = '<br/><em style="opacity:0.75">Daily total only</em>';
+        }
         return `<strong>${escapeHtml(formatDisplayDate(fullDay))}</strong> · ${formatDurationMinutes(total)}${lines.length ? '<br/>' + lines.join('<br/>') : ''}${dailyNote}`;
       },
     },
@@ -81,38 +91,48 @@ export function buildDailyBarsOption(data: DailyBarsData, theme: ChartTheme): ec
 
 export function buildWorkdayDriftOption(data: WorkdayDriftData, theme: ChartTheme): echarts.EChartsCoreOption {
   const markLines: Array<Record<string, unknown>> = [];
-  if (data.startRefMin !== null) {
+  const hasStartRef = data.startRefMin !== null && Number.isFinite(data.startRefMin);
+  const hasEndRef = data.endRefMin !== null && Number.isFinite(data.endRefMin);
+  if (hasStartRef) {
     markLines.push({
       yAxis: data.startRefMin,
       lineStyle: { color: theme.success, type: 'dashed', width: 1.5 },
       label: {
         color: theme.success,
-        formatter: `${data.startRefLabel} ${formatClockFromMinutes(data.startRefMin)}`,
+        formatter: `${data.startRefLabel} ${formatClockFromMinutes(data.startRefMin!)}`,
         position: 'insideEndTop',
         fontSize: 10,
       },
     });
   }
-  if (data.endRefMin !== null) {
+  if (hasEndRef) {
     markLines.push({
       yAxis: data.endRefMin,
       lineStyle: { color: theme.warning, type: 'dashed', width: 1.5 },
       label: {
         color: theme.warning,
-        formatter: `${data.endRefLabel} ${formatClockFromMinutes(data.endRefMin)}`,
+        formatter: `${data.endRefLabel} ${formatClockFromMinutes(data.endRefMin!)}`,
         position: 'insideEndBottom',
         fontSize: 10,
       },
     });
   }
 
-  const allStarts = data.startMin.filter(Number.isFinite);
-  const allEnds = data.endMin.filter(Number.isFinite);
-  if (data.startRefMin !== null && Number.isFinite(data.startRefMin)) allStarts.push(data.startRefMin);
-  if (data.endRefMin !== null && Number.isFinite(data.endRefMin)) allEnds.push(data.endRefMin);
-  const hasBounds = allStarts.length > 0 && allEnds.length > 0;
-  const yMin = hasBounds ? Math.max(0, Math.floor((Math.min(...allStarts) - 45) / 60) * 60) : 8 * 60;
-  const yMax = hasBounds ? Math.ceil((Math.max(...allEnds) + 45) / 60) * 60 : 18 * 60;
+  let minStart = Infinity;
+  let maxEnd = -Infinity;
+  for (let i = 0; i < data.startMin.length; i++) {
+    const s = data.startMin[i];
+    if (Number.isFinite(s) && s < minStart) minStart = s;
+  }
+  for (let i = 0; i < data.endMin.length; i++) {
+    const e = data.endMin[i];
+    if (Number.isFinite(e) && e > maxEnd) maxEnd = e;
+  }
+  if (hasStartRef && data.startRefMin! < minStart) minStart = data.startRefMin!;
+  if (hasEndRef && data.endRefMin! > maxEnd) maxEnd = data.endRefMin!;
+  const hasBounds = minStart !== Infinity && maxEnd !== -Infinity;
+  const yMin = hasBounds ? Math.max(0, Math.floor((minStart - 45) / 60) * 60) : 8 * 60;
+  const yMax = hasBounds ? Math.ceil((maxEnd + 45) / 60) * 60 : 18 * 60;
   const rangeSpan = Math.max(60, yMax - yMin);
   const interval = rangeSpan <= 240 ? 30 : rangeSpan <= 480 ? 60 : 120;
 
@@ -124,10 +144,13 @@ export function buildWorkdayDriftOption(data: WorkdayDriftData, theme: ChartThem
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
       formatter: (params: Array<{ dataIndex?: number }>) => {
-        const idx = params[0]?.dataIndex ?? 0;
+        const idx = params[0]?.dataIndex;
+        if (typeof idx !== 'number') return '';
         const label = data.labels[idx] || '';
-        const s = data.startMin[idx] ?? 0;
-        const e = data.endMin[idx] ?? 0;
+        const rawS = data.startMin[idx];
+        const rawE = data.endMin[idx];
+        const s = Number.isFinite(rawS) ? rawS : 0;
+        const e = Number.isFinite(rawE) ? rawE : s;
         return `<strong>${escapeHtml(label)}</strong><br/>${formatClockFromMinutes(s)} – ${formatClockFromMinutes(e)} (${formatDurationMinutes(Math.max(0, e - s))})`;
       },
     },
@@ -189,7 +212,8 @@ export function buildWeeklyTrendOption(data: WeeklyTrendData, theme: ChartTheme)
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
       formatter: (params: Array<{ dataIndex?: number }>) => {
-        const w = data.weeks[params[0]?.dataIndex ?? 0];
+        const idx = params[0]?.dataIndex;
+        const w = typeof idx === 'number' ? data.weeks[idx] : undefined;
         if (!w) return '';
         return `<strong>${escapeHtml(formatDisplayDate(w.startDay))} – ${escapeHtml(formatDisplayDate(w.endDay))}</strong><br/>${formatDurationMinutes(w.totalMin)}`;
       },
@@ -218,13 +242,15 @@ export function buildWeeklyTrendOption(data: WeeklyTrendData, theme: ChartTheme)
               ? { show: true, position: 'top', color: theme.text, fontSize: 11, fontWeight: 600, formatter: () => formatDurationMinutes(w.totalMin) }
               : { show: false },
         })),
-        markLine: {
-          symbol: ['none', 'none'],
-          silent: true,
-          lineStyle: { color: theme.textMuted, type: 'dashed', width: 1 },
-          label: { show: false },
-          data: [{ yAxis: data.weeklyGoalMin }],
-        },
+        markLine: Number.isFinite(data.weeklyGoalMin)
+          ? {
+              symbol: ['none', 'none'],
+              silent: true,
+              lineStyle: { color: theme.textMuted, type: 'dashed', width: 1 },
+              label: { show: false },
+              data: [{ yAxis: data.weeklyGoalMin }],
+            }
+          : undefined,
       },
     ],
   };

@@ -6,10 +6,19 @@ import { el } from '../../core/dom';
 let breakdownExpanded = false;
 let latestBreakdownRes: AnalyticsResult | null = null;
 let latestBreakdownSnapshot: HostSnapshot | undefined;
+let latestGroupBy: GroupByMode | undefined;
 
-export function setLatestBreakdownState(res: AnalyticsResult, snapshot?: HostSnapshot): void {
+export function setLatestBreakdownState(
+  res: AnalyticsResult,
+  snapshot?: HostSnapshot,
+  groupByOverride?: GroupByMode,
+): void {
   latestBreakdownRes = res;
-  if (snapshot !== undefined) latestBreakdownSnapshot = snapshot;
+  if (snapshot !== undefined) {
+    latestBreakdownSnapshot = snapshot;
+    if (groupByOverride === undefined) latestGroupBy = snapshot.prefs.groupBy;
+  }
+  if (groupByOverride !== undefined) latestGroupBy = groupByOverride;
 }
 
 export function getLatestBreakdownSnapshot(): HostSnapshot | undefined {
@@ -55,7 +64,7 @@ export function fillBreakdownList(
 ): void {
   const allItems = res.charts.topTasks.items;
   const visibleCount = breakdownExpanded ? allItems.length : Math.min(6, allItems.length);
-  const effectiveGroupBy = groupByOverride ?? snapshot?.prefs.groupBy;
+  const effectiveGroupBy = groupByOverride ?? latestGroupBy ?? snapshot?.prefs.groupBy;
   const showProjectGoals =
     effectiveGroupBy === 'project' &&
     (snapshot?.prefs.toggles.showFeatureProjectGoals ?? true);
@@ -133,7 +142,7 @@ export function renderBreakdownCard(
     btn.dataset.groupMode = mode;
     btn.setAttribute('aria-pressed', String(snapshot.prefs.groupBy === mode));
     btn.addEventListener('click', () => {
-      if (snapshot.prefs.groupBy !== mode) {
+      if ((latestGroupBy ?? snapshot.prefs.groupBy) !== mode) {
         breakdownExpanded = false;
         onChangeGroupBy(mode);
       }
@@ -169,7 +178,7 @@ export function renderBreakdownCard(
     moreBtn.addEventListener('click', () => {
       if (!latestBreakdownRes) return;
       breakdownExpanded = !breakdownExpanded;
-      fillBreakdownList(list, latestBreakdownRes, latestBreakdownSnapshot);
+      fillBreakdownList(list, latestBreakdownRes, latestBreakdownSnapshot, latestGroupBy);
       syncBreakdownMoreButton(moreBtn, latestBreakdownRes.charts.topTasks.items.length);
     });
     rightWrap.append(moreBtn);

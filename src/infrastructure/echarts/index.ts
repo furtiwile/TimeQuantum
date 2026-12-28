@@ -101,6 +101,7 @@ export function createEChartsAdapter(
               if (!instance.containPixel('grid', [offsetX, offsetY])) return;
               const pt = instance.convertFromPixel('grid', [offsetX, offsetY]);
               const idx = Array.isArray(pt) ? Math.round(Number(pt[0])) : -1;
+              if (!Number.isInteger(idx) || idx < 0 || idx >= curData.days.length) return;
               const dayKey = curData.days[idx];
               const habit = curData.items[0];
               if (habit && dayKey) onDayClick(habit, dayKey);
@@ -125,7 +126,7 @@ export function createEChartsAdapter(
         onDayClick
           ? (params: unknown, curData) => {
               const v = (params as { value?: [string, number] })?.value;
-              const dayKey = Array.isArray(v) ? v[0] : '';
+              const dayKey = Array.isArray(v) && typeof v[0] === 'string' ? v[0] : '';
               const habit = curData.items[0];
               if (habit && dayKey) onDayClick(habit, dayKey);
             }

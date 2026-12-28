@@ -68,8 +68,8 @@ function computeStreaks(countOnDay: Record<string, number>, anchorDay: string): 
   }
 
   let currentStreak = 0;
-  let cursor = anchorEpoch;
-  while (activeSet.has(cursor)) {
+  let cursor = activeSet.has(anchorEpoch) ? anchorEpoch : activeSet.has(anchorEpoch - 1) ? anchorEpoch - 1 : NaN;
+  while (!Number.isNaN(cursor) && activeSet.has(cursor)) {
     currentStreak += 1;
     cursor -= 1;
   }
@@ -94,12 +94,27 @@ export function buildHabitAnalytics(
   anchorDay: string,
   period: RangePeriod = 'month',
 ): HabitAnalyticsData {
-  const deletedSet = new Set(store.deletedHabitIds || []);
-  const { merged } = mergeHabits(store.habits || {}, sp.simpleCounters || {}, deletedSet);
+  const deletedSet = store.deletedHabitIds?.length ? new Set(store.deletedHabitIds) : null;
+  const ownHabits = store.habits || {};
+  const spCounters = sp.simpleCounters;
+  let merged: Record<string, (typeof ownHabits)[string]>;
+  if (!spCounters || Object.keys(spCounters).length === 0) {
+    if (!deletedSet) {
+      merged = ownHabits;
+    } else {
+      merged = {};
+      for (const id in ownHabits) {
+        if (!deletedSet.has(id)) merged[id] = ownHabits[id];
+      }
+    }
+  } else {
+    merged = mergeHabits(ownHabits, spCounters, deletedSet ?? undefined).merged;
+  }
   const items: HabitAnalyticsItem[] = Object.values(merged).map((h) => {
     const isStopwatch = h.type === 'StopWatch';
     const values = rangeDays.map((d) => {
-      const raw = h.countOnDay[d] || 0;
+      const rawVal = h.countOnDay[d];
+      const raw = typeof rawVal === 'number' && Number.isFinite(rawVal) && rawVal > 0 ? rawVal : 0;
       if (!isStopwatch) return raw;
       return raw > 0 ? Math.max(1, Math.round(raw / 60000)) : 0;
     });

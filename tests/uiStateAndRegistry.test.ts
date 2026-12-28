@@ -115,6 +115,12 @@ test('uiStore manages pending deletes, effectiveToggles, note fallback, and arch
   ui3.setAnchorDay('2026-06-15');
   assert.deepEqual(ui3.collectNeededArchiveYears(), ['2025']); // year period adds anchorYear - 1
 
+  // Malformed or empty anchorDay returns [] safely
+  ui3.setAnchorDay('');
+  assert.deepEqual(ui3.collectNeededArchiveYears(), []);
+  ui3.setAnchorDay('bad-date');
+  assert.deepEqual(ui3.collectNeededArchiveYears(), []);
+
   ui.markBootDefaultsApplied();
   assert.equal(ui.hasAppliedBootDefaults(), true);
   ui.setSnapshot(null);
@@ -146,6 +152,12 @@ test('uiStore LRU analytics cache evicts oldest entry after 24 entries and respe
   ui.invalidateAnalyticsCache();
   const afterInvalidate = ui.computeCurrentAnalytics(1000);
   assert.notEqual(afterInvalidate, afterEviction);
+
+  // Config change (e.g. dailyGoalMinutes) produces a distinct cache key without manual invalidation
+  ui.setSnapshot(makeSnapshot({ config: { ...DEFAULT_CONFIG, dailyGoalMinutes: DEFAULT_CONFIG.dailyGoalMinutes + 60 } }));
+  const afterConfigChange = ui.computeCurrentAnalytics(1000);
+  assert.notEqual(afterConfigChange, afterInvalidate);
+  assert.equal(afterConfigChange?.totals.periodGoalMin, DEFAULT_CONFIG.dailyGoalMinutes + 60);
 });
 
 test('toggleRegistry has no duplicate keys and exposes consistent definitions', () => {

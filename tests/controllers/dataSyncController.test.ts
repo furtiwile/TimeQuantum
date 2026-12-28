@@ -302,3 +302,83 @@ test('dataSyncController uses 60s throttle when window is unfocused even on live
     else (globalThis as { document?: unknown }).document = origDoc;
   }
 });
+
+test('dataSyncController handleVisibilityChange and flushIfDirty cancel pending refreshTimer', async () => {
+  const ui = createUiStore();
+  let dataChangedCb: (() => void) | null = null;
+  let clearedCount = 0;
+  let fetches = 0;
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  const origDoc = (globalThis as { document?: unknown }).document;
+  const fakeDoc = { hidden: false, hasFocus: () => true, getElementById: () => null };
+  (globalThis as { document?: unknown }).document = fakeDoc;
+  (globalThis as { setTimeout: unknown }).setTimeout = (fn: () => void) => origSetTimeout(fn, 100_000);
+  (globalThis as { clearTimeout: unknown }).clearTimeout = (id: ReturnType<typeof setTimeout>) => {
+    clearedCount += 1;
+    origClearTimeout(id);
+  };
+
+  try {
+    const api = {
+      Hooks: { DATA_CHANGED: 'DATA_CHANGED' },
+      registerHook: (hook: string, cb: () => void) => {
+        if (hook === 'DATA_CHANGED') dataChangedCb = cb;
+      },
+      getTasks: async () => [],
+      getArchivedTasks: async () => [],
+      getAllProjects: async () => [],
+      getAllTags: async () => [],
+      getAppState: async () => ({}),
+    } as unknown as PluginAPIType;
+
+    const ctrl = createDataSyncController({
+      pluginApi: api,
+      store: ui,
+      isDemoMode: true,
+      onDataApplied: () => {},
+      onLiveTick: () => {},
+      sendMessage: async <T>(msg: HostMessage) => {
+        if (msg.type === 'getSnapshot') fetches += 1;
+        if (msg.type === 'getDemoSpData') return { tasks: [], archivedTasks: [], projects: [], tags: [] } as T;
+        return makeSnap() as T;
+      },
+    });
+    ui.setSnapshot(makeSnap({ powerPrefs: { ...createPowerPreset('full', false), liveUiRefresh: true } }));
+    ctrl.subscribeDataChanged();
+
+    // 1. First event runs immediately and sets lastRefreshAt
+    dataChangedCb!();
+    await new Promise((r) => origSetTimeout(r, 0));
+    assert.equal(fetches, 1);
+
+    // 2. Hidden event sets dirtyWhileHidden; visible event inside throttle schedules refreshTimer
+    fakeDoc.hidden = true;
+    dataChangedCb!();
+    fakeDoc.hidden = false;
+    dataChangedCb!();
+    const clearedBeforeFlush = clearedCount;
+    ctrl.flushIfDirty();
+    await new Promise((r) => origSetTimeout(r, 0));
+    assert.ok(clearedCount > clearedBeforeFlush, 'flushIfDirty must clear pending refreshTimer');
+    assert.equal(fetches, 2);
+
+    // 3. Repeat with handleVisibilityChange (dirtyWhileHidden + pending refreshTimer)
+    fakeDoc.hidden = true;
+    dataChangedCb!();
+    fakeDoc.hidden = false;
+    dataChangedCb!();
+    const clearedBeforeVis = clearedCount;
+    ctrl.handleVisibilityChange();
+    await new Promise((r) => origSetTimeout(r, 0));
+    assert.ok(clearedCount > clearedBeforeVis, 'handleVisibilityChange must clear pending refreshTimer');
+    assert.equal(fetches, 3);
+
+    ctrl.clearTimers();
+  } finally {
+    (globalThis as { setTimeout: unknown }).setTimeout = origSetTimeout;
+    (globalThis as { clearTimeout: unknown }).clearTimeout = origClearTimeout;
+    if (origDoc === undefined) delete (globalThis as { document?: unknown }).document;
+    else (globalThis as { document?: unknown }).document = origDoc;
+  }
+});

@@ -87,7 +87,9 @@ export function wirePowerTab({
     renderPowerRows('tiBackgroundPowerToggles', BACKGROUND_POWER_DEFS);
   };
 
+  let powerSaveSeq = 0;
   const persistPower = async (nextPower: DevicePowerPrefs) => {
+    const seq = ++powerSaveSeq;
     const cur = getSnapshot();
     if (cur) cur.powerPrefs = nextPower;
     syncPowerUi();
@@ -97,9 +99,11 @@ export function wirePowerTab({
         type: 'saveDevicePowerPrefs',
         powerPrefs: nextPower,
       });
+      if (seq !== powerSaveSeq) return;
       onPowerPrefsSaved?.(res.snapshot);
       syncPowerUi();
     } catch {
+      if (seq !== powerSaveSeq) return;
       onChange();
     }
   };

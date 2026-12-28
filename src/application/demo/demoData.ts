@@ -335,7 +335,8 @@ export function buildDemoDataset(todayStr = formatDayKey(Date.now(), 0)): DemoDa
     },
     deviceCount: DEMO_DEVICES.length,
     pendingRollupCount: 0,
-    oldestSessionMonth: startDay.slice(0, 7),
+    oldestSessionMonth:
+      sessions.length > 0 ? formatDayKey(sessions[0][0] * 1000, 0).slice(0, 7) : null,
   };
 
   const archivedTasks = completions.map(([completedSec, taskId, projectId, estMs, spentMs, createdSec], idx) => ({

@@ -45,7 +45,10 @@ export function updateHabitsCardInPlace(
   actions: HabitsViewActions,
 ): void {
   const items = res.charts.habits.items;
-  const disabledCount = items.filter((h) => !h.isEnabled).length;
+  let disabledCount = 0;
+  for (const h of items) {
+    if (!h.isEnabled) disabledCount++;
+  }
   const enabledCount = items.length - disabledCount;
   const sub = document.querySelector<HTMLElement>('[data-habits-sub]');
   if (sub) {
@@ -86,7 +89,7 @@ function buildHabitsTable(
     const onLabel = h.avgFocusOnActiveMin !== null ? formatDurationSeconds(h.avgFocusOnActiveMin * 60) : '—';
     const offLabel = h.avgFocusOnInactiveMin !== null ? formatDurationSeconds(h.avgFocusOnInactiveMin * 60) : '—';
     const deltaLabel = h.focusDeltaMin !== null ? `${h.focusDeltaMin > 0 ? '+' : ''}${h.focusDeltaMin}m` : '—';
-    const pct = Math.min(100, Math.round((h.activeDays / denom) * 100));
+    const pct = Math.max(0, Math.min(100, Math.round((h.activeDays / denom) * 100)));
 
     const statusTd = el('td');
     statusTd.append(

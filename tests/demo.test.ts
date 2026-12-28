@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildDemoDataset } from '../src/application/demo/demoData';
 import { computeAnalytics } from '../src/application/analyticsService';
+import { formatMonthKey } from '../src/domain/time';
 
 test('buildDemoDataset generates deterministic 365-day dataset covering all major entities', () => {
   const a = buildDemoDataset('2026-12-24');
   const b = buildDemoDataset('2026-12-24');
 
   assert.equal(a.store.sessions.length, b.store.sessions.length);
+  assert.equal(a.store.oldestSessionMonth, formatMonthKey(a.store.sessions[0][0] * 1000, 0));
   assert.ok(a.store.sessions.length > 500, 'should generate rich multi-month sessions');
   assert.ok(a.store.deviceBuckets.length >= 2, 'should include multiple devices');
   assert.ok(Object.keys(a.store.habits || {}).length > 0, 'should include habits');

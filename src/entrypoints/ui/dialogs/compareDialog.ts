@@ -9,6 +9,28 @@ let periodAField: DialogDateField | null = null;
 let periodBField: DialogDateField | null = null;
 let compareBackdropWired = false;
 
+/** Formats percentage delta between two period values, handling zero and non-finite inputs safely. */
+export function formatCompareDelta(a: number, b: number, suffix = ''): string {
+  const safeA = Number.isFinite(a) ? a : 0;
+  const safeB = Number.isFinite(b) ? b : 0;
+  if (safeB === 0) return safeA > 0 ? '+∞' : safeA < 0 ? '−∞' : '0';
+  const pct = Math.round(((safeA - safeB) / safeB) * 100);
+  return `${pct > 0 ? '+' : ''}${pct}%${suffix}`;
+}
+
+/** Formats a comparison period heading label for month or multi-day ranges. */
+export function formatComparePeriodLabel(
+  comparePeriod: RangePeriod,
+  anchor: string,
+  days: ReadonlyArray<string>,
+): string {
+  return comparePeriod === 'month'
+    ? formatDisplayMonth(anchor.slice(0, 7))
+    : days.length > 0
+      ? `${formatDisplayDate(days[0])} – ${formatDisplayDate(days[days.length - 1])}`
+      : formatDisplayDate(anchor);
+}
+
 export function openCompareDialog(
   snapshot: HostSnapshot,
   spData: SpDataInput | null,
@@ -90,35 +112,26 @@ export function openCompareDialog(
     const resA = computeAnalytics(snapshot.store, spData, snapshot.config, { ...queryBase, anchorDay: anchorA });
     const resB = computeAnalytics(snapshot.store, spData, snapshot.config, { ...queryBase, anchorDay: anchorB });
 
-    const labelFor = (anchor: string, days: string[]) =>
-      comparePeriod === 'month'
-        ? formatDisplayMonth(anchor.slice(0, 7))
-        : days.length > 0
-          ? `${formatDisplayDate(days[0])} – ${formatDisplayDate(days[days.length - 1])}`
-          : formatDisplayDate(anchor);
-
-    const deltaCell = (a: number, b: number, suffix = ''): string => {
-      if (b === 0) return a > 0 ? '+∞' : '0';
-      const diff = a - b;
-      const pct = Math.round((diff / b) * 100);
-      return `${pct > 0 ? '+' : ''}${pct}%${suffix}`;
-    };
-
     const rows: ReadonlyArray<[string, string, string, string]> = [
-      ['Total Focus', formatDurationSeconds(resA.totals.workSec), formatDurationSeconds(resB.totals.workSec), deltaCell(resA.totals.workSec, resB.totals.workSec)],
-      ['Avg Daily Focus', formatDurationMinutes(resA.totals.avgDailyMin), formatDurationMinutes(resB.totals.avgDailyMin), deltaCell(resA.totals.avgDailyMin, resB.totals.avgDailyMin)],
+      ['Total Focus', formatDurationSeconds(resA.totals.workSec), formatDurationSeconds(resB.totals.workSec), formatCompareDelta(resA.totals.workSec, resB.totals.workSec)],
+      ['Avg Daily Focus', formatDurationMinutes(resA.totals.avgDailyMin), formatDurationMinutes(resB.totals.avgDailyMin), formatCompareDelta(resA.totals.avgDailyMin, resB.totals.avgDailyMin)],
       ['Deep Work %', `${resA.insights.deepWorkPct}%`, `${resB.insights.deepWorkPct}%`, `${resA.insights.deepWorkPct - resB.insights.deepWorkPct > 0 ? '+' : ''}${resA.insights.deepWorkPct - resB.insights.deepWorkPct}pp`],
-      ['Breaks', formatDurationSeconds(resA.totals.breakSec), formatDurationSeconds(resB.totals.breakSec), deltaCell(resA.totals.breakSec, resB.totals.breakSec)],
+      ['Breaks', formatDurationSeconds(resA.totals.breakSec), formatDurationSeconds(resB.totals.breakSec), formatCompareDelta(resA.totals.breakSec, resB.totals.breakSec)],
       ['Active Days', `${resA.totals.activeDays}/${resA.totals.totalDays}`, `${resB.totals.activeDays}/${resB.totals.totalDays}`, `${resA.totals.activeDays - resB.totals.activeDays >= 0 ? '+' : ''}${resA.totals.activeDays - resB.totals.activeDays}d`],
-      ['Sessions', String(resA.totals.sessionCount), String(resB.totals.sessionCount), deltaCell(resA.totals.sessionCount, resB.totals.sessionCount)],
-      ['Switches / hr', String(resA.insights.switchesPerHour), String(resB.insights.switchesPerHour), deltaCell(resA.insights.switchesPerHour, resB.insights.switchesPerHour)],
+      ['Sessions', String(resA.totals.sessionCount), String(resB.totals.sessionCount), formatCompareDelta(resA.totals.sessionCount, resB.totals.sessionCount)],
+      ['Switches / hr', String(resA.insights.switchesPerHour), String(resB.insights.switchesPerHour), formatCompareDelta(resA.insights.switchesPerHour, resB.insights.switchesPerHour)],
     ];
 
     const host = $('tiCompareResults');
     const table = el('table', 'ti-table');
     const thead = el('thead');
     const hRow = el('tr');
-    for (const lbl of ['Metric', `A: ${labelFor(anchorA, resA.rangeDays)}`, `B: ${labelFor(anchorB, resB.rangeDays)}`, 'Delta (A vs B)']) {
+    for (const lbl of [
+      'Metric',
+      `A: ${formatComparePeriodLabel(comparePeriod, anchorA, resA.rangeDays)}`,
+      `B: ${formatComparePeriodLabel(comparePeriod, anchorB, resB.rangeDays)}`,
+      'Delta (A vs B)',
+    ]) {
       hRow.append(el('th', '', lbl));
     }
     thead.append(hRow);

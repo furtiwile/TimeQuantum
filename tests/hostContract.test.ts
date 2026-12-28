@@ -8,6 +8,7 @@ import { createPowerPreset } from '../src/domain/config';
 import {
   createHostRuntime,
   flushPersistOwnBlob,
+  refreshDayContext,
   runSelfPersist,
   seedKnownTaskDueDays,
 } from '../src/entrypoints/host/hostState';
@@ -327,4 +328,16 @@ test('hasLocalCheckpoint skips redundant checkpoint clears and TASK_UPDATE track
   registerActionHookIfNeeded(rt);
   listeners.get('ACTION')![0]({ action: { type: '[Task] Update', task: { id: 'tLow', changes: { dueDay: '2026-12-30' } } } });
   assert.equal(rt.ownBlob.reschedules?.length, 1);
+});
+
+test('refreshDayContext falls back to 0 when startOfNextDayDiffMs is NaN or Infinity', async () => {
+  for (const badDiff of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    const api = {
+      getDayContext: async () => ({ todayStr: '2026-12-28', startOfNextDayDiffMs: badDiff }),
+    } as unknown as PluginAPIType;
+    const rt = createHostRuntime(api, silentLogger);
+    await refreshDayContext(rt);
+    assert.equal(rt.dayContext.todayStr, '2026-12-28');
+    assert.equal(rt.dayContext.startOfNextDayDiffMs, 0);
+  }
 });

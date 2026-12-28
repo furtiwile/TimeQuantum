@@ -214,7 +214,10 @@ export async function refreshDayContext(rt: HostRuntime): Promise<void> {
       if (ctx && typeof ctx.todayStr === 'string') {
         rt.dayContext = {
           todayStr: ctx.todayStr,
-          startOfNextDayDiffMs: typeof ctx.startOfNextDayDiffMs === 'number' ? ctx.startOfNextDayDiffMs : 0,
+          startOfNextDayDiffMs:
+            typeof ctx.startOfNextDayDiffMs === 'number' && Number.isFinite(ctx.startOfNextDayDiffMs)
+              ? ctx.startOfNextDayDiffMs
+              : 0,
         };
         return;
       }

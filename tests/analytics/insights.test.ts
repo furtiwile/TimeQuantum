@@ -333,4 +333,19 @@ test('covers best deep-work window, interrupted task, daily focus trend, gantt p
   assert.equal(plan.plannedCounts[0], 2);
   assert.equal(plan.completedPlannedCounts[0], 1);
   assert.equal(plan.adherencePct, 50);
+
+  // >31 day range exercises slice-free buildWorkdayDrift windowing & evening spillover
+  const manyDaysSessions: Array<[number, number, string, string, 0]> = [];
+  for (let i = 0; i < 40; i++) {
+    const start = Math.floor(new Date(2026, 10, 1 + i, i === 38 ? 20 : 9, 0).getTime() / 1000);
+    manyDaysSessions.push([start, 1800, 't1', 'p1', 0]);
+  }
+  const longRes = computeAnalytics(
+    makeStore(manyDaysSessions),
+    { tasks: [], archivedTasks: [], projects: [{ id: 'p1', title: 'Alpha' }], tags: [] },
+    DEFAULT_CONFIG,
+    { tab: 'year', anchorDay: '2026-12-10', groupBy: 'project', selectedProjectId: 'all', selectedTagId: 'all', startOfNextDayDiffMs: 0, nowMs: new Date(2026, 11, 10, 23, 0).getTime() },
+  );
+  assert.ok(longRes.charts.workdayDrift.labels.length <= 31);
+  assert.ok(longRes.insights.workdaySpan.eveningSpilloverSec > 0);
 });

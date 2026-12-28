@@ -62,7 +62,8 @@ export function renderLiveBanner(snapshot: HostSnapshot | null, anchorDay: strin
     return;
   }
   const active = snapshot.store.activeSession;
-  const elapsedLabel = formatDurationSeconds(Math.max(0, Math.round((Date.now() - active.startMs) / 1000)));
+  const elapsedSec = Number.isFinite(active.startMs) ? Math.max(0, Math.round((Date.now() - active.startMs) / 1000)) : 0;
+  const elapsedLabel = formatDurationSeconds(elapsedSec);
   if (!differ.shouldUpdate('liveBanner', [active.taskId, active.taskTitle, elapsedLabel])) return;
   banner.classList.remove('hidden');
   const titleText = active.taskTitle || 'Current task';
@@ -196,8 +197,8 @@ export function renderKpis(
   host.classList.add('ti-kpis--hero');
   const t = res.totals;
   const cmp = res.insights.periodComparison;
-  const workMin = Math.round(t.workSec / 60);
-  const goalMin = Math.max(1, t.periodGoalMin);
+  const workMin = Number.isFinite(t.workSec) ? Math.round(t.workSec / 60) : 0;
+  const goalMin = Number.isFinite(t.periodGoalMin) ? Math.max(1, t.periodGoalMin) : 1;
   const pct = Math.round((workMin / goalMin) * 100);
   const diffMin = workMin - goalMin;
   const targetMet = diffMin >= 0;

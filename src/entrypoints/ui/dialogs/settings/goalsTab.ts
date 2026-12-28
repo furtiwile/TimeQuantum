@@ -11,6 +11,13 @@ export interface GoalsTabDeps {
   onSavePrefs: () => Promise<void>;
 }
 
+/** Parses and clamps a weekly project goal input (0–168 hours), returning `null` to clear. */
+export function normalizeProjectWeeklyGoal(raw: string): number | null {
+  const val = Number(raw);
+  if (!Number.isFinite(val) || val <= 0) return null;
+  return Math.min(168, val);
+}
+
 export function renderGoalsTab({
   snap,
   getSnapshot,
@@ -47,10 +54,15 @@ export function renderGoalsTab({
     input.onchange = () => {
       const cur = getSnapshot();
       if (!cur) return;
-      const val = Number(input.value);
+      const goal = normalizeProjectWeeklyGoal(input.value);
       if (!cur.prefs.projectWeeklyGoals) cur.prefs.projectWeeklyGoals = {};
-      if (Number.isFinite(val) && val > 0) cur.prefs.projectWeeklyGoals[p.id] = val;
-      else delete cur.prefs.projectWeeklyGoals[p.id];
+      if (goal !== null) {
+        cur.prefs.projectWeeklyGoals[p.id] = goal;
+        input.value = String(goal);
+      } else {
+        delete cur.prefs.projectWeeklyGoals[p.id];
+        input.value = '';
+      }
       onChange();
       void onSavePrefs();
     };

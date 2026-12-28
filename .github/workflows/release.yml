@@ -69,8 +69,26 @@ jobs:
       - name: Build plugin ZIP
         run: npm run build
 
+      - name: Fetch previous release benchmark baseline
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download --pattern "bench-results.json" --dir /tmp/prev-bench 2>/dev/null && [ -f /tmp/prev-bench/bench-results.json ]; then
+            echo "Found previous release benchmark baseline."
+          else
+            rm -rf /tmp/prev-bench
+            echo "No previous release benchmark baseline yet."
+          fi
+
       - name: Run performance benchmarks
-        run: node --expose-gc scripts/bench.mjs --json dist/bench-results.json
+        shell: bash
+        run: |
+          if [ -f /tmp/prev-bench/bench-results.json ]; then
+            node --expose-gc scripts/bench.mjs --json dist/bench-results.json --compare /tmp/prev-bench/bench-results.json
+          else
+            node --expose-gc scripts/bench.mjs --json dist/bench-results.json
+          fi
 
       - name: Compute SHA-256 & write summary
         id: meta
@@ -114,25 +132,57 @@ jobs:
             fi
             node -e '
               const fs = require("node:fs");
-              const kb = (p) => (fs.statSync(p).size / 1024).toFixed(1) + " KB";
-              const ver = process.argv[1];
-              console.log("#### Bundle Sizes");
-              console.log("| File | Size |");
-              console.log("|---|---:|");
-              console.log(`| \`dist/plugin.js\` | ${kb("dist/plugin.js")} |`);
-              console.log(`| \`dist/index.html\` | ${kb("dist/index.html")} |`);
-              console.log(`| \`dist/time-quantum-v${ver}.zip\` | ${kb("dist/time-quantum-v" + ver + ".zip")} |`);
-              console.log("");
+              const kb = (n) => (n == null ? "-" : (n / 1024).toFixed(1) + " KB");
               const data = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-              console.log(`#### Performance Benchmarks (\`${data.nodeVersion}\`, gc=${data.gcExposed})`);
+              const prevPath = "/tmp/prev-bench/bench-results.json";
+              const prev = fs.existsSync(prevPath) ? JSON.parse(fs.readFileSync(prevPath, "utf8")) : null;
+              const prevMap = new Map();
+              if (prev) {
+                for (const s of prev.suites || []) for (const c of s.cases || []) prevMap.set(`${s.title}::${c.label}`, c);
+              }
+              const fmtDelta = (curr, old) => {
+                if (curr == null || old == null || old === 0) return "-";
+                const pct = ((curr - old) / old) * 100;
+                return `${pct > 0 ? "+" : ""}${pct.toFixed(1)}%`;
+              };
+              const bs = data.bundleSizes;
+              if (bs) {
+                const pbs = prev?.bundleSizes;
+                console.log("#### Bundle Sizes");
+                console.log("| File | Raw | Gzip | vs Latest |");
+                console.log("|---|---:|---:|---:|");
+                console.log(`| \`dist/plugin.js\` | ${kb(bs.pluginJsBytes)} | ${kb(bs.pluginJsGzipBytes)} | ${fmtDelta(bs.pluginJsBytes, pbs?.pluginJsBytes)} |`);
+                console.log(`| \`dist/index.html\` | ${kb(bs.indexHtmlBytes)} | ${kb(bs.indexHtmlGzipBytes)} | ${fmtDelta(bs.indexHtmlBytes, pbs?.indexHtmlBytes)} |`);
+                console.log(`| \`dist/time-quantum-v${bs.version}.zip\` | ${kb(bs.zipBytes)} | - | ${fmtDelta(bs.zipBytes, pbs?.zipBytes)} |`);
+                console.log("");
+              }
+              if (data.notesCompression) {
+                const nc = data.notesCompression;
+                console.log(`**Notes compression (${nc.noteCount} notes):** ${kb(nc.rawBytes)} → ${kb(nc.compressedBytes)} (**${nc.savedPct}% saved**)`);
+                console.log("");
+              }
+              const ver = data.version ? `v${data.version}` : "";
+              const sha = data.git?.shortSha ? `\`${data.git.shortSha}\`` : "";
+              const cpu = data.environment?.cpuModel
+                ? `${data.environment.cpuModel} (${data.environment.cpuCount} cores)`
+                : "";
+              const hdrParts = [ver, sha, cpu, `\`${data.nodeVersion}\``, `gc=${data.gcExposed}`];
+              if (prev?.bundleSizes?.version) hdrParts.push(`vs v${prev.bundleSizes.version}`);
+              console.log(`#### Performance Benchmarks (${hdrParts.filter(Boolean).join(", ")})`);
+              if (prev?.environment?.cpuModel && data.environment?.cpuModel && prev.environment.cpuModel !== data.environment.cpuModel) {
+                console.log(`\n> Note: Baseline ran on \`${prev.environment.cpuModel}\` vs current \`${data.environment.cpuModel}\`.`);
+              }
               for (const suite of data.suites) {
                 console.log(`\n**${suite.title}**`);
-                console.log("| Case | p50 | p95 | Mean | Min | Ops/s | Heap Δ |");
-                console.log("|---|---:|---:|---:|---:|---:|---:|");
+                console.log("| Case | p50 | p95 | p99 | Mean | ±RME | Ops/s | Heap Δ | vs Latest |");
+                console.log("|---|---:|---:|---:|---:|---:|---:|---:|---:|");
                 for (const c of suite.cases) {
                   const ops = c.opsPerSec == null ? "-" : (c.opsPerSec >= 1000 ? Math.round(c.opsPerSec).toLocaleString("en-US") : c.opsPerSec.toFixed(1));
                   const heap = (c.heapDeltaKb >= 0 ? "+" : "") + c.heapDeltaKb.toFixed(1) + "K";
-                  console.log(`| ${c.label} | ${c.p50Ms.toFixed(2)}ms | ${c.p95Ms.toFixed(2)}ms | ${c.meanMs.toFixed(2)}ms | ${c.minMs.toFixed(2)}ms | ${ops} | ${heap} |`);
+                  const old = prevMap.get(`${suite.title}::${c.label}`);
+                  const p99 = c.p99Ms == null ? "-" : c.p99Ms.toFixed(2) + "ms";
+                  const rme = c.rmePct == null ? "-" : c.rmePct.toFixed(1) + "%";
+                  console.log(`| ${c.label} | ${c.p50Ms.toFixed(2)}ms | ${c.p95Ms.toFixed(2)}ms | ${p99} | ${c.meanMs.toFixed(2)}ms | ${rme} | ${ops} | ${heap} | ${fmtDelta(c.p50Ms, old?.p50Ms)} |`);
                 }
               }
             ' "$VERSION" "$BENCH"

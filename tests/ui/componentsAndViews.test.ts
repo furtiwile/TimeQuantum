@@ -4,7 +4,11 @@ import { DEFAULT_CONFIG, DEFAULT_PREFS, DEFAULT_TOGGLES, HostSnapshot } from '..
 import { createPowerPreset } from '../../src/domain/config';
 import { computeAnalytics } from '../../src/application/analyticsService';
 import { stepAnchorDay } from '../../src/entrypoints/ui/components/toolbar';
-import { structuralSignatureFromResult } from '../../src/entrypoints/ui/views/charts/chartCardMeta';
+import {
+  getMonthCalendarMeta,
+  getYearCalendarMeta,
+  structuralSignatureFromResult,
+} from '../../src/entrypoints/ui/views/charts/chartCardMeta';
 import { detectMobileRuntime } from '../../src/entrypoints/host/deviceEnv';
 import { makeStore } from '../analytics/fixtures';
 
@@ -62,6 +66,9 @@ test('structuralSignatureFromResult is stable and changes with tab, toggles, and
 
   const lazySnap = makeSnap({ powerPrefs: { ...createPowerPreset('full', false), lazyMountCharts: true } });
   assert.notEqual(structuralSignatureFromResult(lazySnap, '2026-12-21', res), sig1);
+
+  assert.ok(getMonthCalendarMeta(res).subtitle?.includes('tracked day'));
+  assert.ok(getYearCalendarMeta(res).subtitle?.includes('tracked day'));
 });
 
 test('detectMobileRuntime handles missing window, coarse pointer, narrow width, and desktop', () => {

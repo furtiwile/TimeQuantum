@@ -144,7 +144,8 @@ export function buildDonutOption(
         if (!p.name || p.name === 'No data') return '';
         const rawVal = Number(p.value);
         const safeVal = Number.isFinite(rawVal) ? rawVal : 0;
-        return `<strong>${escapeHtml(p.name)}</strong><br/>${formatDurationMinutes(safeVal)} (${p.percent ?? 0}%)`;
+        const safePct = typeof p.percent === 'number' && Number.isFinite(p.percent) ? p.percent : 0;
+        return `<strong>${escapeHtml(p.name)}</strong><br/>${formatDurationMinutes(safeVal)} (${safePct}%)`;
       },
     },
     series: [

@@ -100,7 +100,10 @@ export function getHourHeatmapMeta(res: AnalyticsResult): CardMeta {
 }
 
 export function getMonthCalendarMeta(res: AnalyticsResult): CardMeta {
-  const activeCalDays = res.charts.monthCalendar.cells.filter(([, m]) => m > 0).length;
+  let activeCalDays = 0;
+  for (const [, m] of res.charts.monthCalendar.cells) {
+    if (m > 0) activeCalDays++;
+  }
   return {
     title: `Monthly Calendar (${formatDisplayMonth(res.charts.monthCalendar.month)})`,
     subtitle: `${activeCalDays} tracked day${activeCalDays === 1 ? '' : 's'} · peak ${formatDurationMinutes(res.charts.monthCalendar.maxMinutes)}`,
@@ -116,7 +119,10 @@ export function getYearMonthlyBarsMeta(res: AnalyticsResult): CardMeta {
 }
 
 export function getYearCalendarMeta(res: AnalyticsResult): CardMeta {
-  const yearActiveDays = res.charts.yearOverview.calendarCells.filter(([, m]) => m > 0).length;
+  let yearActiveDays = 0;
+  for (const [, m] of res.charts.yearOverview.calendarCells) {
+    if (m > 0) yearActiveDays++;
+  }
   return {
     title: `Full-Year Calendar (${res.charts.yearOverview.year})`,
     subtitle: `${yearActiveDays} tracked day${yearActiveDays === 1 ? '' : 's'} · peak ${formatDurationMinutes(res.charts.yearOverview.maxDayMin)}`,
@@ -229,18 +235,16 @@ export function updateChartCardHeaders(snapshot: HostSnapshot, res: AnalyticsRes
   const titles = new Map<string, HTMLElement>();
   const subs = new Map<string, HTMLElement>();
   const badges = new Map<string, HTMLElement>();
-  root.querySelectorAll<HTMLElement>('[data-card-title]').forEach((node) => {
-    const key = node.dataset.cardTitle;
-    if (key) titles.set(key, node);
-  });
-  root.querySelectorAll<HTMLElement>('[data-card-sub]').forEach((node) => {
-    const key = node.dataset.cardSub;
-    if (key) subs.set(key, node);
-  });
-  root.querySelectorAll<HTMLElement>('[data-card-badge]').forEach((node) => {
-    const key = node.dataset.cardBadge;
-    if (key) badges.set(key, node);
-  });
+  const nodes = root.querySelectorAll<HTMLElement>('[data-card-title], [data-card-sub], [data-card-badge]');
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const tKey = node.dataset.cardTitle;
+    if (tKey) titles.set(tKey, node);
+    const sKey = node.dataset.cardSub;
+    if (sKey) subs.set(sKey, node);
+    const bKey = node.dataset.cardBadge;
+    if (bKey) badges.set(bKey, node);
+  }
   const apply = (key: string, meta: CardMeta) => {
     applyCardMetaToElements(titles.get(key), subs.get(key), badges.get(key), meta);
   };
@@ -285,6 +289,10 @@ export function structuralSignatureFromResult(
     prefs.activeTab === 'activity' || prefs.activeTab === 'habits' || prefs.activeTab === 'month' || prefs.activeTab === 'year'
       ? prefs.activeTab
       : 'dayweek';
+  let disabledHabitCount = 0;
+  for (const h of res.charts.habits.items) {
+    if (!h.isEnabled) disabledHabitCount++;
+  }
   return JSON.stringify({
     layoutMode,
     toggles,
@@ -297,7 +305,7 @@ export function structuralSignatureFromResult(
     hasWeeklyTrend: res.charts.weeklyTrend.weeks.some((w) => w.totalMin > 0),
     hasHabits: res.charts.habits.items.length > 0,
     habitsPeriod: prefs.activeTab === 'habits' || toggles.showChartHabits ? res.charts.habits.period : '',
-    disabledHabitCount: res.charts.habits.items.filter((h) => !h.isEnabled).length,
+    disabledHabitCount,
     deletedHabitCount: snapshot.store.deletedHabitIds.length,
     hasDrift: res.charts.workdayDrift.labels.length > 0,
     hasEst: res.charts.estimateAccuracy.items.length > 0,

@@ -190,9 +190,6 @@
   color: var(--c-contrast, #ffffff);
   font-weight: var(--font-weight-semibold, 600);
 }
-.ti-popover {
-  min-width: 260px;
-}
 .ti-demo-pill {
   display: inline-flex;
   align-items: center;
@@ -243,9 +240,6 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.ti-circle-btn {
-  position: relative;
 }
 .ti-warn-dot {
   position: absolute;

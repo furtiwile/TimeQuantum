@@ -51,7 +51,7 @@ await esbuild.build({
 });
 
 // 3. Bundle ui.ts -> in-memory JS string (includes tree-shaken Apache ECharts)
-console.log('Bundling src/ui.ts...');
+console.log('Bundling src/entrypoints/ui.ts...');
 const uiResult = await esbuild.build({
   entryPoints: [path.join(root, 'src', 'entrypoints', 'ui.ts')],
   bundle: true,

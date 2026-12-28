@@ -112,9 +112,11 @@ test('chartCore helpers escape HTML, build deterministic keys, donuts, and read 
     else (globalThis as { getComputedStyle?: unknown }).getComputedStyle = origGcs;
   }
 
-  // Non-finite value in donut tooltip renders safely as 0m
-  const nonFiniteTip = donut.tooltip.formatter({ name: 'NaN slice', value: Number.NaN, percent: 0 });
+  // Non-finite value and percent in donut tooltip render safely as 0m and 0%
+  const nonFiniteTip = donut.tooltip.formatter({ name: 'NaN slice', value: Number.NaN, percent: Number.NaN });
   assert.ok(nonFiniteTip.includes('0m'));
+  assert.ok(nonFiniteTip.includes('0%'));
+  assert.ok(!nonFiniteTip.includes('NaN%'));
 });
 
 test('buildGanttOption handles work, live, break, idle, non-work hollow/stripes, tooltip, and renderItem', () => {
@@ -353,4 +355,28 @@ test('insight, habit, and telemetry chart option builders run cleanly', () => {
   assert.ok(buildGoalHistoryOption({ days: ['2026-12-21'], actualMin: [120], goalMin: [60], hitCount: 1, currentStreak: 1, bestStreak: 1 }, darkTheme));
   assert.ok(buildDeviceBreakdownOption({ items: [{ deviceId: 'd1', label: 'Laptop', workMin: 60, color: '#3b82f6' }], totalMin: 60 }, darkTheme));
   assert.ok(buildPlanAdherenceOption({ days: ['2026-12-21'], plannedCounts: [3], completedPlannedCounts: [2], unplannedCompletedCounts: [1], adherencePct: 67 }, darkTheme));
+
+  // Missing dataIndex fallbacks & non-finite guards added in Round-7
+  const estOpt = buildEstimateAccuracyOption(
+    { items: [{ id: 't1', label: 'Est', estimatedMin: 60, actualMin: 90, variancePct: 50 }], overallVariancePct: 50 },
+    darkTheme,
+  ) as { tooltip: { formatter: (p: Array<{ dataIndex?: number }>) => string } };
+  assert.equal(estOpt.tooltip.formatter([{}]), '');
+
+  const topOpt = buildTopTasksOption(
+    { items: [{ id: '1', label: 'Top', color: '#3b82f6', totalMin: 60, pctOfTotal: 100, sessionCount: 1, avgSessionMin: 60 }], totalMin: Number.NaN },
+    darkTheme,
+  ) as { tooltip: { formatter: (p: Array<{ dataIndex?: number }>) => string } };
+  assert.equal(topOpt.tooltip.formatter([{}]), '');
+
+  const weekOpt = buildWeeklyTrendOption(
+    { weeks: [{ label: 'W1', startDay: '2026-12-15', endDay: '2026-12-21', totalMin: 60, isSelected: true }], weeklyGoalMin: Number.NaN, avgWeeklyMin: 60 },
+    darkTheme,
+  ) as { tooltip: { formatter: (p: Array<{ dataIndex?: number }>) => string } };
+  assert.equal(weekOpt.tooltip.formatter([{}]), '');
+
+  const donutBadTotal = buildBreakdownDonutOption({ items: [], totalMin: Number.NaN }, lightTheme) as {
+    title: { text: string };
+  };
+  assert.equal(donutBadTotal.title.text, '0m');
 });

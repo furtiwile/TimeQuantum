@@ -16,15 +16,26 @@ interface StripePattern {
 
 const MAX_STRIPE_PATTERNS = 64;
 const stripePatternCache = new Map<string, StripePattern>();
+const MAX_RGBA_CACHE = 256;
+const rgbaCache = new Map<string, string>();
 
 function colorWithAlpha(color: string, alpha: number): string {
+  const key = `${color}|${alpha}`;
+  const cached = rgbaCache.get(key);
+  if (cached !== undefined) return cached;
   const hex = color.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
   if (!hex) return color;
   const full = hex[1].length === 3 ? hex[1].split('').map((c) => c + c).join('') : hex[1];
   const r = parseInt(full.slice(0, 2), 16);
   const g = parseInt(full.slice(2, 4), 16);
   const b = parseInt(full.slice(4, 6), 16);
-  return `rgba(${r},${g},${b},${alpha})`;
+  const result = `rgba(${r},${g},${b},${alpha})`;
+  if (rgbaCache.size >= MAX_RGBA_CACHE) {
+    const oldest = rgbaCache.keys().next().value;
+    if (oldest !== undefined) rgbaCache.delete(oldest);
+  }
+  rgbaCache.set(key, result);
+  return result;
 }
 
 /** Returns a cached diagonal stripe canvas pattern for non-working Gantt blocks. */
@@ -93,25 +104,35 @@ function ganttItemStyle(seg: GanttSegment, theme: ChartTheme, nonWorkStyle: 'str
 }
 
 export function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EChartsCoreOption {
-  const rows = [...data.rows].reverse();
-  const rowCount = rows.length;
+  const rowCount = data.rows.length;
+  const yLabels = new Array<string>(rowCount);
+  for (let i = 0; i < rowCount; i++) {
+    yLabels[i] = formatShortDate(data.rows[rowCount - 1 - i]);
+  }
   const nonWorkStyle = data.nonWorkStyle || 'stripes';
-  const seriesData = data.segments.map((seg) => ({
-    value: [
-      rowCount - 1 - seg.rowIndex,
-      seg.startMin,
-      seg.endMin,
-      seg.durationSec,
-      seg.kind,
-      seg.label,
-      seg.parentTitle || '',
-      seg.hasNotes ? 1 : 0,
-      formatDurationMinutes(seg.durationSec / 60),
-      seg.isNonWork ? 1 : 0,
-    ],
-    seg,
-    itemStyle: ganttItemStyle(seg, theme, nonWorkStyle),
-  }));
+  const segCount = data.segments.length;
+  const seriesData = new Array(segCount);
+  for (let i = 0; i < segCount; i++) {
+    const seg = data.segments[i];
+    seriesData[i] = {
+      value: [
+        rowCount - 1 - seg.rowIndex,
+        seg.startMin,
+        seg.endMin,
+        seg.durationSec,
+        seg.kind,
+        seg.label,
+        seg.parentTitle || '',
+        seg.hasNotes ? 1 : 0,
+        formatDurationMinutes(seg.durationSec / 60),
+        seg.isNonWork ? 1 : 0,
+      ],
+      seg,
+      itemStyle: ganttItemStyle(seg, theme, nonWorkStyle),
+    };
+  }
+  const minMinute = Number.isFinite(data.minMinute) ? data.minMinute : 0;
+  const maxMinute = Number.isFinite(data.maxMinute) && data.maxMinute > minMinute ? data.maxMinute : minMinute + 60;
 
   return {
     animationDuration: 200,
@@ -136,15 +157,15 @@ export function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EC
     grid: { top: 14, right: 14, bottom: 46, left: 40 },
     xAxis: {
       type: 'value',
-      min: data.minMinute,
-      max: data.maxMinute > data.minMinute ? data.maxMinute : data.minMinute + 60,
+      min: minMinute,
+      max: maxMinute,
       interval: 60,
       axisLabel: { color: theme.textMuted, formatter: (val: number) => formatClockFromMinutes(val) },
       splitLine: { lineStyle: { color: theme.divider } },
     },
     yAxis: {
       type: 'category',
-      data: rows.map(formatShortDate),
+      data: yLabels,
       axisLabel: { color: theme.textMuted },
       axisLine: { lineStyle: { color: theme.divider } },
     },

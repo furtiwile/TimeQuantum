@@ -204,4 +204,21 @@ test('loadMergedStore warm memoization reuses collections, refreshes live fields
   clearStorageMemoCaches();
   const fifth = await loadMergedStore(backend, 'dev1', ownBlob, DEFAULT_CONFIG, nowMs, 0);
   assert.notEqual(fifth.sessions, fourth.sessions);
+
+  // In-place mutations to any of the 6 optional telemetry maps invalidate memo cache
+  const cases: Array<() => void> = [
+    () => { ownBlob.taskParents = { ...(ownBlob.taskParents || {}), t1: 'parent1' }; },
+    () => { ownBlob.tagTitles = { ...(ownBlob.tagTitles || {}), tag1: 'Deep' }; },
+    () => { ownBlob.dailyGoals = { ...(ownBlob.dailyGoals || {}), '2026-12-20': 300 }; },
+    () => { ownBlob.recurringTitles = { ...(ownBlob.recurringTitles || {}), rc1: 'Standup' }; },
+    () => { ownBlob.pendingRecurring = { ...(ownBlob.pendingRecurring || {}), tR: { taskId: 'tR', repeatCfgId: 'rc1', dueDay: '2026-12-21', title: 'Standup' } }; },
+    () => { ownBlob.planSnapshots = { ...(ownBlob.planSnapshots || {}), '2026-12-20': ['t1'] }; },
+  ];
+  let prevRef = fifth.sessions;
+  for (const mutate of cases) {
+    mutate();
+    const next = await loadMergedStore(backend, 'dev1', ownBlob, DEFAULT_CONFIG, nowMs, 0);
+    assert.notEqual(next.sessions, prevRef);
+    prevRef = next.sessions;
+  }
 });

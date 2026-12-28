@@ -59,9 +59,9 @@ export function buildWorkdaySpan(
     endMins.push(span.eMin);
     spanMins.push(span.eMin - span.sMin);
     for (const s of span.daySessions) {
-      const sStart = minuteOfDay(s[SESSION_IDX.START_SEC] * 1000, d);
       const sEnd = minuteOfDay((s[SESSION_IDX.START_SEC] + s[SESSION_IDX.DURATION_SEC]) * 1000, d);
       if (sEnd > EVENING_SPILLOVER_MINUTE) {
+        const sStart = minuteOfDay(s[SESSION_IDX.START_SEC] * 1000, d);
         eveningSpilloverSec += Math.round((sEnd - Math.max(sStart, EVENING_SPILLOVER_MINUTE)) * 60);
       }
     }
@@ -153,7 +153,9 @@ export function buildWorkdayDrift(
   const offsetMin = Math.round(diffMs / 60000);
   const isSingleDay = rangeDays.length <= 1;
 
-  for (const d of rangeDays.length > 31 ? rangeDays.slice(-31) : rangeDays) {
+  const startIdx = Math.max(0, rangeDays.length - 31);
+  for (let i = startIdx; i < rangeDays.length; i++) {
+    const d = rangeDays[i];
     const span = resolveDaySpan(d, sortedWork, spMeta, diffMs, workByDay);
     if (!span) continue;
     const clampedStart = Math.max(offsetMin, Math.min(1440 + offsetMin, Math.round(span.sMin)));

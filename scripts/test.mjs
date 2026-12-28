@@ -40,6 +40,34 @@ function appendJsExtension(code, outFilePath) {
   );
 }
 
+async function transpileFilesParallel(files, transformOne, concurrency = 16) {
+  let nextIdx = 0;
+  const worker = async () => {
+    while (nextIdx < files.length) {
+      const idx = nextIdx++;
+      await transformOne(files[idx]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, files.length) }, worker));
+}
+
+function cleanupOutDir() {
+  try {
+    fs.rmSync(outDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  } catch {
+    // Ignore transient Windows file-lock during cleanup
+  }
+}
+
+process.on('SIGINT', () => {
+  cleanupOutDir();
+  process.exit(130);
+});
+process.on('SIGTERM', () => {
+  cleanupOutDir();
+  process.exit(143);
+});
+
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -48,7 +76,7 @@ try {
   const tmpTestsDir = path.join(outDir, 'tests');
   fs.mkdirSync(tmpTestsDir, { recursive: true });
 
-  for (const file of walkTs(srcDir)) {
+  await transpileFilesParallel(walkTs(srcDir), async (file) => {
     const rel = path.relative(srcDir, file).replace(/\.ts$/, '.js');
     const out = path.join(tmpSrcDir, rel);
     fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -62,10 +90,10 @@ try {
       sourcemap: wantsCoverage ? 'inline' : false,
     });
     fs.writeFileSync(out, appendJsExtension(fs.readFileSync(out, 'utf8'), out), 'utf8');
-  }
+  });
 
   const outFiles = [];
-  for (const file of walkTs(testsDir)) {
+  await transpileFilesParallel(walkTs(testsDir), async (file) => {
     const isTest = file.endsWith('.test.ts');
     const rel = path.relative(testsDir, file).replace(/\.ts$/, isTest ? '.mjs' : '.js');
     const out = path.join(tmpTestsDir, rel);
@@ -81,7 +109,8 @@ try {
     });
     fs.writeFileSync(out, appendJsExtension(fs.readFileSync(out, 'utf8'), out), 'utf8');
     if (isTest) outFiles.push(out);
-  }
+  });
+  outFiles.sort();
 
   const nodeArgs = ['--test'];
   if (wantsCoverage) {
@@ -91,9 +120,5 @@ try {
 
   execFileSync(process.execPath, nodeArgs, { cwd: root, stdio: 'inherit' });
 } finally {
-  try {
-    fs.rmSync(outDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  } catch {
-    // Ignore transient Windows file-lock during cleanup
-  }
+  cleanupOutDir();
 }

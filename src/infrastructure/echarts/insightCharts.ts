@@ -11,6 +11,8 @@ import type {
 import { formatDurationMinutes, formatShortDate } from '../../domain/time';
 import { baseTooltip, buildDonutOption, DonutSlice, echarts, escapeHtml } from './chartCore';
 
+const HOUR_LABELS = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0'));
+
 export function buildHistogramOption(data: HistogramData, theme: ChartTheme, color: string): echarts.EChartsCoreOption {
   return {
     animationDuration: 200,
@@ -40,12 +42,14 @@ export function buildHourHeatmapOption(data: HourHeatmapData, theme: ChartTheme)
       formatter: (params: { value?: [number, number, number] }) => {
         const v = params.value;
         if (!v) return '';
-        return `<strong>${escapeHtml(data.days[v[1]] || '')} ${String(v[0]).padStart(2, '0')}:00</strong><br/>${formatDurationMinutes(v[2])} focused`;
+        const hLabel = HOUR_LABELS[v[0]] ?? String(v[0]).padStart(2, '0');
+        const mins = Number.isFinite(v[2]) ? v[2] : 0;
+        return `<strong>${escapeHtml(data.days[v[1]] || '')} ${hLabel}:00</strong><br/>${formatDurationMinutes(mins)} focused`;
       },
     },
     grid: { top: 12, right: 16, bottom: 48, left: 64 },
-    xAxis: { type: 'category', data: data.hours.map((h) => String(h).padStart(2, '0')), axisLabel: { color: theme.textMuted, fontSize: 10 }, axisLine: { lineStyle: { color: theme.divider } } },
-    yAxis: { type: 'category', data: data.days.map((d) => (d.includes('-') ? formatShortDate(d) : d)), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
+    xAxis: { type: 'category', data: data.hours.map((h) => HOUR_LABELS[h] ?? String(h).padStart(2, '0')), axisLabel: { color: theme.textMuted, fontSize: 10 }, axisLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'category', data: data.days.map(formatShortDate), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
     visualMap: {
       min: 0,
       max: Number.isFinite(data.maxMinutes) ? Math.max(1, data.maxMinutes) : 1,
@@ -71,7 +75,8 @@ export function buildEstimateAccuracyOption(data: EstimateAccuracyData, theme: C
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
       formatter: (params: Array<{ dataIndex?: number }>) => {
-        const item = data.items[params[0]?.dataIndex ?? 0];
+        const idx = params[0]?.dataIndex;
+        const item = typeof idx === 'number' ? data.items[idx] : undefined;
         if (!item) return '';
         const sign = item.variancePct > 0 ? '+' : '';
         return `<strong>${escapeHtml(item.label)}</strong><br/>Estimated: ${formatDurationMinutes(item.estimatedMin)}<br/>Actual: ${formatDurationMinutes(item.actualMin)}<br/>Variance: ${sign}${item.variancePct}%`;
@@ -109,7 +114,14 @@ export function buildFocusTrendOption(data: FocusTrendData, theme: ChartTheme): 
 }
 
 export function buildTopTasksOption(data: TopTasksData, theme: ChartTheme): echarts.EChartsCoreOption {
-  const reversed = [...data.items].reverse();
+  const count = data.items.length;
+  const yLabels = new Array<string>(count);
+  const barData = new Array(count);
+  for (let i = 0; i < count; i++) {
+    const item = data.items[count - 1 - i];
+    yLabels[i] = item.label.length > 20 ? `${item.label.slice(0, 19)}…` : item.label;
+    barData[i] = { value: item.totalMin, itemStyle: { color: item.color, borderRadius: [0, 4, 4, 0] } };
+  }
   return {
     animationDuration: 200,
     textStyle: { fontFamily: theme.fontFamily, color: theme.text },
@@ -118,7 +130,8 @@ export function buildTopTasksOption(data: TopTasksData, theme: ChartTheme): echa
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
       formatter: (params: Array<{ dataIndex?: number }>) => {
-        const item = reversed[params[0]?.dataIndex ?? 0];
+        const idx = params[0]?.dataIndex;
+        const item = typeof idx === 'number' ? data.items[count - 1 - idx] : undefined;
         if (!item) return '';
         const sessNote =
           item.sessionCount > 0
@@ -129,12 +142,12 @@ export function buildTopTasksOption(data: TopTasksData, theme: ChartTheme): echa
     },
     grid: { top: 14, right: 32, bottom: 26, left: 130 },
     xAxis: { type: 'value', axisLabel: { color: theme.textMuted, formatter: (v: number) => formatDurationMinutes(v) }, splitLine: { lineStyle: { color: theme.divider } } },
-    yAxis: { type: 'category', data: reversed.map((x) => (x.label.length > 20 ? `${x.label.slice(0, 19)}…` : x.label)), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'category', data: yLabels, axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
     series: [
       {
         type: 'bar',
-        data: reversed.map((x) => ({ value: x.totalMin, itemStyle: { color: x.color, borderRadius: [0, 4, 4, 0] } })),
-        label: { show: true, position: 'right', color: theme.textMuted, fontSize: 10, formatter: (p: { dataIndex: number }) => `${reversed[p.dataIndex]?.pctOfTotal ?? 0}%` },
+        data: barData,
+        label: { show: true, position: 'right', color: theme.textMuted, fontSize: 10, formatter: (p: { dataIndex: number }) => `${data.items[count - 1 - p.dataIndex]?.pctOfTotal ?? 0}%` },
       },
     ],
   };
@@ -147,7 +160,7 @@ export function buildFatigueCurveOption(data: FatigueCurveData, theme: ChartThem
     tooltip: { ...baseTooltip(theme), trigger: 'axis' },
     legend: { top: 0, icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { color: theme.textMuted, fontSize: 11 } },
     grid: { top: 34, right: 44, bottom: 28, left: 48 },
-    xAxis: { type: 'category', data: data.hours.map((h) => String(h).padStart(2, '0')), axisLabel: { color: theme.textMuted, fontSize: 10 }, axisLine: { lineStyle: { color: theme.divider } } },
+    xAxis: { type: 'category', data: data.hours.map((h) => HOUR_LABELS[h] ?? String(h).padStart(2, '0')), axisLabel: { color: theme.textMuted, fontSize: 10 }, axisLine: { lineStyle: { color: theme.divider } } },
     yAxis: [
       { type: 'value', name: 'avg min', nameTextStyle: { color: theme.textMuted, fontSize: 10 }, axisLabel: { color: theme.textMuted }, splitLine: { lineStyle: { color: theme.divider } } },
       { type: 'value', name: 'sessions', nameTextStyle: { color: theme.textMuted, fontSize: 10 }, minInterval: 1, axisLabel: { color: theme.textMuted }, splitLine: { show: false } },
@@ -162,12 +175,11 @@ export function buildFatigueCurveOption(data: FatigueCurveData, theme: ChartThem
 export function buildFocusRatioOption(data: FocusRatioData, theme: ChartTheme): echarts.EChartsCoreOption {
   const totalWork = data.deepWorkMin + data.shallowWorkMin;
   const deepPct = totalWork > 0 ? Math.round((data.deepWorkMin / totalWork) * 100) : 0;
-  const slices: DonutSlice[] = [
-    { name: 'Deep Work', value: data.deepWorkMin, itemStyle: { color: theme.success } },
-    { name: 'Shallow Work', value: data.shallowWorkMin, itemStyle: { color: theme.primary } },
-    { name: 'Breaks', value: data.breakMin, itemStyle: { color: theme.warning } },
-    { name: 'Idle (discarded)', value: data.idleMin, itemStyle: { color: '#9ca3af' } },
-  ].filter((s) => s.value > 0);
+  const slices: DonutSlice[] = [];
+  if (data.deepWorkMin > 0) slices.push({ name: 'Deep Work', value: data.deepWorkMin, itemStyle: { color: theme.success } });
+  if (data.shallowWorkMin > 0) slices.push({ name: 'Shallow Work', value: data.shallowWorkMin, itemStyle: { color: theme.primary } });
+  if (data.breakMin > 0) slices.push({ name: 'Breaks', value: data.breakMin, itemStyle: { color: theme.warning } });
+  if (data.idleMin > 0) slices.push({ name: 'Idle (discarded)', value: data.idleMin, itemStyle: { color: '#9ca3af' } });
   const hasData = slices.length > 0;
   return buildDonutOption(slices, hasData ? `${deepPct}%` : '—', hasData ? 'deep work' : 'No data', theme);
 }
@@ -190,5 +202,6 @@ export function buildBreakdownDonutOption(data: TopTasksData, theme: ChartTheme)
   }
   const hasData = slices.some((s) => s.value > 0);
   const itemLabel = `${data.items.length} item${data.items.length === 1 ? '' : 's'}`;
-  return buildDonutOption(slices, hasData ? formatDurationMinutes(data.totalMin) : '0m', hasData ? itemLabel : 'No data', theme);
+  const safeTotal = Number.isFinite(data.totalMin) ? data.totalMin : 0;
+  return buildDonutOption(slices, hasData ? formatDurationMinutes(safeTotal) : '0m', hasData ? itemLabel : 'No data', theme);
 }

@@ -16,6 +16,12 @@ export interface OwnBlobMemoSnapshot {
   ownTaskTitlesCount: number;
   ownProjTitlesCount: number;
   ownTaskTagsCount: number;
+  ownTaskParentsCount: number;
+  ownTagTitlesCount: number;
+  ownDailyGoalsCount: number;
+  ownRecTitlesCount: number;
+  ownPendRecCount: number;
+  ownPlanSnapCount: number;
   ownNotesRef: Record<string, string>;
   ownNotesEmpty: boolean;
   ownNotesCount: number;
@@ -60,6 +66,12 @@ export function captureOwnBlobSnapshot(
     ownTaskTitlesCount: objectKeyCount(ownBlob.taskTitles),
     ownProjTitlesCount: objectKeyCount(ownBlob.projectTitles),
     ownTaskTagsCount: objectKeyCount(ownBlob.taskTags),
+    ownTaskParentsCount: objectKeyCount(ownBlob.taskParents),
+    ownTagTitlesCount: objectKeyCount(ownBlob.tagTitles),
+    ownDailyGoalsCount: objectKeyCount(ownBlob.dailyGoals),
+    ownRecTitlesCount: objectKeyCount(ownBlob.recurringTitles),
+    ownPendRecCount: objectKeyCount(ownBlob.pendingRecurring),
+    ownPlanSnapCount: objectKeyCount(ownBlob.planSnapshots),
     ownNotesRef: ownNotes,
     ownNotesEmpty: ownNotesCount === 0,
     ownNotesCount,
@@ -100,6 +112,12 @@ export function matchesMergedMemo(
       memo.ownTaskTitlesCount === snap.ownTaskTitlesCount &&
       memo.ownProjTitlesCount === snap.ownProjTitlesCount &&
       memo.ownTaskTagsCount === snap.ownTaskTagsCount &&
+      memo.ownTaskParentsCount === snap.ownTaskParentsCount &&
+      memo.ownTagTitlesCount === snap.ownTagTitlesCount &&
+      memo.ownDailyGoalsCount === snap.ownDailyGoalsCount &&
+      memo.ownRecTitlesCount === snap.ownRecTitlesCount &&
+      memo.ownPendRecCount === snap.ownPendRecCount &&
+      memo.ownPlanSnapCount === snap.ownPlanSnapCount &&
       memo.ownNotesEmpty === snap.ownNotesEmpty &&
       memo.ownNotesCount === snap.ownNotesCount &&
       (snap.ownNotesEmpty || memo.ownNotesRef === snap.ownNotesRef) &&

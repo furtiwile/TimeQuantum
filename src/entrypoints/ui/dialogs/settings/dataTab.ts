@@ -69,6 +69,8 @@ export function wireBackupDialog(
 
   let pendingImportPayload: BackupPayload | null = null;
   let importInFlight = false;
+  let notesApplyInFlight = false;
+  let pruneInFlight = false;
   const hideImportPreview = () => {
     pendingImportPayload = null;
     $('tiImportPreview').classList.add('hidden');
@@ -108,6 +110,8 @@ export function wireBackupDialog(
   });
 
   $('tiNotesApplyBtn').addEventListener('click', async () => {
+    if (notesApplyInFlight) return;
+    notesApplyInFlight = true;
     try {
       const res = await sendHostMessage<{ ok: boolean; snapshot: HostSnapshot }>({
         type: 'applyNotesCompression',
@@ -124,6 +128,8 @@ export function wireBackupDialog(
             : `Keeping last ${draftDays} day(s) plain; older notes compressed.`;
     } catch (err) {
       $('tiBackupMsg').textContent = `Compression update failed: ${String(err)}`;
+    } finally {
+      notesApplyInFlight = false;
     }
   });
 
@@ -256,6 +262,8 @@ export function wireBackupDialog(
   });
 
   $('tiPruneBtn').addEventListener('click', async () => {
+    if (pruneInFlight) return;
+    pruneInFlight = true;
     try {
       const res = await sendHostMessage<{ ok: boolean; rolledUp: number; snapshot: HostSnapshot }>({ type: 'pruneNow' });
       onSnapshotUpdated(res.snapshot);
@@ -263,6 +271,8 @@ export function wireBackupDialog(
       $('tiBackupMsg').textContent = `Archived ${res.rolledUp} expired session(s) into cold yearly archives.`;
     } catch (err) {
       $('tiBackupMsg').textContent = `Archive failed: ${String(err)}`;
+    } finally {
+      pruneInFlight = false;
     }
   });
 }
