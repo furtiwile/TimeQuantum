@@ -139,6 +139,8 @@ export function renderKpis(
           res.insights.periodComparison.workDeltaPct,
           res.insights.periodComparison.onlyActiveDaysUsed,
           res.insights.periodComparison.minActiveDayMinutes,
+          res.insights.periodComparison.isPaced,
+          res.insights.periodComparison.pacedDays,
           res.insights.workdaySpan,
           toggles.showInsightPeriodComparison,
           toggles.showInsightDeepWork,
@@ -240,7 +242,16 @@ export function renderKpis(
   if (toggles.showInsightPeriodComparison && cmp.workDeltaPct !== null) {
     const arrow = cmp.workDeltaPct > 0 ? '↑ ' : cmp.workDeltaPct < 0 ? '↓ ' : '';
     const cls = cmp.workDeltaPct > 0 ? 'ti-hero-metric-val--up' : cmp.workDeltaPct < 0 ? 'ti-hero-metric-val--down' : undefined;
-    addMetric(`${arrow}${Math.abs(cmp.workDeltaPct)}%`, 'vs previous period', cls);
+    const paceSuffix = cmp.isPaced
+      ? tab === 'year'
+        ? ' (YTD)'
+        : tab === 'month'
+          ? ' (MTD)'
+          : cmp.pacedDays
+            ? ` (${cmp.pacedDays}d)`
+            : ''
+      : '';
+    addMetric(`${arrow}${Math.abs(cmp.workDeltaPct)}%`, `vs previous period${paceSuffix}`, cls);
   }
 
   addMetric(

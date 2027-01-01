@@ -6,7 +6,7 @@ import { sendHostMessage } from '../core/hostClient';
 import type { UiStore } from '../state/uiStore';
 
 const LIVE_BANNER_INTERVAL_MS = 15_000;
-const ACTIVE_TODAY_THROTTLE_MS = 10_000;
+const ACTIVE_TODAY_THROTTLE_MS = 30_000;
 const IDLE_VIEW_THROTTLE_MS = 60_000;
 const ARCHIVED_CACHE_TTL_MS = 5 * 60_000;
 
@@ -25,12 +25,17 @@ export interface DataSyncController {
   syncLiveTimer(): void;
   clearTimers(): void;
   handleVisibilityChange(): void;
+  handleWindowFocusChange(focused: boolean): void;
   flushIfDirty(): void;
   subscribeDataChanged(): void;
 }
 
 function isViewVisible(): boolean {
   return typeof document !== 'undefined' ? !document.hidden : true;
+}
+
+function isAnyDialogOpen(): boolean {
+  return typeof document !== 'undefined' ? Boolean(document.querySelector('dialog[open]')) : false;
 }
 
 /** Coordinates host snapshot fetching, SP data loading, archive lazy-loading, and throttled auto-refresh. */
@@ -46,13 +51,18 @@ export function createDataSyncController({
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
   let lastRefreshAt = 0;
   let dirtyWhileHidden = false;
+  let isWindowFocused =
+    typeof document !== 'undefined' && typeof document.hasFocus === 'function' ? document.hasFocus() : true;
   let fetchSeq = 0;
   let cachedArchivedTasks: SpDataInput['archivedTasks'] | null = null;
   let archivedTasksFetchedAt = 0;
 
+  const isActivelyViewing = (): boolean => isViewVisible() && isWindowFocused;
+
   const currentThrottleMs = (): number => {
     const snap = store.getSnapshot();
     const isWindowUnfocused =
+      !isWindowFocused ||
       (typeof pluginApi.isWindowFocused === 'function' && !pluginApi.isWindowFocused()) ||
       (typeof document !== 'undefined' && typeof document.hasFocus === 'function' && !document.hasFocus());
     if (isWindowUnfocused) return IDLE_VIEW_THROTTLE_MS;
@@ -81,7 +91,7 @@ export function createDataSyncController({
     }
     const snap = store.getSnapshot();
     if (
-      isViewVisible() &&
+      isActivelyViewing() &&
       snap?.powerPrefs?.liveUiRefresh !== false &&
       snap?.store.activeSession &&
       snap.prefs.activeTab === 'today' &&
@@ -210,12 +220,15 @@ export function createDataSyncController({
   };
 
   const handleVisibilityChange = () => {
-    if (!isViewVisible()) {
+    if (!isActivelyViewing()) {
       clearTimers();
       return;
     }
     syncLiveTimer();
-    if (dirtyWhileHidden || store.getSnapshot()?.store.activeSession) {
+    const snap = store.getSnapshot();
+    if (snap && snap.powerPrefs?.liveUiRefresh === false) return;
+    if (isAnyDialogOpen()) return;
+    if (dirtyWhileHidden || snap?.store.activeSession) {
       if (refreshTimer !== null) {
         clearTimeout(refreshTimer);
         refreshTimer = null;
@@ -226,8 +239,20 @@ export function createDataSyncController({
     }
   };
 
+  const handleWindowFocusChange = (focused: boolean) => {
+    isWindowFocused = focused;
+    if (!focused) {
+      clearTimers();
+      return;
+    }
+    syncLiveTimer();
+    flushIfDirty();
+  };
+
   const flushIfDirty = () => {
-    if (!dirtyWhileHidden || !isViewVisible()) return;
+    if (!dirtyWhileHidden || !isActivelyViewing() || isAnyDialogOpen()) return;
+    const snap = store.getSnapshot();
+    if (snap && snap.powerPrefs?.liveUiRefresh === false) return;
     if (refreshTimer !== null) {
       clearTimeout(refreshTimer);
       refreshTimer = null;
@@ -238,25 +263,18 @@ export function createDataSyncController({
   };
 
   const subscribeDataChanged = () => {
+    if (isDemoMode) return;
     if (typeof pluginApi.registerHook !== 'function' || !pluginApi.Hooks?.DATA_CHANGED) return;
     pluginApi.registerHook(pluginApi.Hooks.DATA_CHANGED, () => {
       const snap = store.getSnapshot();
       if (snap && snap.powerPrefs?.liveUiRefresh === false) return;
-      if (!isViewVisible()) {
+      if (!isActivelyViewing() || isAnyDialogOpen()) {
         dirtyWhileHidden = true;
         return;
       }
       const run = () => {
         refreshTimer = null;
-        if (!isViewVisible()) {
-          dirtyWhileHidden = true;
-          return;
-        }
-        const settingsDialog =
-          typeof document !== 'undefined'
-            ? (document.getElementById('tiCustomizeDialog') as HTMLDialogElement | null)
-            : null;
-        if (settingsDialog?.open) {
+        if (!isActivelyViewing() || isAnyDialogOpen()) {
           dirtyWhileHidden = true;
           return;
         }
@@ -276,6 +294,7 @@ export function createDataSyncController({
     syncLiveTimer,
     clearTimers,
     handleVisibilityChange,
+    handleWindowFocusChange,
     flushIfDirty,
     subscribeDataChanged,
   };

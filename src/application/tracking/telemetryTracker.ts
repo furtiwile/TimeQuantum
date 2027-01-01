@@ -219,7 +219,7 @@ export function reconcilePendingRecurring(
 
   for (const t of openTasks) {
     if (!t.repeatCfgId) continue;
-    const due = t.dueDay || todayStr;
+    const due = t.dueDay || blob.pendingRecurring?.[t.id]?.dueDay || todayStr;
     const title = t.title || repeatCfgs?.[t.repeatCfgId]?.title || blob.recurringTitles[t.repeatCfgId] || t.repeatCfgId;
     if (t.isDone) {
       if (recordRecurringOutcome(blob, due, t.repeatCfgId, title, RECURRING_OUTCOME.DONE)) changed = true;

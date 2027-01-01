@@ -37,7 +37,7 @@ export function buildCalendarHeatmapOption(
       right: 16,
       bottom: 44,
       range,
-      cellSize: ['auto', cellHeight],
+      cellSize: ['auto', showMonthLabel ? cellHeight : 24],
       yearLabel: { show: false },
       monthLabel: { show: showMonthLabel, color: theme.textMuted, fontSize: 10 },
       dayLabel: { color: theme.textMuted, firstDay: 1, fontSize: 10 },

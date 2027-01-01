@@ -52,7 +52,8 @@ export interface TimelineChartAdapter {
     el: HTMLElement,
     data: GanttData,
     theme: ChartTheme,
-    onSegmentClick?: (seg: GanttSegment) => void,
+    onSegmentClick?: (seg: GanttSegment, nativeEvent?: MouseEvent) => void,
+    onEmptySlotClick?: (dayKey: string, clickedMin: number) => void,
   ): ChartHandle<GanttData>;
   mountDailyBars(el: HTMLElement, data: DailyBarsData, theme: ChartTheme): ChartHandle<DailyBarsData>;
   mountHistogram(el: HTMLElement, data: HistogramData, theme: ChartTheme): ChartHandle<HistogramData>;

@@ -112,10 +112,11 @@ export function matchesFilters(taskId: string, projectId: string, ctx: LookupCon
 export function resolveTaskGroup(taskId: string, ctx: LookupContext): { id: string; label: string } {
   const task = ctx.allById.get(taskId);
   const title = task?.title || ctx.store.taskTitles[taskId] || '(Deleted task)';
-  if (ctx.config.groupRecurringTasks && task?.repeatCfgId) {
+  const repeatCfgId = task?.repeatCfgId || ctx.store.taskRepeatCfgIds?.[taskId];
+  if (ctx.config.groupRecurringTasks && repeatCfgId) {
     return {
-      id: `repeat:${task.repeatCfgId}`,
-      label: ctx.store.recurringTitles[task.repeatCfgId] || title,
+      id: `repeat:${repeatCfgId}`,
+      label: ctx.store.recurringTitles[repeatCfgId] || title,
     };
   }
   return { id: taskId || title, label: title };

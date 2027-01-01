@@ -3,7 +3,7 @@ import { DEFAULT_PREFS, GroupByMode, HostSnapshot, ViewTab, WorkModeFilter } fro
 import type { AnalyticsResult, ChartAdapter, ChartHandle, ChartTheme, FileDownloadPort, ThemeProvider } from '../domain/interfaces';
 import { hasPendingHookDetach } from '../domain/config';
 import { hashValue64 } from '../domain/hash';
-import { createEChartsAdapter, readThemeFromCss } from '../infrastructure/echarts';
+import { createEChartsAdapter, readThemeFromCss, serializeChartTheme } from '../infrastructure/echarts';
 import { createBrowserDownloadAdapter } from '../infrastructure/browserDownload';
 import { $, createSectionDiffer } from './ui/core/dom';
 import { getFilterSelects, populateFilterSelects, stepAnchorDay, syncTopBarMode, syncToolbarUi, wireStickyTopBar } from './ui/components/toolbar';
@@ -45,6 +45,7 @@ let themeObserver: MutationObserver | null = null;
 let colorSchemeMql: MediaQueryList | null = null;
 let colorSchemeListener: (() => void) | null = null;
 let datePicker: ReturnType<typeof createDatePickerPopover> | null = null;
+let hasInitialRender = false;
 
 function notify(msg: string, type: 'SUCCESS' | 'WARNING' | 'ERROR'): void {
   PluginAPI.showSnack({ msg, type });
@@ -61,9 +62,16 @@ function applyDeviceLayout(snap: HostSnapshot): void {
   if (root.classList.contains('ti-desktop-forced') !== wantDesktop) {
     root.classList.toggle('ti-desktop-forced', wantDesktop);
   }
+  root.classList.toggle('ti-no-anim', Boolean(snap.powerPrefs?.disableChartAnimations));
+  const showSettingsDot =
+    hasPendingHookDetach(snap.powerPrefs, snap.registeredHooks).any || Boolean(snap.backupStatus?.isOverdue);
   const warnDot = document.getElementById('tiSettingsWarnDot');
   if (warnDot) {
-    warnDot.classList.toggle('hidden', !hasPendingHookDetach(snap.powerPrefs, snap.registeredHooks).any);
+    warnDot.classList.toggle('hidden', !showSettingsDot);
+  }
+  const backupDot = document.getElementById('tiDataBackupDot');
+  if (backupDot) {
+    backupDot.classList.toggle('hidden', !snap.backupStatus?.isOverdue);
   }
 }
 
@@ -135,6 +143,8 @@ function renderAll(precomputedRes?: AnalyticsResult): void {
     actions.handleGanttSegmentClick,
     actions.handleChangeGroupBy,
     getTheme,
+    actions.handleGanttEmptySlotClick,
+    actions.handleAddActivityEntry,
   );
   renderActivityLog(
     snap,
@@ -145,6 +155,7 @@ function renderAll(precomputedRes?: AnalyticsResult): void {
     actions.handleEditActivityEntry,
     snap.prefs.toggles.showFeatureSessionSplitMerge ? actions.handleMergeSessions : undefined,
   );
+  hasInitialRender = true;
   store.setLastStructuralSignature(structuralSignatureFromResult(snap, anchorDay, nextRes, toggles));
   dataSync.syncLiveTimer();
   void dataSync.ensureArchivesForCurrentView();
@@ -177,7 +188,7 @@ function applyAnalyticsUpdate(shouldPopulateFilters = false): void {
     if (
       nextRes &&
       structuralSignatureFromResult(snap, anchorDay, nextRes, toggles) === lastSig &&
-      (mountedChartMap.size > 0 || snap.prefs.activeTab === 'activity' || snap.prefs.activeTab === 'habits')
+      (hasInitialRender || snap.prefs.activeTab === 'activity' || snap.prefs.activeTab === 'habits')
     ) {
       store.setLastResult(nextRes);
       updateStatusText(snap, differ, toggles);
@@ -303,7 +314,15 @@ function wireEvents(): void {
   $('tiCompareBtn').addEventListener('click', () => {
     const snap = store.getSnapshot();
     if (!snap) return;
-    openCompareDialog(snap, store.getSpData(), store.getAnchorDay() || snap.dayContext.todayStr);
+    openCompareDialog(
+      snap,
+      store.getSpData(),
+      store.getAnchorDay() || snap.dayContext.todayStr,
+      (nextSnap) => {
+        store.setSnapshot(nextSnap);
+        store.invalidateAnalyticsCache();
+      },
+    );
   });
   $('tiRefreshBtn').addEventListener('click', () => void dataSync.fetchAllData());
   $('tiCustomizeBtn').addEventListener('click', () =>
@@ -347,8 +366,12 @@ function wireEvents(): void {
     },
   );
 
-  $('tiCustomizeDialog').addEventListener('close', () => dataSync.flushIfDirty());
+  ['tiCustomizeDialog', 'tiEntryDialog', 'tiCompareDialog', 'tiNotesDialog', 'tiHabitEditDialog'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('close', () => dataSync.flushIfDirty());
+  });
   document.addEventListener('visibilitychange', () => dataSync.handleVisibilityChange());
+  window.addEventListener('focus', () => dataSync.handleWindowFocusChange(true));
+  window.addEventListener('blur', () => dataSync.handleWindowFocusChange(false));
   window.addEventListener('pagehide', () => {
     flushPendingUndo();
     flushSettingsTimers(true);
@@ -365,12 +388,11 @@ function wireEvents(): void {
 }
 
 function observeThemeChanges(): void {
-  const themeKey = (t: ChartTheme) => `${t.isDark}|${t.bg}|${t.cardBg}|${t.text}|${t.primary}`;
-  let lastKey = themeKey(getTheme());
+  let lastKey = serializeChartTheme(getTheme());
 
   const handleThemeMaybeChanged = () => {
     cachedTheme = null;
-    const key = themeKey(getTheme());
+    const key = serializeChartTheme(getTheme());
     const res = store.getLastResult();
     const snap = store.getSnapshot();
     if (key !== lastKey && res && snap) {

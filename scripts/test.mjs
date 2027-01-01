@@ -10,7 +10,19 @@ const srcDir = path.join(root, 'src');
 const testsDir = path.join(root, 'tests');
 const outDir = path.join(root, '.tmp-tests');
 
-const wantsCoverage = process.argv.includes('--coverage');
+const cliArgs = process.argv.slice(2);
+const wantsCoverage = cliArgs.includes('--coverage');
+const filterArgs = cliArgs.filter((a) => !a.startsWith('-'));
+
+function matchesFilter(testSourcePath) {
+  if (filterArgs.length === 0) return true;
+  const rel = path.relative(root, testSourcePath).replace(/\\/g, '/');
+  const base = path.basename(rel);
+  return filterArgs.some((raw) => {
+    const norm = raw.replace(/\\/g, '/').replace(/^\.\//, '');
+    return rel === norm || base === norm || rel.includes(norm);
+  });
+}
 
 function walkTs(dir) {
   const results = [];
@@ -108,9 +120,13 @@ try {
       sourcemap: wantsCoverage ? 'inline' : false,
     });
     fs.writeFileSync(out, appendJsExtension(fs.readFileSync(out, 'utf8'), out), 'utf8');
-    if (isTest) outFiles.push(out);
+    if (isTest && matchesFilter(file)) outFiles.push(out);
   });
   outFiles.sort();
+
+  if (filterArgs.length > 0 && outFiles.length === 0) {
+    throw new Error(`No test files matched filters: ${filterArgs.join(', ')}`);
+  }
 
   const nodeArgs = ['--test'];
   if (wantsCoverage) {

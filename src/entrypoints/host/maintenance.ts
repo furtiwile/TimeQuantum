@@ -3,9 +3,10 @@ import { HostSnapshot, STORAGE_KEYS } from '../../domain/types';
 import { sanitizeHabitsMap } from '../../domain/config';
 import { collectUsedTaskIds } from '../../application/storage/retentionService';
 import { archiveExpiredOwnData } from './archiveSync';
-import { buildBackupPayload, getDueAutoBackupMonth } from '../../application/storage/backupService';
+import { buildBackupPayload, computeStoreBackupHash, getDueAutoBackupMonth } from '../../application/storage/backupService';
 import { mergeHabits } from '../../application/storage/habitStore';
 import { serializeBackupJson } from '../../application/storage/exportService';
+import { utf8ByteLength } from '../../application/storage/compression';
 import {
   reconcilePendingRecurring,
   recordDailyGoalSnapshot,
@@ -15,17 +16,21 @@ import {
 import { loadMergedStore } from '../../application/storage/mergedStoreLoader';
 import { discoverDeviceKeys, readLocalMeta, writeLocalMeta } from '../../infrastructure/syncedStorage';
 import {
+  buildLocalBackupStatus,
   combinedOwnNotes,
   currentNotesStorageInfo,
   deviceAutoBackupKey,
   enqueuePersistOwnBlob,
+  ensureBackupMetaLoaded,
   HostRuntime,
+  recordBackupReceipt,
   refreshConfig,
   refreshDayContext,
   refreshPrefs,
   seedKnownTaskDueDays,
 } from './hostState';
 import {
+  enqueuePersistArchiveNotes,
   enqueuePersistRecentNotes,
   ensureNotesLoaded,
   runNotesRollup,
@@ -54,7 +59,22 @@ export async function performDeviceMonthlyBackup(rt: HostRuntime, dueMonth: stri
       discoverDeviceKeys,
     );
     const filename = `time-quantum-backup-${rt.deviceId}-${dueMonth}.json`;
-    await rt.api.downloadFile(filename, serializeBackupJson(buildBackupPayload(store, Date.now(), rt.prefs)));
+    const payload = buildBackupPayload(store, Date.now(), rt.prefs, undefined, rt.deviceId, rt.dayContext.startOfNextDayDiffMs);
+    const jsonText = serializeBackupJson(payload);
+    await rt.api.downloadFile(filename, jsonText);
+    await recordBackupReceipt(rt, {
+      exportedAtMs: Date.now(),
+      exportedDay: rt.dayContext.todayStr,
+      filename,
+      scope: 'full',
+      format: 'json',
+      byteSize: utf8ByteLength(jsonText),
+      sessionCount: payload.sessions.length,
+      noteCount: Object.keys(payload.taskNotes || {}).length,
+      habitCount: Object.keys(payload.habits || {}).length,
+      dataHash: computeStoreBackupHash(store),
+      integrityHash: payload.integrityHash || '',
+    });
     await writeLocalMeta(rt.api, deviceAutoBackupKey(rt), dueMonth);
     rt.promptShownForMonth = dueMonth;
     rt.api.showSnack({ msg: `Monthly backup downloaded: ${filename}`, type: 'SUCCESS' });
@@ -146,11 +166,15 @@ export async function syncTelemetrySnapshot(
   }
 }
 
-export async function runMaintenance(rt: HostRuntime, force: boolean): Promise<void> {
+async function runMaintenanceImpl(rt: HostRuntime, force: boolean): Promise<void> {
   if (!rt.deviceId) return;
   if (!force && rt.lastMaintDay === rt.dayContext.todayStr) return;
 
   const syncNotes = rt.powerPrefs.syncNotesOnDevice;
+  const shouldArchive = rt.lastMaintDay !== rt.dayContext.todayStr;
+  if (syncNotes && shouldArchive) {
+    await ensureNotesLoaded(rt);
+  }
   const [tasks, archived, tags, appState] = await Promise.all([
     rt.api.getTasks().catch(() => []),
     rt.api.getArchivedTasks().catch(() => []),
@@ -159,7 +183,7 @@ export async function runMaintenance(rt: HostRuntime, force: boolean): Promise<v
   ]);
 
   let blobChanged = false;
-  if ((await archiveExpiredOwnData(rt, Date.now())) > 0) {
+  if (shouldArchive && (await archiveExpiredOwnData(rt, Date.now())) > 0) {
     blobChanged = true;
   }
   const allTasks = [...archived, ...tasks];
@@ -176,8 +200,9 @@ export async function runMaintenance(rt: HostRuntime, force: boolean): Promise<v
   if (syncNotes) {
     if (rt.lastNotesRollupDay !== rt.dayContext.todayStr) {
       if (!(await runNotesRollup(rt, true))) allPersisted = false;
-    } else if (notesSync.notesChanged) {
-      if (!(await enqueuePersistRecentNotes(rt))) allPersisted = false;
+    } else {
+      if (notesSync.notesChanged && !(await enqueuePersistRecentNotes(rt))) allPersisted = false;
+      if (notesSync.archiveNotesChanged && !(await enqueuePersistArchiveNotes(rt))) allPersisted = false;
     }
   }
   if (allPersisted) {
@@ -188,13 +213,39 @@ export async function runMaintenance(rt: HostRuntime, force: boolean): Promise<v
   await maybePromptAutoMonthlyBackup(rt);
 }
 
-const FORCED_MAINT_COOLDOWN_MS = 10_000;
+export async function runMaintenance(rt: HostRuntime, force: boolean): Promise<void> {
+  if (!rt.deviceId) return;
+  if (!force && rt.lastMaintDay === rt.dayContext.todayStr) return;
+  if (rt.maintPromise) return rt.maintPromise;
+  const p = runMaintenanceImpl(rt, force);
+  rt.maintPromise = p;
+  return p.finally(() => {
+    if (rt.maintPromise === p) rt.maintPromise = null;
+  });
+}
+
+const FORCED_MAINT_COOLDOWN_MS = 5 * 60_000;
 
 export async function buildHostSnapshot(
   rt: HostRuntime,
   isBackground = false,
-  archiveYears: string[] | 'all' = [],
+  archiveYears?: string[] | 'all',
 ): Promise<HostSnapshot> {
+  if (archiveYears === 'all') {
+    if (rt.activeArchiveYears !== 'all') {
+      rt.activeArchiveYears = 'all';
+      rt.remoteStoreDirty = true;
+    }
+  } else if (archiveYears && archiveYears.length > 0 && rt.activeArchiveYears !== 'all') {
+    for (let i = 0; i < archiveYears.length; i++) {
+      const y = archiveYears[i];
+      if (!rt.activeArchiveYears.has(y)) {
+        rt.activeArchiveYears.add(y);
+        rt.remoteStoreDirty = true;
+      }
+    }
+  }
+
   if (!isBackground) {
     await Promise.all([refreshConfig(rt), refreshDayContext(rt), refreshPrefs(rt)]);
     const recentlyForced =
@@ -207,13 +258,16 @@ export async function buildHostSnapshot(
   if (rt.powerPrefs.syncNotesOnDevice) {
     await ensureNotesLoaded(rt);
   }
+  const effectiveYears: string[] | 'all' =
+    rt.activeArchiveYears === 'all' ? 'all' : Array.from(rt.activeArchiveYears);
   const missingArchive = (() => {
     if (!rt.cachedMergedStore?.archiveInfo) return false;
     const loaded = new Set(rt.cachedMergedStore.archiveInfo.loadedYears);
-    const needed = archiveYears === 'all' ? rt.cachedMergedStore.archiveInfo.years : archiveYears;
+    const needed = effectiveYears === 'all' ? rt.cachedMergedStore.archiveInfo.years : effectiveYears;
     return needed.some((y) => rt.cachedMergedStore!.archiveInfo!.years.includes(y) && !loaded.has(y));
   })();
-  if (!rt.cachedMergedStore || rt.mergedStoreDirty || missingArchive) {
+  const refreshRemote = !rt.cachedMergedStore || rt.remoteStoreDirty || missingArchive;
+  if (!rt.cachedMergedStore || rt.ownStoreDirty || rt.remoteStoreDirty || missingArchive) {
     rt.cachedMergedStore = await loadMergedStore(
       rt.api,
       rt.deviceId,
@@ -224,11 +278,14 @@ export async function buildHostSnapshot(
       combinedOwnNotes(rt),
       currentNotesStorageInfo(rt),
       rt.powerPrefs.syncNotesOnDevice,
-      archiveYears,
+      effectiveYears,
       discoverDeviceKeys,
+      refreshRemote,
     );
-    rt.mergedStoreDirty = false;
+    rt.ownStoreDirty = false;
+    rt.remoteStoreDirty = false;
   }
+  await ensureBackupMetaLoaded(rt);
   return {
     config: rt.config,
     prefs: rt.prefs,
@@ -236,5 +293,6 @@ export async function buildHostSnapshot(
     registeredHooks: { ...rt.registeredHooks },
     dayContext: rt.dayContext,
     store: rt.cachedMergedStore,
+    backupStatus: buildLocalBackupStatus(rt, rt.cachedMergedStore),
   };
 }

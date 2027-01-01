@@ -41,8 +41,8 @@ export function getFilterSelects(): {
   project: CustomSelectController;
   tag: CustomSelectController;
 } {
-  if (!projectSelect) projectSelect = createCustomSelect($('tiProjectFilterWrap'), 'All Projects');
-  if (!tagSelect) tagSelect = createCustomSelect($('tiTagFilterWrap'), 'All Tags');
+  if (!projectSelect) projectSelect = createCustomSelect($('tiProjectFilterWrap'), 'All Projects', 'Filter by project');
+  if (!tagSelect) tagSelect = createCustomSelect($('tiTagFilterWrap'), 'All Tags', 'Filter by tag');
   return { project: projectSelect, tag: tagSelect };
 }
 

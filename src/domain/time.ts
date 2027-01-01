@@ -8,10 +8,43 @@ export function toLogicalDate(epochMs: number, startOfNextDayDiffMs = 0): Date {
   return new Date(epochMs - startOfNextDayDiffMs);
 }
 
+const tzProbeJan = new Date(0);
+const tzProbeJul = new Date(15_724_800_000);
+let lastTzSig = tzProbeJan.getTimezoneOffset() * 10000 + tzProbeJul.getTimezoneOffset();
+
 const DAY_KEY_HOUR_CACHE_MAX = 32768;
 const dayKeyHourCache = new Map<number, string>();
 
+const LOCAL_HOUR_INFO_CACHE_MAX = 32768;
+let lastLocalHourDiffMs = 0;
+const localHourInfoCache = new Map<number, LocalHourInfo>();
+
+export interface LocalHourInfo {
+  hour: number;
+  hourEndMs: number;
+  dayKey: string;
+  dow: number;
+}
+
+const DAY_MIDNIGHT_CACHE_MAX = 4096;
+const dayMidnightCache = new Map<string, { midnightMs: number; nextMidnightMs: number; utcMidnightMs: number }>();
+
+const RANGE_DAYS_CACHE_MAX = 64;
+const rangeDaysCache = new Map<string, { current: string[]; previous: string[] }>();
+
+function ensureTimeCachesValid(): void {
+  const sig = tzProbeJan.getTimezoneOffset() * 10000 + tzProbeJul.getTimezoneOffset();
+  if (sig !== lastTzSig) {
+    lastTzSig = sig;
+    dayKeyHourCache.clear();
+    dayMidnightCache.clear();
+    localHourInfoCache.clear();
+    rangeDaysCache.clear();
+  }
+}
+
 export function formatDayKey(epochMs: number, startOfNextDayDiffMs = 0): string {
+  ensureTimeCachesValid();
   const shiftedMs = epochMs - startOfNextDayDiffMs;
   const hourBucket = Math.floor(shiftedMs / 3_600_000);
   const cached = dayKeyHourCache.get(hourBucket);
@@ -23,7 +56,8 @@ export function formatDayKey(epochMs: number, startOfNextDayDiffMs = 0): string 
   if (
     endDate.getFullYear() === startDate.getFullYear() &&
     endDate.getMonth() === startDate.getMonth() &&
-    endDate.getDate() === startDate.getDate()
+    endDate.getDate() === startDate.getDate() &&
+    endDate.getTimezoneOffset() === startDate.getTimezoneOffset()
   ) {
     if (dayKeyHourCache.size >= DAY_KEY_HOUR_CACHE_MAX) dayKeyHourCache.clear();
     dayKeyHourCache.set(hourBucket, key);
@@ -32,6 +66,58 @@ export function formatDayKey(epochMs: number, startOfNextDayDiffMs = 0): string 
 
   const d = new Date(shiftedMs);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+export function getLocalHourInfo(epochMs: number, diffMs = 0): LocalHourInfo {
+  ensureTimeCachesValid();
+  if (diffMs !== lastLocalHourDiffMs) {
+    lastLocalHourDiffMs = diffMs;
+    localHourInfoCache.clear();
+  }
+  const hourBucket = Math.floor(epochMs / 3_600_000);
+  const cached = localHourInfoCache.get(hourBucket);
+  if (cached !== undefined) return cached;
+
+  const startMs = hourBucket * 3_600_000;
+  const endMs = startMs + 3_599_999;
+  const startDate = new Date(startMs);
+  const endDate = new Date(endMs);
+  const shiftedStart = new Date(startMs - diffMs);
+  const shiftedEnd = new Date(endMs - diffMs);
+  if (
+    startDate.getHours() === endDate.getHours() &&
+    startDate.getDate() === endDate.getDate() &&
+    startDate.getMonth() === endDate.getMonth() &&
+    startDate.getFullYear() === endDate.getFullYear() &&
+    startDate.getTimezoneOffset() === endDate.getTimezoneOffset() &&
+    shiftedStart.getDate() === shiftedEnd.getDate() &&
+    shiftedStart.getMonth() === shiftedEnd.getMonth() &&
+    shiftedStart.getFullYear() === shiftedEnd.getFullYear() &&
+    shiftedStart.getTimezoneOffset() === shiftedEnd.getTimezoneOffset()
+  ) {
+    const hour = startDate.getHours();
+    const hourEndMs = new Date(
+      startDate.getFullYear(),
+      startDate.getMonth(),
+      startDate.getDate(),
+      hour + 1,
+      0,
+      0,
+      0,
+    ).getTime();
+    const dayKey = `${shiftedStart.getFullYear()}-${pad2(shiftedStart.getMonth() + 1)}-${pad2(shiftedStart.getDate())}`;
+    const info: LocalHourInfo = { hour, hourEndMs, dayKey, dow: shiftedStart.getDay() };
+    if (localHourInfoCache.size >= LOCAL_HOUR_INFO_CACHE_MAX) localHourInfoCache.clear();
+    localHourInfoCache.set(hourBucket, info);
+    return info;
+  }
+
+  const d = new Date(epochMs);
+  const hour = d.getHours();
+  const hourEndMs = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour + 1, 0, 0, 0).getTime();
+  const sd = new Date(epochMs - diffMs);
+  const dayKey = `${sd.getFullYear()}-${pad2(sd.getMonth() + 1)}-${pad2(sd.getDate())}`;
+  return { hour, hourEndMs, dayKey, dow: sd.getDay() };
 }
 
 export function formatMonthKey(epochMs: number, startOfNextDayDiffMs = 0): string {
@@ -75,11 +161,13 @@ export function formatHoursMinutes(sec: number): string {
 
 export function formatDurationMinutes(minutes: number): string {
   const rounded = Math.round(minutes);
-  const h = Math.floor(rounded / 60);
-  const m = rounded % 60;
-  if (h <= 0) return `${m}m`;
-  if (m === 0) return `${h}h`;
-  return `${h}h ${m}m`;
+  const sign = rounded < 0 ? '-' : '';
+  const abs = Math.abs(rounded);
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  if (h <= 0) return `${sign}${m}m`;
+  if (m === 0) return `${sign}${h}h`;
+  return `${sign}${h}h ${m}m`;
 }
 
 export function formatDurationSeconds(sec: number): string {
@@ -109,10 +197,8 @@ export function formatDisplayMonth(monthKey: string): string {
   return `${monthKey.slice(5, 7)}/${monthKey.slice(2, 4)}`;
 }
 
-const DAY_MIDNIGHT_CACHE_MAX = 4096;
-const dayMidnightCache = new Map<string, { midnightMs: number; nextMidnightMs: number; utcMidnightMs: number }>();
-
 function getDayMidnightInfo(dayKey: string) {
+  ensureTimeCachesValid();
   let info = dayMidnightCache.get(dayKey);
   if (info) return info;
   const y = Number(dayKey.slice(0, 4));
@@ -144,10 +230,8 @@ export function minuteOfDay(epochMs: number, dayKey: string): number {
   return dayDiff * 1440 + d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60 + d.getMilliseconds() / 60_000;
 }
 
-const RANGE_DAYS_CACHE_MAX = 64;
-const rangeDaysCache = new Map<string, { current: string[]; previous: string[] }>();
-
 export function getRangeDays(tab: ViewTab, anchorDay: string): { current: string[]; previous: string[] } {
+  ensureTimeCachesValid();
   const cacheKey = `${tab}\0${anchorDay}`;
   const cached = rangeDaysCache.get(cacheKey);
   if (cached) {

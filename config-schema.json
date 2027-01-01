@@ -90,7 +90,7 @@
     "retentionMonths": {
       "type": "integer",
       "title": "Keep raw sessions for (months)",
-      "description": "Older sessions automatically roll up into compact monthly summaries (totals, hours, and histograms stay intact). Export JSON anytime to archive raw logs.",
+      "description": "Older sessions move into compressed yearly archives (preserving raw sessions, titles, tags, and notes) and roll up into compact monthly summaries so hot sync stays small. Export JSON anytime for an external backup.",
       "minimum": 1,
       "maximum": 60,
       "default": 12

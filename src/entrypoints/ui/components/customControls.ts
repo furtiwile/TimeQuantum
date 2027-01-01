@@ -1,5 +1,59 @@
 import { el, iconEl } from '../core/dom';
 
+let activePopoverClose: (() => void) | null = null;
+
+/** Closes whichever custom select, time picker, or date picker popover is currently open. */
+export function closeActivePopover(): boolean {
+  if (!activePopoverClose) return false;
+  const closeFn = activePopoverClose;
+  activePopoverClose = null;
+  closeFn();
+  return true;
+}
+
+/** Returns true if any custom popover is currently registered as open. */
+export function hasActivePopover(): boolean {
+  return activePopoverClose !== null;
+}
+
+/** Registers a popover closer, automatically closing any previously open popover first. */
+export function registerActivePopover(closeFn: () => void): void {
+  if (activePopoverClose && activePopoverClose !== closeFn) {
+    const prev = activePopoverClose;
+    activePopoverClose = null;
+    prev();
+  }
+  activePopoverClose = closeFn;
+}
+
+/** Clears the active popover registration if it belongs to `closeFn`. */
+export function clearActivePopover(closeFn: () => void): void {
+  if (activePopoverClose === closeFn) activePopoverClose = null;
+}
+
+const wiredBackdropDialogs = new WeakSet<HTMLDialogElement>();
+
+/** Closes a modal `<dialog>` only when both pointerdown and click happened outside its bounds on the backdrop. */
+export function wireDialogBackdropClose(dialog: HTMLDialogElement): void {
+  if (wiredBackdropDialogs.has(dialog)) return;
+  wiredBackdropDialogs.add(dialog);
+  let pointerDownOutside = false;
+
+  const isOutside = (e: MouseEvent | PointerEvent): boolean => {
+    const rect = dialog.getBoundingClientRect();
+    return e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
+  };
+
+  dialog.addEventListener('pointerdown', (e) => {
+    pointerDownOutside = e.target === dialog && isOutside(e);
+  });
+  dialog.addEventListener('click', (e) => {
+    const shouldClose = pointerDownOutside && e.target === dialog && isOutside(e);
+    pointerDownOutside = false;
+    if (shouldClose) dialog.close();
+  });
+}
+
 export interface SelectOption {
   value: string;
   label: string;
@@ -10,6 +64,7 @@ export interface CustomSelectController {
   setOptions(options: SelectOption[], selectedValue?: string): void;
   setValue(value: string): void;
   getValue(): string;
+  isOpen(): boolean;
   close(): void;
   setOnChange(handler: (value: string, label: string) => void): void;
   destroy(): void;
@@ -19,6 +74,7 @@ export interface CustomSelectController {
 export function createCustomSelect(
   container: HTMLElement,
   placeholder = 'Select…',
+  ariaLabel?: string,
 ): CustomSelectController {
   let options: SelectOption[] = [];
   let value = '';
@@ -32,6 +88,7 @@ export function createCustomSelect(
   trigger.type = 'button';
   trigger.setAttribute('aria-haspopup', 'listbox');
   trigger.setAttribute('aria-expanded', 'false');
+  if (ariaLabel) trigger.setAttribute('aria-label', ariaLabel);
 
   const triggerLeft = el('span', 'ti-select-trigger-left');
   const triggerDot = el('span', 'ti-select-dot hidden');
@@ -63,10 +120,20 @@ export function createCustomSelect(
   const close = (restoreFocus = false) => {
     if (!open) return;
     open = false;
+    clearActivePopover(close);
     menu.classList.add('hidden');
     trigger.setAttribute('aria-expanded', 'false');
     container.classList.remove('is-open');
     if (restoreFocus) trigger.focus();
+  };
+
+  const openMenu = () => {
+    registerActivePopover(close);
+    renderMenu();
+    open = true;
+    menu.classList.remove('hidden');
+    trigger.setAttribute('aria-expanded', 'true');
+    container.classList.add('is-open');
   };
 
   const renderMenu = () => {
@@ -108,11 +175,7 @@ export function createCustomSelect(
       close();
       return;
     }
-    renderMenu();
-    open = true;
-    menu.classList.remove('hidden');
-    trigger.setAttribute('aria-expanded', 'true');
-    container.classList.add('is-open');
+    openMenu();
   });
 
   const onDocClick = (e: MouseEvent) => {
@@ -142,13 +205,7 @@ export function createCustomSelect(
   trigger.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      if (!open) {
-        renderMenu();
-        open = true;
-        menu.classList.remove('hidden');
-        trigger.setAttribute('aria-expanded', 'true');
-        container.classList.add('is-open');
-      }
+      if (!open) openMenu();
       moveFocus(e.key === 'ArrowDown' ? 1 : -1, e.key === 'ArrowDown' ? 'start' : 'end');
     }
   });
@@ -199,6 +256,7 @@ export function createCustomSelect(
       if (open) renderMenu();
     },
     getValue: () => value,
+    isOpen: () => open,
     close,
     setOnChange(handler) {
       onChange = handler;
@@ -214,8 +272,38 @@ export function createCustomSelect(
 export interface TimePickerController {
   getValue(): string;
   setValue(hhmm: string): void;
+  isValid(): boolean;
+  isOpen(): boolean;
   close(): void;
   destroy(): void;
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function parseTimeInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  const colonMatch = /^(\d{1,2}):(\d{2})$/.exec(trimmed);
+  if (colonMatch) {
+    const h = Number(colonMatch[1]);
+    const m = Number(colonMatch[2]);
+    if (h >= 0 && h <= 23 && m >= 0 && m <= 59) return `${pad2(h)}:${pad2(m)}`;
+    return null;
+  }
+  if (/^\d{3}$/.test(trimmed)) {
+    const h = Number(trimmed.slice(0, 1));
+    const m = Number(trimmed.slice(1, 3));
+    if (h >= 0 && h <= 9 && m >= 0 && m <= 59) return `${pad2(h)}:${pad2(m)}`;
+    return null;
+  }
+  if (/^\d{4}$/.test(trimmed)) {
+    const h = Number(trimmed.slice(0, 2));
+    const m = Number(trimmed.slice(2, 4));
+    if (h >= 0 && h <= 23 && m >= 0 && m <= 59) return `${pad2(h)}:${pad2(m)}`;
+    return null;
+  }
+  return null;
 }
 
 /** Creates a themed HH:MM picker popover with scrollable hour and minute columns plus direct typing. */
@@ -224,6 +312,7 @@ export function createTimePickerField(
   ariaLabel: string,
 ): TimePickerController {
   let value = '09:00';
+  let valid = true;
   let open = false;
 
   container.classList.add('ti-time-wrap');
@@ -251,7 +340,6 @@ export function createTimePickerField(
   menu.append(hourCol, minCol);
   container.append(input, iconBtn, menu);
 
-  const pad2 = (n: number) => String(n).padStart(2, '0');
   const parseParts = (): [number, number] => {
     const m = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
     if (!m) return [9, 0];
@@ -261,6 +349,7 @@ export function createTimePickerField(
   const close = () => {
     if (!open) return;
     open = false;
+    clearActivePopover(close);
     menu.classList.add('hidden');
     container.classList.remove('is-open');
   };
@@ -296,23 +385,27 @@ export function createTimePickerField(
     });
   };
 
-  hourCol.addEventListener('click', (e) => {
+  hourCol.addEventListener('mousedown', (e) => {
     const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-hour]');
     if (!btn) return;
+    e.preventDefault();
     e.stopPropagation();
     const [, curM] = parseParts();
     value = `${pad2(Number(btn.dataset.hour))}:${pad2(curM)}`;
+    valid = true;
     input.value = value;
     hourCol.querySelectorAll('[aria-selected="true"]').forEach((node) => node.setAttribute('aria-selected', 'false'));
     btn.setAttribute('aria-selected', 'true');
   });
 
-  minCol.addEventListener('click', (e) => {
+  minCol.addEventListener('mousedown', (e) => {
     const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-minute]');
     if (!btn) return;
+    e.preventDefault();
     e.stopPropagation();
     const [curH] = parseParts();
     value = `${pad2(curH)}:${pad2(Number(btn.dataset.minute))}`;
+    valid = true;
     input.value = value;
     close();
   });
@@ -322,6 +415,7 @@ export function createTimePickerField(
       close();
       return;
     }
+    registerActivePopover(close);
     open = true;
     renderMenu();
     menu.classList.remove('hidden');
@@ -335,21 +429,26 @@ export function createTimePickerField(
   input.addEventListener('focus', () => {
     if (!open) toggle();
   });
-  input.addEventListener('change', () => {
-    const raw = input.value.trim();
-    const digits = raw.replace(/\D/g, '');
-    let next = value;
-    if (/^\d{1,2}:\d{2}$/.test(raw)) {
-      const [h, m] = raw.split(':').map(Number);
-      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) next = `${pad2(h)}:${pad2(m)}`;
-    } else if (digits.length === 4) {
-      const h = Number(digits.slice(0, 2));
-      const m = Number(digits.slice(2, 4));
-      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) next = `${pad2(h)}:${pad2(m)}`;
+  input.addEventListener('input', () => {
+    const parsed = parseTimeInput(input.value);
+    if (parsed !== null) {
+      value = parsed;
+      valid = true;
+      if (open) renderMenu();
+    } else {
+      valid = false;
     }
-    value = next;
-    input.value = next;
-    if (open) renderMenu();
+  });
+  input.addEventListener('change', () => {
+    const parsed = parseTimeInput(input.value);
+    if (parsed !== null) {
+      value = parsed;
+      valid = true;
+      input.value = parsed;
+      if (open) renderMenu();
+    } else {
+      valid = false;
+    }
   });
 
   const onDocClick = (e: MouseEvent) => {
@@ -370,10 +469,14 @@ export function createTimePickerField(
   return {
     getValue: () => value,
     setValue: (hhmm) => {
-      value = hhmm;
-      input.value = hhmm;
+      const parsed = parseTimeInput(hhmm);
+      value = parsed ?? hhmm;
+      valid = parsed !== null;
+      input.value = value;
       if (open) renderMenu();
     },
+    isValid: () => valid,
+    isOpen: () => open,
     close,
     destroy: () => {
       close();

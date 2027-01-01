@@ -37,7 +37,7 @@ export function syncHeartbeatTimer(rt: HostRuntime): void {
   if (shouldRun && rt.heartbeatTimer === null) {
     rt.activeHeartbeatIntervalMs = intervalMs;
     rt.heartbeatTimer = setInterval(() => {
-      if (touchHeartbeat(rt.ownBlob, Date.now())) {
+      if (touchHeartbeat(rt.ownBlob, Date.now(), !rt.powerPrefs.localOnlyHeartbeat)) {
         if (rt.powerPrefs.localOnlyHeartbeat) {
           void persistLocalCheckpoint(rt);
         } else {

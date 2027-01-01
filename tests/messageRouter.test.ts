@@ -12,6 +12,7 @@ interface RouterHarness {
   secrets: Map<string, string>;
   registered: string[];
   counterCalls: Array<{ fn: string; args: unknown[] }>;
+  updateTaskCalls: Array<{ taskId: string; updates: Record<string, unknown> }>;
   rt: ReturnType<typeof createHostRuntime>;
 }
 
@@ -20,6 +21,7 @@ function createRouterHarness(options?: { withSetSimpleCounterDate?: boolean }): 
   const secrets = new Map<string, string>();
   const registered: string[] = [];
   const counterCalls: Array<{ fn: string; args: unknown[] }> = [];
+  const updateTaskCalls: Array<{ taskId: string; updates: Record<string, unknown> }> = [];
   let handler: ((msg: unknown) => Promise<unknown>) | null = null;
 
   const api: Record<string, unknown> = {
@@ -56,6 +58,9 @@ function createRouterHarness(options?: { withSetSimpleCounterDate?: boolean }): 
     setCounter: async (id: string, value: number) => {
       counterCalls.push({ fn: 'setCounter', args: [id, value] });
     },
+    updateTask: async (taskId: string, updates: Record<string, unknown>) => {
+      updateTaskCalls.push({ taskId, updates });
+    },
     updateSimpleCounter: async (id: string, updates: { title?: string }) => {
       counterCalls.push({ fn: 'updateSimpleCounter', args: [id, updates] });
     },
@@ -83,6 +88,7 @@ function createRouterHarness(options?: { withSetSimpleCounterDate?: boolean }): 
     secrets,
     registered,
     counterCalls,
+    updateTaskCalls,
     rt,
   };
 }
@@ -137,19 +143,34 @@ test('messageRouter handles session CRUD, split, merge, and note updates', async
   assert.equal(up1.ok, true);
   assert.equal(h.rt.ownBlob.sessions.length, 1);
   assert.equal(h.rt.ownRecentNotes.t1, 'Initial note text');
+  assert.deepEqual(h.updateTaskCalls, [{ taskId: 't1', updates: { notes: 'Initial note text' } }]);
+
+  // Manual task IDs do not call SP updateTask
+  await h.send({
+    type: 'upsertSession',
+    startSec: baseSec + 7200,
+    durationSec: 600,
+    taskId: 'manual_abc',
+    title: 'Manual',
+    projectId: '',
+    projectTitle: '',
+    kind: SESSION_KIND.WORK,
+    note: 'Local note',
+  });
+  assert.equal(h.updateTaskCalls.length, 1);
 
   // Split session into two halves with a 5-min gap
   const origKey = `${baseSec}:3600:t1:${SESSION_KIND.WORK}`;
   const splitRes = await h.send({ type: 'splitSession', key: origKey, splitAtSec: baseSec + 1800, gapSec: 300 });
   assert.equal(splitRes.ok, true);
-  assert.equal(h.rt.ownBlob.sessions.length, 2);
+  assert.equal(h.rt.ownBlob.sessions.length, 3);
 
   // Merge them back together
   const keyA = `${baseSec}:1800:t1:${SESSION_KIND.WORK}`;
   const keyB = `${baseSec + 2100}:1500:t1:${SESSION_KIND.WORK}`;
   const mergeRes = await h.send({ type: 'mergeSessions', keyA, keyB });
   assert.equal(mergeRes.ok, true);
-  assert.equal(h.rt.ownBlob.sessions.length, 1);
+  assert.equal(h.rt.ownBlob.sessions.length, 2);
 
   // Clearing note deletes from both recent and archive notes
   h.rt.ownArchiveNotes.t1 = 'Old archived note';
@@ -172,7 +193,7 @@ test('messageRouter handles session CRUD, split, merge, and note updates', async
   const delKey = `${baseSec}:3600:t1:${SESSION_KIND.WORK}`;
   const delRes = await h.send({ type: 'deleteSession', key: delKey });
   assert.equal(delRes.ok, true);
-  assert.equal(h.rt.ownBlob.sessions.length, 0);
+  assert.equal(h.rt.ownBlob.sessions.length, 1);
   assert.ok(h.rt.ownBlob.deletedSessionKeys?.includes(delKey));
 });
 
@@ -202,7 +223,7 @@ test('messageRouter handles habit edit/delete/restore/cleanup and API fallbacks'
 
 test('messageRouter handles exportBackup, importBackup, pruneNow, notes storage, and compression', async () => {
   const h = createRouterHarness();
-  const ts = Math.floor(new Date(2026, 11, 24, 10, 0).getTime() / 1000);
+  const ts = Math.floor(Date.now() / 1000) - 3600;
   const importRes = await h.send({
     type: 'importBackup',
     payload: {
@@ -303,4 +324,38 @@ test('messageRouter archives expired sessions into yearly cold keys, exports ful
     restorePrefs: true,
   });
   assert.equal(h.rt.prefs.defaultWorkMode, 'non_working');
+});
+
+test('messageRouter handles recordLocalBackup and verifyBackup without mutating store', async () => {
+  const h = createRouterHarness();
+  const baseSec = Math.floor(new Date(2026, 11, 24, 9, 0).getTime() / 1000);
+  h.rt.ownBlob.sessions = [[baseSec, 1800, 't1', 'p1', SESSION_KIND.WORK]];
+  const exported = await h.send({ type: 'exportBackup' });
+
+  const verifyRes = await h.send({ type: 'verifyBackup', payload: exported });
+  assert.equal(verifyRes.ok, true);
+  assert.equal(verifyRes.integrity, 'verified');
+  assert.equal((verifyRes.preview as { totalSessions: number }).totalSessions, 1);
+  assert.equal((verifyRes.preview as { newSessions: number }).newSessions, 0);
+
+  const recRes = await h.send({
+    type: 'recordLocalBackup',
+    receipt: {
+      exportedAtMs: Date.now(),
+      exportedDay: '2026-12-24',
+      filename: 'time-quantum-backup-2026-12-24.json.gz',
+      scope: 'full',
+      format: 'json.gz',
+      byteSize: 400,
+      sessionCount: 1,
+      noteCount: 0,
+      habitCount: 0,
+      dataHash: 'h1',
+      integrityHash: String(exported.integrityHash || ''),
+    },
+  });
+  assert.equal(recRes.ok, true);
+  const snap = recRes.snapshot as { backupStatus?: { lastReceipt?: { filename: string }; history: unknown[] } };
+  assert.equal(snap.backupStatus?.lastReceipt?.filename, 'time-quantum-backup-2026-12-24.json.gz');
+  assert.equal(snap.backupStatus?.history.length, 1);
 });

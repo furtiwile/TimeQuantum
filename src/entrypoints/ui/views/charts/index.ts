@@ -124,9 +124,11 @@ export function renderCharts(
   chartAdapter: ChartAdapter,
   mountedChartMap: Map<string, ChartHandle<any>>,
   habitActions: HabitsViewActions,
-  onGanttSegmentClick: (seg: GanttSegment) => void,
+  onGanttSegmentClick: (seg: GanttSegment, nativeEvent?: MouseEvent) => void,
   onChangeGroupBy: (mode: GroupByMode) => void,
   getTheme: ThemeProvider,
+  onGanttEmptySlotClick?: (dayKey: string, clickedMin: number) => void,
+  onAddActivityEntry?: () => void,
 ): void {
   disposeCharts(mountedChartMap);
   const host = $('tiCharts');
@@ -158,6 +160,8 @@ export function renderCharts(
     mountedChartMap,
     habitActions,
     onGanttSegmentClick,
+    onGanttEmptySlotClick,
+    onAddActivityEntry,
     onChangeGroupBy,
   );
 }

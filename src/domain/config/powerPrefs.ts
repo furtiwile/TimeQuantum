@@ -1,4 +1,5 @@
 import {
+  BackupReminderDays,
   DEFAULT_TOGGLES,
   DeviceLayoutMode,
   DevicePowerPrefs,
@@ -62,6 +63,7 @@ export function createPowerPreset(
       useDeviceChartOverrides: isMobile,
       deviceChartToggles: isMobile ? { ...MOBILE_ESSENTIALS_TOGGLES } : {},
       deviceDefaultGroupBy: isMobile ? 'task' : 'inherit',
+      backupReminderDays: 30,
     };
   }
   if (preset === 'ultra') {
@@ -81,6 +83,7 @@ export function createPowerPreset(
       useDeviceChartOverrides: true,
       deviceChartToggles: { ...MOBILE_ESSENTIALS_TOGGLES },
       deviceDefaultGroupBy: 'task',
+      backupReminderDays: 30,
     };
   }
   return {
@@ -99,6 +102,7 @@ export function createPowerPreset(
     useDeviceChartOverrides: false,
     deviceChartToggles: {},
     deviceDefaultGroupBy: 'inherit',
+    backupReminderDays: 30,
   };
 }
 
@@ -132,6 +136,10 @@ export function normalizeDevicePowerPrefs(raw: unknown, isMobileDefault = false)
       }
     }
   }
+  const validReminderDays: BackupReminderDays[] = [0, 7, 14, 30];
+  const backupReminderDays: BackupReminderDays = validReminderDays.includes(r.backupReminderDays as BackupReminderDays)
+    ? (r.backupReminderDays as BackupReminderDays)
+    : base.backupReminderDays;
   return {
     preset,
     layoutMode,
@@ -148,6 +156,7 @@ export function normalizeDevicePowerPrefs(raw: unknown, isMobileDefault = false)
     useDeviceChartOverrides: bool('useDeviceChartOverrides'),
     deviceChartToggles,
     deviceDefaultGroupBy,
+    backupReminderDays,
   };
 }
 

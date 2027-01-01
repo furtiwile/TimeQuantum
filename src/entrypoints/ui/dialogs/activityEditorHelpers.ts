@@ -62,7 +62,7 @@ export function resolveActivityTimeRange(
   const startSec = combineLogicalDayAndTime(dayKey, startHhmm, dayCutoffMs);
   let endSec = combineLogicalDayAndTime(dayKey, endHhmm, dayCutoffMs);
 
-  if (endSec <= startSec) {
+  if (endSec < startSec) {
     const startDt = new Date(endSec * 1000);
     startDt.setDate(startDt.getDate() + 1);
     const nextDayEndSec = Math.floor(startDt.getTime() / 1000);

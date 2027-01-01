@@ -53,7 +53,16 @@
             <div class="field">
               <label for="tiEntryTitle">Activity / task title</label>
               <div class="ti-combobox-wrap">
-                <input id="tiEntryTitle" type="text" placeholder="Type or pick an activity…" autocomplete="off" />
+                <input
+                  id="tiEntryTitle"
+                  type="text"
+                  role="combobox"
+                  aria-expanded="false"
+                  aria-autocomplete="list"
+                  aria-controls="tiEntryTitleMenu"
+                  placeholder="Type or pick an activity…"
+                  autocomplete="off"
+                />
                 <div id="tiEntryTitleMenu" class="ti-dropdown-menu hidden" role="listbox" aria-label="Activity suggestions"></div>
               </div>
             </div>
@@ -62,7 +71,13 @@
               <div id="tiEntryProjectWrap"></div>
             </div>
             <div class="field">
-              <label for="tiEntryNote">Notes (optional)</label>
+              <div class="ti-field-label-row">
+                <label for="tiEntryNote">Notes (optional)</label>
+                <span class="ti-field-label-actions">
+                  <button id="tiEntryNoteViewBtn" type="button" class="ti-link-btn hidden">View reader</button>
+                  <button id="tiEntryNoteCopyBtn" type="button" class="ti-link-btn hidden">Copy</button>
+                </span>
+              </div>
               <textarea id="tiEntryNote" rows="3" placeholder="Optional notes…"></textarea>
             </div>
           </div>

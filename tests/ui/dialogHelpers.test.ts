@@ -46,6 +46,12 @@ test('resolveActivityTimeRange validates missing inputs, normal ranges, and over
 
   const invalidOrder = resolveActivityTimeRange('2026-12-27', '15:00', '14:00', 0);
   assert.equal(invalidOrder.ok, false);
+
+  // Equal start and end times (including 00:00–00:00) must be rejected, not wrapped to 24h
+  const zeroRange = resolveActivityTimeRange('2026-12-27', '00:00', '00:00', 0);
+  assert.equal(zeroRange.ok, false);
+  const equalMidday = resolveActivityTimeRange('2026-12-27', '10:00', '10:00', 0);
+  assert.equal(equalMidday.ok, false);
 });
 
 test('canSplitActivityEntry and computeSplitMidpointSec guard NaN and short durations', () => {

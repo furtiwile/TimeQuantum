@@ -73,11 +73,23 @@ test('uiStore manages pending deletes, effectiveToggles, note fallback, and arch
   // Archive year tracking crosses year boundary (2025-01-02 - 7d -> 2024)
   ui.setAnchorDay('2025-01-02');
   assert.deepEqual(ui.collectNeededArchiveYears(), ['2025', '2024']);
-  // Already requested -> returns empty
-  assert.deepEqual(ui.collectNeededArchiveYears(), []);
+  // While still unloaded in snapshot, collectNeededArchiveYears keeps returning needed years
+  assert.deepEqual(ui.collectNeededArchiveYears(), ['2025', '2024']);
   assert.deepEqual(ui.getRequestedArchiveYears(), ['2025', '2024']);
 
-  // unmarkArchiveYears rolls back failed year so later navigation retries
+  // Once snapshot reports those years loaded, returns empty
+  ui.setSnapshot(
+    makeSnapshot({
+      store: makeStore([], {
+        taskNotes: { t1: 'store note 1', t2: 'store note 2', t3: 'store note 3' },
+        archiveInfo: { years: ['2024', '2025'], loadedYears: ['2024', '2025'], archiveKeyCount: 2, totalCompressedBytes: 100 },
+      }),
+    }),
+  );
+  assert.deepEqual(ui.collectNeededArchiveYears(), []);
+
+  // Restore unloaded snapshot; unmarkArchiveYears rolls back failed year so later navigation retries
+  ui.setSnapshot(snap);
   ui.unmarkArchiveYears(['2024']);
   assert.deepEqual(ui.getRequestedArchiveYears(), ['2025']);
   assert.deepEqual(ui.collectNeededArchiveYears(), ['2025', '2024']);

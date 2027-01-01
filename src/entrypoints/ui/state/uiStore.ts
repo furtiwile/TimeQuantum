@@ -2,7 +2,7 @@ import { DEFAULT_CONFIG, DEFAULT_PREFS, type HostSnapshot, type VisualToggles } 
 import type { AnalyticsResult, SpDataInput } from '../../../domain/interfaces';
 import { resolveEffectiveToggles } from '../../../domain/config';
 import { hashValue64 } from '../../../domain/hash';
-import { addDays } from '../../../domain/time';
+import { addDays, getRangeDays } from '../../../domain/time';
 import { computeAnalytics } from '../../../application/analyticsService';
 
 const ANALYTICS_CACHE_MAX = 24;
@@ -38,6 +38,7 @@ export interface UiStore {
 
 /** Pure, DOM-free UI state container with LRU analytics cache, pending deletes, and archive tracking. */
 export function createUiStore(): UiStore {
+  let rawSnapshot: HostSnapshot | null = null;
   let snapshot: HostSnapshot | null = null;
   let spData: SpDataInput | null = null;
   let anchorDay = '';
@@ -57,14 +58,20 @@ export function createUiStore(): UiStore {
     if (taskNoteIndex) return taskNoteIndex;
     const map = new Map<string, string>();
     // Store fallback lowest priority; archived beats store; active beats archived.
+    // Explicit plugin edits (noteUpdatedAt) override SP task notes immediately.
+    const noteUpdatedAt = (snapshot?.store as { noteUpdatedAt?: Record<string, number> } | undefined)?.noteUpdatedAt;
     for (const [id, note] of Object.entries(snapshot?.store.taskNotes || {})) {
       if (note) map.set(id, note);
     }
     for (const t of spData?.archivedTasks || []) {
-      if (typeof t.notes === 'string' && t.notes.length > 0) map.set(t.id, t.notes);
+      if (typeof t.notes === 'string' && t.notes.length > 0 && !noteUpdatedAt?.[t.id]) {
+        map.set(t.id, t.notes);
+      }
     }
     for (const t of spData?.tasks || []) {
-      if (typeof t.notes === 'string' && t.notes.length > 0) map.set(t.id, t.notes);
+      if (typeof t.notes === 'string' && t.notes.length > 0 && !noteUpdatedAt?.[t.id]) {
+        map.set(t.id, t.notes);
+      }
     }
     taskNoteIndex = map;
     return map;
@@ -91,6 +98,7 @@ export function createUiStore(): UiStore {
   return {
     getSnapshot: () => snapshot,
     setSnapshot: (next) => {
+      rawSnapshot = next;
       snapshot = next ? applyPendingDeletes(next) : null;
       taskNoteIndex = null;
     },
@@ -122,9 +130,15 @@ export function createUiStore(): UiStore {
     effectiveToggles,
     addPendingDelete: (key) => {
       pendingDeletedSessionKeys.add(key);
+      if (rawSnapshot) {
+        snapshot = applyPendingDeletes(rawSnapshot);
+      }
     },
     removePendingDelete: (key) => {
       pendingDeletedSessionKeys.delete(key);
+      if (rawSnapshot) {
+        snapshot = applyPendingDeletes(rawSnapshot);
+      }
     },
     applyPendingDeletes,
     getRequestedArchiveYears: () => Array.from(requestedArchiveYears),
@@ -142,14 +156,14 @@ export function createUiStore(): UiStore {
         const y = Number(anchorYear);
         if (Number.isFinite(y) && y > 0) needed.push(String(y - 1));
       }
-      let added = false;
+      let missing = false;
       for (const y of needed) {
-        if (available.has(y) && !loaded.has(y) && !requestedArchiveYears.has(y)) {
+        if (available.has(y) && !loaded.has(y)) {
           requestedArchiveYears.add(y);
-          added = true;
+          missing = true;
         }
       }
-      return added ? Array.from(requestedArchiveYears) : [];
+      return missing ? Array.from(requestedArchiveYears) : [];
     },
     unmarkArchiveYears: (years) => {
       for (const y of years) requestedArchiveYears.delete(y);
@@ -176,6 +190,14 @@ export function createUiStore(): UiStore {
         workTagConflictRule: prefs.workTagConflictRule || 'working_wins',
         nonWorkGanttStyle: prefs.nonWorkGanttStyle || 'stripes',
       };
+      const effectivePeriod =
+        prefs.activeTab === 'activity' || prefs.activeTab === 'habits'
+          ? prefs.selectedPeriod || 'today'
+          : prefs.activeTab;
+      const includeLiveBucket =
+        Boolean(snapshot.store.activeSession) &&
+        prefs.activeTab !== 'habits' &&
+        getRangeDays(effectivePeriod, anchorDay).current.includes(snapshot.dayContext.todayStr);
       const cacheKey = hashValue64([
         analyticsCacheRevision,
         prefs.activeTab,
@@ -187,7 +209,7 @@ export function createUiStore(): UiStore {
         workOpts,
         snapshot.config || DEFAULT_CONFIG,
         snapshot.dayContext.startOfNextDayDiffMs,
-        snapshot.store.activeSession ? Math.floor(nowMs / 15_000) : 0,
+        includeLiveBucket ? Math.floor(nowMs / 15_000) : 0,
         toggles,
       ]);
       const cached = analyticsCache.get(cacheKey);

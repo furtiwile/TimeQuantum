@@ -198,6 +198,29 @@ jobs:
             ${{ steps.meta.outputs.zip }}.sha256
             dist/bench-results.json
 
+      - name: Extract release notes from CHANGELOG.md
+        if: steps.check.outputs.should_release == 'true'
+        shell: bash
+        run: |
+          VERSION="${{ steps.check.outputs.version }}"
+          SHA256="${{ steps.meta.outputs.sha256 }}"
+          {
+            echo "Install in Super Productivity: **Settings → Plugins → Community → Install from file**"
+            echo ""
+            echo "**SHA-256:** \`${SHA256}\`"
+            if [ -f CHANGELOG.md ]; then
+              NOTES=$(awk -v ver="## v${VERSION}" '
+                $0 == ver { in_sec=1; next }
+                in_sec && /^## / { exit }
+                in_sec { print }
+              ' CHANGELOG.md)
+              if [ -n "$NOTES" ]; then
+                echo ""
+                echo "$NOTES"
+              fi
+            fi
+          } > /tmp/release-notes.md
+
       - name: Publish GitHub Release
         if: steps.check.outputs.should_release == 'true'
         uses: softprops/action-gh-release@v3
@@ -208,10 +231,7 @@ jobs:
             ${{ steps.meta.outputs.zip }}
             ${{ steps.meta.outputs.zip }}.sha256
             dist/bench-results.json
-          body: |
-            Install in Super Productivity: **Settings → Plugins → Community → Install from file**
-
-            **SHA-256:** `${{ steps.meta.outputs.sha256 }}`
+          body_path: /tmp/release-notes.md
           generate_release_notes: true
 
       - name: Move rolling alpha tag

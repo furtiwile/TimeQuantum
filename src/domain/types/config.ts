@@ -205,6 +205,7 @@ export const DEFAULT_PREFS: UiPreferences = {
 export type DeviceLayoutMode = 'auto' | 'desktop' | 'mobile';
 export type PowerPresetId = 'full' | 'balanced' | 'ultra' | 'custom';
 export type HeartbeatIntervalMinutes = 0 | 5 | 10 | 15 | 30;
+export type BackupReminderDays = 0 | 7 | 14 | 30;
 
 export interface DevicePowerPrefs {
   preset: PowerPresetId;
@@ -222,6 +223,7 @@ export interface DevicePowerPrefs {
   useDeviceChartOverrides: boolean;
   deviceChartToggles: Partial<VisualToggles>;
   deviceDefaultGroupBy: GroupByMode | 'inherit';
+  backupReminderDays: BackupReminderDays;
 }
 
 export interface RegisteredHooksState {

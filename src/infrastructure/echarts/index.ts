@@ -5,6 +5,7 @@ import {
   DEFAULT_RENDER_OPTIONS,
   echarts,
   readThemeFromCss,
+  serializeChartTheme,
 } from './chartCore';
 import { buildCalendarHeatmapOption } from './calendarCharts';
 import {
@@ -35,7 +36,7 @@ import {
   buildVelocityOption,
 } from './habitsAndTelemetryCharts';
 
-export { readThemeFromCss, type ChartRenderOptions };
+export { readThemeFromCss, serializeChartTheme, type ChartRenderOptions };
 
 export function createEChartsAdapter(
   getIdleHoverRefreshMs: () => number = () => 180_000,
@@ -48,10 +49,22 @@ export function createEChartsAdapter(
     buildOption: (data: T, theme: ChartTheme) => echarts.EChartsCoreOption,
     onClick?: (params: unknown, data: T) => void,
     onZrClick?: (instance: echarts.ECharts, data: T, offsetX: number, offsetY: number) => void,
-  ) => createManagedChart(el, data, theme, buildOption, getIdleHoverRefreshMs, getRenderOptions, onClick, onZrClick);
+    selectKey?: (data: T) => unknown,
+  ) =>
+    createManagedChart(
+      el,
+      data,
+      theme,
+      buildOption,
+      getIdleHoverRefreshMs,
+      getRenderOptions,
+      onClick,
+      onZrClick,
+      selectKey,
+    );
 
   return {
-    mountGantt: (el, data, theme, onSegmentClick) =>
+    mountGantt: (el, data, theme, onSegmentClick, onEmptySlotClick) =>
       mount(
         el,
         data,
@@ -59,8 +72,29 @@ export function createEChartsAdapter(
         buildGanttOption,
         onSegmentClick
           ? (params: unknown) => {
-              const seg = (params as { data?: { seg?: GanttSegment } })?.data?.seg;
-              if (seg) onSegmentClick(seg);
+              const p = params as { data?: { seg?: GanttSegment }; event?: { event?: MouseEvent } };
+              const seg = p?.data?.seg;
+              if (seg) onSegmentClick(seg, p?.event?.event);
+            }
+          : undefined,
+        onEmptySlotClick
+          ? (instance, curData, offsetX, offsetY) => {
+              if (!instance.containPixel('grid', [offsetX, offsetY])) return;
+              const pt = instance.convertFromPixel('grid', [offsetX, offsetY]);
+              if (!Array.isArray(pt)) return;
+              const clickedMin = Number(pt[0]);
+              const yIdx = Math.round(Number(pt[1]));
+              const rowIndex = curData.rows.length - 1 - yIdx;
+              if (
+                !Number.isInteger(rowIndex) ||
+                rowIndex < 0 ||
+                rowIndex >= curData.rows.length ||
+                !Number.isFinite(clickedMin)
+              ) {
+                return;
+              }
+              const dayKey = curData.rows[rowIndex];
+              if (dayKey) onEmptySlotClick(dayKey, clickedMin);
             }
           : undefined,
       ),
@@ -76,11 +110,37 @@ export function createEChartsAdapter(
     mountFatigueCurve: (el, data, theme) => mount(el, data, theme, buildFatigueCurveOption),
     mountFocusRatio: (el, data, theme) => mount(el, data, theme, buildFocusRatioOption),
     mountWorkdayDrift: (el, data, theme) => mount(el, data, theme, buildWorkdayDriftOption),
-    mountYearMonthlyBars: (el, data, theme) => mount(el, data, theme, buildYearMonthlyBarsOption),
+    mountYearMonthlyBars: (el, data, theme) =>
+      mount(
+        el,
+        data,
+        theme,
+        buildYearMonthlyBarsOption,
+        undefined,
+        undefined,
+        (d) => ({ year: d.year, months: d.months, monthTotalsMin: d.monthTotalsMin }),
+      ),
     mountYearCalendar: (el, data, theme) =>
-      mount(el, data, theme, (d, t) => buildCalendarHeatmapOption(d.year, d.calendarCells, d.maxDayMin, 16, true, t)),
+      mount(
+        el,
+        data,
+        theme,
+        (d, t) => buildCalendarHeatmapOption(d.year, d.calendarCells, d.maxDayMin, 16, true, t),
+        undefined,
+        undefined,
+        (d) => ({ year: d.year, calendarCells: d.calendarCells, maxDayMin: d.maxDayMin }),
+      ),
     mountWeeklyTrend: (el, data, theme) => mount(el, data, theme, buildWeeklyTrendOption),
-    mountBreakdownDonut: (el, data, theme) => mount(el, data, theme, buildBreakdownDonutOption),
+    mountBreakdownDonut: (el, data, theme) =>
+      mount(
+        el,
+        data,
+        theme,
+        buildBreakdownDonutOption,
+        undefined,
+        undefined,
+        (d) => ({ top6: d.items.slice(0, 6), count: d.items.length, totalMin: d.totalMin }),
+      ),
     mountHabits: (el, data, theme, onDayClick) =>
       mount(
         el,
@@ -103,10 +163,17 @@ export function createEChartsAdapter(
               const idx = Array.isArray(pt) ? Math.round(Number(pt[0])) : -1;
               if (!Number.isInteger(idx) || idx < 0 || idx >= curData.days.length) return;
               const dayKey = curData.days[idx];
-              const habit = curData.items[0];
+              const habit = curData.items.find((h) => h.isEnabled) ?? curData.items[0];
               if (habit && dayKey) onDayClick(habit, dayKey);
             }
           : undefined,
+        (d) => ({
+          period: d.period,
+          days: d.days,
+          items: d.items,
+          calendarCells: d.calendarCells,
+          maxDayValue: d.maxDayValue,
+        }),
       ),
     mountHabitsYear: (el, data, theme, onDayClick) =>
       mount(
@@ -127,12 +194,23 @@ export function createEChartsAdapter(
           ? (params: unknown, curData) => {
               const v = (params as { value?: [string, number] })?.value;
               const dayKey = Array.isArray(v) && typeof v[0] === 'string' ? v[0] : '';
-              const habit = curData.items[0];
+              const habit = curData.items.find((h) => h.isEnabled) ?? curData.items[0];
               if (habit && dayKey) onDayClick(habit, dayKey);
             }
           : undefined,
+        undefined,
+        (d) => ({ days0: d.days[0], calendarCells: d.calendarCells, maxDayValue: d.maxDayValue }),
       ),
-    mountHabitsTrend: (el, data, theme) => mount(el, data, theme, buildHabitsTrendOption),
+    mountHabitsTrend: (el, data, theme) =>
+      mount(
+        el,
+        data,
+        theme,
+        buildHabitsTrendOption,
+        undefined,
+        undefined,
+        (d) => ({ trendBuckets: d.trendBuckets, trendKind: d.trendKind }),
+      ),
     mountVelocity: (el, data, theme) => mount(el, data, theme, buildVelocityOption),
     mountTagTrend: (el, data, theme) => mount(el, data, theme, buildTagTrendOption),
     mountReschedule: (el, data, theme) => mount(el, data, theme, buildRescheduleOption),

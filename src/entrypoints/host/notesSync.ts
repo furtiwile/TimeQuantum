@@ -11,7 +11,8 @@ import { readLocalMeta, writeLocalMeta } from '../../infrastructure/syncedStorag
 import {
   combinedOwnNotes,
   HostRuntime,
-  invalidateMergedStore,
+  invalidateOwnNotesCache,
+  invalidateOwnStore,
   notesRollupMetaKey,
   ownNotesArchiveKey,
   ownNotesRecentKey,
@@ -31,6 +32,7 @@ export async function ensureNotesLoaded(rt: HostRuntime): Promise<void> {
     ]);
     rt.ownArchiveNotes = decompressNotesMap(rawArchiveNotes);
     rt.ownRecentNotes = decompressNotesMap(rawRecentNotes);
+    invalidateOwnNotesCache(rt);
     rt.lastPersistedArchivePayload = rawArchiveNotes || '';
     rt.lastPersistedRecentPayload = rawRecentNotes || '';
     rt.lastNotesRollupDay = storedRollupDay;
@@ -46,7 +48,7 @@ export function enqueuePersistRecentNotes(rt: HostRuntime): Promise<boolean> {
   if (!rt.deviceId) return Promise.resolve(true);
   const payload = serializeNotesPlain(rt.ownRecentNotes);
   if (payload === rt.lastPersistedRecentPayload) return Promise.resolve(true);
-  invalidateMergedStore(rt);
+  invalidateOwnStore(rt);
   const key = ownNotesRecentKey(rt);
   return new Promise<boolean>((resolve) => {
     let ok = true;
@@ -67,7 +69,7 @@ export function enqueuePersistArchiveNotes(rt: HostRuntime): Promise<boolean> {
   if (!rt.deviceId) return Promise.resolve(true);
   const payload = compressNotesMap(rt.ownArchiveNotes);
   if (payload === rt.lastPersistedArchivePayload) return Promise.resolve(true);
-  invalidateMergedStore(rt);
+  invalidateOwnStore(rt);
   const key = ownNotesArchiveKey(rt);
   return new Promise<boolean>((resolve) => {
     let ok = true;
@@ -101,6 +103,7 @@ export async function runNotesRollup(rt: HostRuntime, force = false): Promise<bo
   );
   rt.ownRecentNotes = partitioned.recent;
   rt.ownArchiveNotes = partitioned.archive;
+  invalidateOwnNotesCache(rt);
   const [recentOk, archiveOk] = await Promise.all([
     enqueuePersistRecentNotes(rt),
     enqueuePersistArchiveNotes(rt),
@@ -118,7 +121,7 @@ export async function syncNotesAndParentsSnapshot(
   syncNotes = true,
   prefetchedAllTasks?: TaskSnapshot,
   prefetchedUsedIds?: ReadonlySet<string>,
-): Promise<{ blobChanged: boolean; notesChanged: boolean }> {
+): Promise<{ blobChanged: boolean; notesChanged: boolean; archiveNotesChanged: boolean }> {
   try {
     if (syncNotes) await ensureNotesLoaded(rt);
     let allTasks: TaskSnapshot;
@@ -135,8 +138,10 @@ export async function syncNotesAndParentsSnapshot(
     }
     const taskById = new Map(allTasks.map((t) => [t.id, t]));
     const usedIds = prefetchedUsedIds ?? collectUsedTaskIds(rt.ownBlob);
+    const nowSec = Math.floor(Date.now() / 1000);
     let blobChanged = false;
     let notesChanged = false;
+    let archiveNotesChanged = false;
 
     const incomingNotes: Record<string, string> = {};
     for (const t of allTasks) {
@@ -153,10 +158,31 @@ export async function syncNotesAndParentsSnapshot(
           blobChanged = true;
         }
       }
+      if (t.repeatCfgId && rt.ownBlob.taskRepeatCfgIds?.[t.id] !== t.repeatCfgId) {
+        if (!rt.ownBlob.taskRepeatCfgIds) rt.ownBlob.taskRepeatCfgIds = {};
+        rt.ownBlob.taskRepeatCfgIds[t.id] = t.repeatCfgId;
+        blobChanged = true;
+      }
       if (syncNotes) {
         const note = (t as { notes?: string }).notes;
         if (typeof note === 'string' && note.length > 0) {
           incomingNotes[t.id] = note;
+        } else if (!t.id.startsWith('manual_')) {
+          const hasRecent = t.id in rt.ownRecentNotes;
+          const hasArchive = t.id in rt.ownArchiveNotes;
+          if (hasRecent || hasArchive) {
+            if (hasRecent) {
+              delete rt.ownRecentNotes[t.id];
+              notesChanged = true;
+            }
+            if (hasArchive) {
+              delete rt.ownArchiveNotes[t.id];
+              archiveNotesChanged = true;
+            }
+            if (!rt.ownBlob.noteUpdatedAt) rt.ownBlob.noteUpdatedAt = {};
+            rt.ownBlob.noteUpdatedAt[t.id] = nowSec;
+            blobChanged = true;
+          }
         }
       }
     }
@@ -166,14 +192,24 @@ export async function syncNotesAndParentsSnapshot(
         const currentText = rt.ownRecentNotes[id] ?? rt.ownArchiveNotes[id];
         if (currentText !== text) {
           rt.ownRecentNotes[id] = text;
+          if (id in rt.ownArchiveNotes) {
+            delete rt.ownArchiveNotes[id];
+            archiveNotesChanged = true;
+          }
+          if (!rt.ownBlob.noteUpdatedAt) rt.ownBlob.noteUpdatedAt = {};
+          rt.ownBlob.noteUpdatedAt[id] = nowSec;
+          blobChanged = true;
           notesChanged = true;
         }
+      }
+      if (notesChanged || archiveNotesChanged) {
+        invalidateOwnNotesCache(rt);
       }
     }
 
     if (blobChanged) rt.ownBlob.updatedAt = Date.now();
-    return { blobChanged, notesChanged };
+    return { blobChanged, notesChanged, archiveNotesChanged };
   } catch {
-    return { blobChanged: false, notesChanged: false };
+    return { blobChanged: false, notesChanged: false, archiveNotesChanged: false };
   }
 }

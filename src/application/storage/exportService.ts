@@ -1,6 +1,8 @@
+import { gunzipSync, gzipSync, strFromU8, strToU8 } from 'fflate';
 import {
   BackupPayload,
   DeviceSessionBucket,
+  HabitRecord,
   PendingRecurringEntry,
   SESSION_IDX,
   SESSION_KIND,
@@ -11,6 +13,8 @@ import {
   normalizePrefs,
   sanitizeCompletionTuples,
   sanitizeHabitsMap,
+  sanitizeNestedNumberMap,
+  sanitizeNumberMap,
   sanitizeRecurringEventTuples,
   sanitizeRescheduleTuples,
   sanitizeStringArray,
@@ -22,6 +26,18 @@ import { formatDayKey, formatIsoLocalTimestamp } from '../../domain/time';
 
 export function serializeBackupJson(payload: BackupPayload): string {
   return JSON.stringify(payload, null, 2);
+}
+
+/** Compresses a BackupPayload into a standard `.json.gz` Uint8Array. */
+export function compressBackupGzip(payload: BackupPayload): Uint8Array {
+  return gzipSync(strToU8(serializeBackupJson(payload)), { level: 9 });
+}
+
+/** Parses either a gzip-compressed `.json.gz` or plain `.json` backup file from raw bytes. */
+export function parseBackupFileBytes(bytes: Uint8Array): BackupPayload {
+  const isGzip = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+  const text = isGzip ? strFromU8(gunzipSync(bytes)) : strFromU8(bytes);
+  return parseBackupJson(text);
 }
 
 export function parseBackupJson(raw: string): BackupPayload {
@@ -89,10 +105,17 @@ export function parseBackupJson(raw: string): BackupPayload {
     }
   }
 
+  const taskRepeatCfgIds = sanitizeStringMap(parsed.taskRepeatCfgIds);
+  const noteUpdatedAt = sanitizeNumberMap(parsed.noteUpdatedAt);
+  const habitEditUpdatedAt = sanitizeNestedNumberMap(parsed.habitEditUpdatedAt);
+
   return {
     schema: 1,
     exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : new Date().toISOString(),
     pluginVersion: typeof parsed.pluginVersion === 'string' ? parsed.pluginVersion : 'unknown',
+    ...(typeof parsed.integrityHash === 'string' && parsed.integrityHash.length > 0
+      ? { integrityHash: parsed.integrityHash }
+      : {}),
     sessions: parsed.sessions.filter(isValidSessionTuple),
     summaries: sanitizeSummariesMap(parsed.summaries),
     ...(parsed.summariesByDevice && typeof parsed.summariesByDevice === 'object' && !Array.isArray(parsed.summariesByDevice)
@@ -104,6 +127,7 @@ export function parseBackupJson(raw: string): BackupPayload {
     taskParents: sanitizeStringMap(parsed.taskParents),
     taskTags,
     tagTitles: sanitizeStringMap(parsed.tagTitles),
+    ...(Object.keys(taskRepeatCfgIds).length > 0 ? { taskRepeatCfgIds } : {}),
     dailyGoals,
     completions,
     reschedules,
@@ -113,14 +137,17 @@ export function parseBackupJson(raw: string): BackupPayload {
     planSnapshots,
     deviceBuckets,
     taskNotes: sanitizeStringMap(parsed.taskNotes),
+    ...(Object.keys(noteUpdatedAt).length > 0 ? { noteUpdatedAt } : {}),
     habits: sanitizeHabitsMap(parsed.habits),
+    ...(Object.keys(habitEditUpdatedAt).length > 0 ? { habitEditUpdatedAt } : {}),
     deletedHabitIds: sanitizeStringArray(parsed.deletedHabitIds),
     deletedSessionKeys: sanitizeStringArray(parsed.deletedSessionKeys),
   };
 }
 
 function escapeCsvCell(value: string): string {
-  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  const neutralized = /^[=+\-@]/.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(neutralized) ? `"${neutralized.replace(/"/g, '""')}"` : neutralized;
 }
 
 export function buildSessionsCsv(
@@ -159,5 +186,22 @@ export function buildSessionsCsv(
     rows.push(cells.map(escapeCsvCell).join(','));
   }
 
+  return rows.join('\n');
+}
+
+export function buildHabitsCsv(habits: Record<string, HabitRecord>): string {
+  const header = ['date', 'habit_id', 'habit', 'type', 'value'];
+  const entries: Array<[string, string, string, string, string]> = [];
+  for (const h of Object.values(habits)) {
+    for (const [dayKey, value] of Object.entries(h.countOnDay || {})) {
+      if (!Number.isFinite(value) || value === 0) continue;
+      entries.push([dayKey, h.id, h.title || h.id, h.type || 'ClickCounter', String(value)]);
+    }
+  }
+  entries.sort((a, b) => (a[0] !== b[0] ? (a[0] < b[0] ? -1 : 1) : a[2].localeCompare(b[2])));
+  const rows: string[] = [header.join(',')];
+  for (const cells of entries) {
+    rows.push(cells.map(escapeCsvCell).join(','));
+  }
   return rows.join('\n');
 }

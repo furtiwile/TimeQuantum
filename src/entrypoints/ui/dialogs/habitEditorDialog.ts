@@ -1,9 +1,10 @@
 import type { HostMessage, HostSnapshot } from '../../../domain/types';
-import type { HabitAnalyticsItem } from '../../../domain/interfaces';
+import type { HabitAnalyticsItem, SpDataInput } from '../../../domain/interfaces';
 import { $ } from '../core/dom';
 import { createDialogDateField, DialogDateField } from '../components/datePicker';
 
 let habitDateField: DialogDateField | null = null;
+let habitCancelWired = false;
 
 function getHabitDateField(): DialogDateField {
   if (!habitDateField) {
@@ -14,6 +15,7 @@ function getHabitDateField(): DialogDateField {
 
 export interface HabitEditorOptions {
   snapshot: HostSnapshot;
+  spData?: SpDataInput | null;
   habit: HabitAnalyticsItem;
   defaultDayKey: string;
   onSave: (msg: HostMessage, successMsg: string) => void;
@@ -27,6 +29,16 @@ export function openHabitEditorDialog(opts: HabitEditorOptions): void {
   const dateField = getHabitDateField();
   dateField.close();
 
+  if (!habitCancelWired) {
+    habitCancelWired = true;
+    dialog.addEventListener('cancel', (e) => {
+      if (dateField.isOpen()) {
+        e.preventDefault();
+        dateField.close();
+      }
+    });
+  }
+
   const isStopwatch = opts.habit.isStopwatch;
   $('tiHabitEditHeading').textContent = `Edit Habit: ${opts.habit.title}`;
   titleInput.value = opts.habit.title;
@@ -34,7 +46,14 @@ export function openHabitEditorDialog(opts: HabitEditorOptions): void {
   valueLabel.textContent = isStopwatch ? 'Minutes on selected date' : 'Count on selected date';
 
   const loadValueForDate = () => {
-    const raw = opts.snapshot.store.habits?.[opts.habit.id]?.countOnDay?.[dateField.getDayKey()] || 0;
+    const dk = dateField.getDayKey();
+    const storeCount = opts.snapshot.store.habits?.[opts.habit.id]?.countOnDay?.[dk] || 0;
+    const spCount = opts.spData?.simpleCounters?.[opts.habit.id]?.countOnDay?.[dk] || 0;
+    const editUpdatedMap = (
+      opts.snapshot.store as { habitEditUpdatedAt?: Record<string, Record<string, number>> }
+    ).habitEditUpdatedAt;
+    const hasExplicitEdit = Boolean(editUpdatedMap?.[opts.habit.id]?.[dk]);
+    const raw = hasExplicitEdit ? storeCount : Math.max(storeCount, spCount);
     valueInput.value = String(isStopwatch ? Math.round(raw / 60000) : raw);
   };
   loadValueForDate();

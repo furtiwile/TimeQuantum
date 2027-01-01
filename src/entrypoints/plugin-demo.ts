@@ -1,8 +1,13 @@
 import type { PluginAPI as PluginAPIType } from '@super-productivity/plugin-api';
-import type { DevicePowerPrefs, HostMessage, HostSnapshot } from '../domain/types';
-import { createPowerPreset, normalizeDevicePowerPrefs, normalizePrefs } from '../domain/config';
+import type { DevicePowerPrefs, HostMessage, HostSnapshot, LocalBackupReceipt } from '../domain/types';
+import { createPowerPreset, normalizeDevicePowerPrefs, normalizePrefs, sessionKey } from '../domain/config';
 import { formatDayKey } from '../domain/time';
-import { buildBackupPayload } from '../application/storage/backupService';
+import {
+  buildBackupPayload,
+  computeStoreBackupHash,
+  summarizeBackupPreview,
+  verifyBackupIntegrity,
+} from '../application/storage/backupService';
 import {
   HabitBlobTarget,
   deleteDisabledHabitsFromBlob,
@@ -11,6 +16,7 @@ import {
 } from '../application/storage/habitStore';
 import { buildDemoDataset } from '../application/demo/demoData';
 import { estimateNotesStorage } from '../application/storage/compression';
+import { insertSessionSorted } from '../application/tracking/sessionLogger';
 import {
   SessionBlobTarget,
   applyHabitEditToBlob,
@@ -30,6 +36,8 @@ const initialDemoHabits = Object.fromEntries(
 );
 const isMobile = detectMobileRuntime();
 let demoPowerPrefs: DevicePowerPrefs = createPowerPreset(isMobile ? 'balanced' : 'full', isMobile);
+let demoLastBackupReceipt: LocalBackupReceipt | null = null;
+let demoBackupHistory: LocalBackupReceipt[] = [];
 const demoRegisteredHooks = { actionHook: true, taskEventHooks: true };
 let snackShown = false;
 
@@ -51,7 +59,32 @@ function toSessionTarget(): SessionBlobTarget {
   };
 }
 
+function syncDemoDeviceBucketsAfterMutation(prevKeys: Set<string>, nextSessions: typeof dataset.store.sessions): void {
+  const nextKeys = new Set(nextSessions.map(sessionKey));
+  const removedKeys = new Set<string>();
+  for (const k of prevKeys) {
+    if (!nextKeys.has(k)) removedKeys.add(k);
+  }
+  const addedTuples = nextSessions.filter((s) => !prevKeys.has(sessionKey(s)));
+  for (const bucket of dataset.store.deviceBuckets) {
+    if (removedKeys.size > 0) {
+      bucket.sessions = bucket.sessions.filter((s) => !removedKeys.has(sessionKey(s)));
+    }
+    if (bucket.deviceId === dataset.store.ownDeviceId) {
+      for (const tuple of addedTuples) insertSessionSorted(bucket.sessions, tuple);
+    }
+  }
+}
+
 function currentSnapshot(): HostSnapshot {
+  const currentDataHash = computeStoreBackupHash(dataset.store);
+  const currentSessionCount = dataset.store.sessions.length;
+  const currentNoteCount = Object.keys(dataset.store.taskNotes || {}).length;
+  const currentHabitCount = Object.keys(dataset.store.habits || {}).length;
+  const last = demoLastBackupReceipt;
+  const hasChanges = !last || last.dataHash !== currentDataHash;
+  const daysSince = last ? Math.max(0, Math.floor((Date.now() - last.exportedAtMs) / 86_400_000)) : null;
+  const reminderDays = demoPowerPrefs.backupReminderDays ?? 30;
   return {
     config: dataset.config,
     prefs: dataset.prefs,
@@ -59,6 +92,22 @@ function currentSnapshot(): HostSnapshot {
     registeredHooks: { ...demoRegisteredHooks },
     dayContext: { todayStr, startOfNextDayDiffMs: 0 },
     store: dataset.store,
+    backupStatus: {
+      lastReceipt: last,
+      history: demoBackupHistory,
+      currentDataHash,
+      currentSessionCount,
+      currentNoteCount,
+      currentHabitCount,
+      deltaSessions: last ? currentSessionCount - last.sessionCount : currentSessionCount,
+      deltaNotes: last ? currentNoteCount - last.noteCount : currentNoteCount,
+      deltaHabits: last ? currentHabitCount - last.habitCount : currentHabitCount,
+      hasChangesSinceBackup: hasChanges,
+      daysSinceLastBackup: daysSince,
+      reminderDays,
+      isOverdue: reminderDays > 0 && hasChanges && (daysSince === null || daysSince >= reminderDays),
+      lastAutoBackupMonth: null,
+    },
   };
 }
 
@@ -101,7 +150,19 @@ if (typeof PluginAPI.onMessage === 'function') {
         return { ok: true, snapshot: currentSnapshot() };
 
       case 'exportBackup':
-        return buildBackupPayload(dataset.store, Date.now());
+        return buildBackupPayload(dataset.store, Date.now(), dataset.prefs, msg.options, dataset.store.ownDeviceId, 0);
+
+      case 'recordLocalBackup':
+        demoBackupHistory = [msg.receipt, ...demoBackupHistory].slice(0, 5);
+        if (msg.receipt.scope === 'full') demoLastBackupReceipt = msg.receipt;
+        return { ok: true, snapshot: currentSnapshot() };
+
+      case 'verifyBackup':
+        return {
+          ok: true,
+          preview: summarizeBackupPreview(msg.payload, dataset.store.sessions, 0),
+          integrity: verifyBackupIntegrity(msg.payload),
+        };
 
       case 'importBackup':
         return { ok: true, addedSessions: 0, snapshot: currentSnapshot() };
@@ -137,6 +198,7 @@ if (typeof PluginAPI.onMessage === 'function') {
       }
 
       case 'upsertSession': {
+        const prevKeys = new Set(dataset.store.sessions.map(sessionKey));
         const target = toSessionTarget();
         upsertManualSession(target, {
           originalKey: msg.originalKey,
@@ -150,6 +212,7 @@ if (typeof PluginAPI.onMessage === 'function') {
         });
         dataset.store.sessions = target.sessions;
         dataset.store.deletedSessionKeys = target.deletedSessionKeys || [];
+        syncDemoDeviceBucketsAfterMutation(prevKeys, target.sessions);
         if (msg.taskId && typeof msg.note === 'string') {
           if (msg.note.length > 0) dataset.store.taskNotes[msg.taskId] = msg.note;
           else delete dataset.store.taskNotes[msg.taskId];
@@ -158,26 +221,38 @@ if (typeof PluginAPI.onMessage === 'function') {
       }
 
       case 'deleteSession': {
+        const prevKeys = new Set(dataset.store.sessions.map(sessionKey));
         const target = toSessionTarget();
         deleteSessionFromBlob(target, msg.key);
         dataset.store.sessions = target.sessions;
         dataset.store.deletedSessionKeys = target.deletedSessionKeys || [];
+        syncDemoDeviceBucketsAfterMutation(prevKeys, target.sessions);
         return { ok: true, snapshot: currentSnapshot() };
       }
 
       case 'splitSession': {
+        const prevKeys = new Set(dataset.store.sessions.map(sessionKey));
         const target = toSessionTarget();
-        const ok = splitSessionInBlob(target, msg.key, msg.splitAtSec, msg.gapSec ?? 0);
+        const ok = splitSessionInBlob(target, msg.key, msg.splitAtSec, msg.gapSec ?? 0, undefined, {
+          taskTitles: dataset.store.taskTitles,
+          projectTitles: dataset.store.projectTitles,
+        });
         dataset.store.sessions = target.sessions;
         dataset.store.deletedSessionKeys = target.deletedSessionKeys || [];
+        if (ok) syncDemoDeviceBucketsAfterMutation(prevKeys, target.sessions);
         return { ok, snapshot: currentSnapshot() };
       }
 
       case 'mergeSessions': {
+        const prevKeys = new Set(dataset.store.sessions.map(sessionKey));
         const target = toSessionTarget();
-        const ok = mergeSessionsInBlob(target, msg.keyA, msg.keyB);
+        const ok = mergeSessionsInBlob(target, msg.keyA, msg.keyB, undefined, {
+          taskTitles: dataset.store.taskTitles,
+          projectTitles: dataset.store.projectTitles,
+        });
         dataset.store.sessions = target.sessions;
         dataset.store.deletedSessionKeys = target.deletedSessionKeys || [];
+        if (ok) syncDemoDeviceBucketsAfterMutation(prevKeys, target.sessions);
         return { ok, snapshot: currentSnapshot() };
       }
 

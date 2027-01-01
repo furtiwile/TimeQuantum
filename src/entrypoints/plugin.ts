@@ -78,6 +78,9 @@ async function init(): Promise<void> {
         await writeLocalMeta(PluginAPI, STORAGE_KEYS.ACTIVE_CHECKPOINT_KEY, '');
       }
     }
+  } else if (rt.powerPrefs.enableActionHook || rt.powerPrefs.enableTaskEventHooks) {
+    const tasks = await PluginAPI.getTasks().catch(() => []);
+    seedKnownTaskDueDays(rt, tasks);
   }
 
   registerActionHookIfNeeded(rt);

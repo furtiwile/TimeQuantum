@@ -67,6 +67,17 @@ export function hashValue64(value: unknown): string {
         mixByte(6);
         mixByte(len);
         for (let i = 0; i < len; i++) visit(v[i]);
+      } else if (v instanceof Set) {
+        mixByte(12);
+        mixByte(v.size);
+        for (const item of v) visit(item);
+      } else if (v instanceof Map) {
+        mixByte(13);
+        mixByte(v.size);
+        for (const [k, val] of v) {
+          visit(k);
+          visit(val);
+        }
       } else if (t === 'object') {
         mixByte(7);
         const obj = v as Record<string, unknown>;
@@ -76,6 +87,7 @@ export function hashValue64(value: unknown): string {
             visit(obj[k]);
           }
         }
+        mixByte(8);
       }
     }
   };

@@ -24,17 +24,6 @@
 .ti-table-scroll {
   overflow-x: auto;
 }
-.ti-log-date-month {
-  font-size: 0.72rem;
-  font-weight: var(--font-weight-semibold, 600);
-  color: var(--color-success, #10b981);
-  line-height: 1.1;
-}
-.ti-log-date-day {
-  font-size: 0.92rem;
-  font-weight: var(--font-weight-semibold, 600);
-  line-height: 1.2;
-}
 .ti-log-time {
   white-space: nowrap;
   color: var(--text-color-muted, #94a3b8);
@@ -100,25 +89,6 @@ dialog.ti-notes-dialog {
   font-size: var(--font-size-sm, 0.875rem);
   line-height: 1.5;
 }
-.ti-gap-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.ti-gap-pill {
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25));
-  background: var(--bg, rgba(128, 128, 128, 0.06));
-  font-size: 0.78rem;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-.ti-gap-pill[aria-pressed='true'] {
-  background: var(--c-primary, #3b82f6);
-  color: var(--c-contrast, #ffffff);
-  border-color: var(--c-primary, #3b82f6);
-}
 .ti-row-actions {
   white-space: nowrap;
   text-align: right !important;
@@ -142,8 +112,20 @@ dialog.ti-dialog {
   overflow: visible;
   overscroll-behavior: contain;
 }
-#tiCustomizeDialog > form {
-  padding: 24px 28px;
+dialog.ti-dialog:not(.ti-settings-dialog) {
+  max-height: min(92vh, calc(100dvh - 24px));
+  overflow-y: auto;
+}
+.ti-field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ti-field-label-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .ti-date-field {
   position: relative;

@@ -60,12 +60,13 @@ export function insertSessionSorted(sessions: SessionTuple[], tuple: SessionTupl
   sessions.splice(lo, 0, tuple);
 }
 
-/** Closes the running session, clamping discarded idle time against total `task.timeSpent`. */
+/** Closes the running session, clamping discarded idle time against total `task.timeSpent` unless crash-recovering. */
 export function closeActiveSession(
   blob: DeviceBlob,
   endMs: number,
   closedTask: MinimalTaskRef | null,
   config: PluginConfig,
+  isCrashRecovery = false,
 ): SessionTuple[] {
   const active = blob.activeSession;
   if (!active) return [];
@@ -78,6 +79,7 @@ export function closeActiveSession(
   let idleDiscardedSec = 0;
 
   if (
+    !isCrashRecovery &&
     closedTask &&
     closedTask.id === active.taskId &&
     typeof closedTask.timeSpent === 'number' &&
@@ -189,7 +191,11 @@ export function handleCurrentTaskChange(
       blob.activeSession.lastHeartbeatMs = nowMs;
       return { dirty, emitted };
     }
-    emitted.push(...closeActiveSession(blob, nowMs, previous, ctx.config));
+    const closed = closeActiveSession(blob, nowMs, previous, ctx.config);
+    if (closed.some((t) => t[4] === SESSION_KIND.IDLE_DISCARDED)) {
+      loggerState.activeBreak = null;
+    }
+    emitted.push(...closed);
     dirty = true;
   }
 
@@ -217,6 +223,9 @@ export function handleWatchedAction(
     lower.includes('pause pomodoro') ||
     lower.includes('trigger idle')
   ) {
+    if (lower.includes('trigger idle') && blob.activeSession) {
+      return { dirty: false };
+    }
     if (!loggerState.activeBreak) loggerState.activeBreak = { startMs: nowMs };
     return { dirty: false };
   }
@@ -241,13 +250,13 @@ export function recoverOrphanedSession(
   const active = blob.activeSession;
   if (!active) return false;
   const endMs = Math.max(active.startMs, active.lastHeartbeatMs || active.startMs);
-  closeActiveSession(blob, endMs, currentTasksById[active.taskId] || null, config);
+  closeActiveSession(blob, endMs, currentTasksById[active.taskId] || null, config, true);
   return true;
 }
 
-export function touchHeartbeat(blob: DeviceBlob, nowMs: number): boolean {
+export function touchHeartbeat(blob: DeviceBlob, nowMs: number, bumpUpdatedAt = true): boolean {
   if (!blob.activeSession) return false;
   blob.activeSession.lastHeartbeatMs = nowMs;
-  blob.updatedAt = nowMs;
+  if (bumpUpdatedAt) blob.updatedAt = nowMs;
   return true;
 }

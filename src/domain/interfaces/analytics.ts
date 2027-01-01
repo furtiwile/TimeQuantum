@@ -42,6 +42,10 @@ export interface GanttSegment {
   rowIndex: number;
   startMin: number;
   endMin: number;
+  startSec: number;
+  endSec: number;
+  rawDurationSec: number;
+  sessionKey: string;
   durationSec: number;
   kind: 'work' | 'break' | 'idle' | 'live';
   label: string;
@@ -49,6 +53,7 @@ export interface GanttSegment {
   hasNotes?: boolean;
   isNonWork?: boolean;
   projectId: string;
+  projectName?: string;
   color: string;
   taskId: string;
 }
@@ -245,6 +250,8 @@ export interface PeriodComparisonData {
   totalDays: number;
   onlyActiveDaysUsed: boolean;
   minActiveDayMinutes: number;
+  isPaced?: boolean;
+  pacedDays?: number;
 }
 
 export interface WorkdaySpanData {
@@ -319,4 +326,5 @@ export interface DerivedBreak {
   durationSec: number;
   dayKey: string;
   explicit: boolean;
+  sessionKey?: string;
 }

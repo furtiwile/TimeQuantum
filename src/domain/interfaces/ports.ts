@@ -13,7 +13,7 @@ export interface SecretStorePort {
 }
 
 export interface FileDownloadPort {
-  download(filename: string, content: string, mimeType: string): Promise<void>;
+  download(filename: string, content: string | Uint8Array, mimeType: string): Promise<void>;
 }
 
 export interface LoggerPort {

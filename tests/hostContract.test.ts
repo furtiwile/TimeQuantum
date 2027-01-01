@@ -234,20 +234,20 @@ test('PERSISTED_DATA_CHANGED suppresses self-persists and buildHostSnapshot resp
   const rt = createHostRuntime(api, silentLogger);
   rt.deviceId = 'dev1';
   rt.initialized = true;
-  rt.mergedStoreDirty = false;
+  rt.remoteStoreDirty = false;
   registerCoreHooks(rt);
 
   const onChanged = listeners.get('PERSISTED_DATA_CHANGED')![0];
   await runSelfPersist(rt, async () => {
     await onChanged({});
-    assert.equal(rt.mergedStoreDirty, false);
+    assert.equal(rt.remoteStoreDirty, false);
     assert.equal(prefsLoads, 0);
   });
   assert.equal(rt.pendingSelfPersists, 0);
 
   // Outside self-persist, invalidates & reloads prefs
   await onChanged({});
-  assert.equal(rt.mergedStoreDirty, true);
+  assert.equal(rt.remoteStoreDirty, true);
   assert.equal(prefsLoads, 1);
 
   // Foreground buildHostSnapshot cooldown skips redundant runMaintenance within 10s

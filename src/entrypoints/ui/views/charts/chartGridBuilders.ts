@@ -1,6 +1,6 @@
 import type { AnalyticsResult, ChartAdapter, ChartHandle, ChartTheme, GanttSegment } from '../../../../domain/interfaces';
 import type { GroupByMode, HostSnapshot, VisualToggles } from '../../../../domain/types';
-import { el } from '../../core/dom';
+import { el, iconEl } from '../../core/dom';
 import { HabitsViewActions, renderHabitsCard } from '../habitsView';
 import { fillFocusRatioList, renderBreakdownCard } from './breakdownCard';
 import {
@@ -32,6 +32,7 @@ function makeChartCard(
   badge?: string,
   subtitle?: string,
   metaKey?: string,
+  extraHeadAction?: HTMLElement,
 ): HTMLElement {
   const card = el('div', `card ${spanCls}`);
   const head = el('div', 'ti-card-head');
@@ -46,11 +47,18 @@ function makeChartCard(
     titleGroup.append(subEl);
   }
   head.append(titleGroup);
-  if (badge || metaKey) {
-    const badgeEl = el('span', 'chip text-sm', badge || '');
-    if (metaKey) badgeEl.dataset.cardBadge = metaKey;
-    if (!badge) badgeEl.classList.add('hidden');
-    head.append(badgeEl);
+  if (badge || metaKey || extraHeadAction) {
+    const badgeEl = badge || metaKey ? el('span', 'chip text-sm', badge || '') : null;
+    if (badgeEl && metaKey) badgeEl.dataset.cardBadge = metaKey;
+    if (badgeEl && !badge) badgeEl.classList.add('hidden');
+    if (extraHeadAction) {
+      const actions = el('div', 'ti-card-head-actions');
+      if (badgeEl) actions.append(badgeEl);
+      actions.append(extraHeadAction);
+      head.append(actions);
+    } else if (badgeEl) {
+      head.append(badgeEl);
+    }
   }
   const box = el('div', `ti-chart-box ${boxCls}`);
   card.append(head, box);
@@ -68,7 +76,9 @@ export function renderChartGrid(
   chartAdapter: ChartAdapter,
   mountedChartMap: Map<string, ChartHandle<any>>,
   habitActions: HabitsViewActions,
-  onGanttSegmentClick: (seg: GanttSegment) => void,
+  onGanttSegmentClick: (seg: GanttSegment, nativeEvent?: MouseEvent) => void,
+  onGanttEmptySlotClick: ((dayKey: string, clickedMin: number) => void) | undefined,
+  onAddActivityEntry: (() => void) | undefined,
   onChangeGroupBy: (mode: GroupByMode) => void,
 ): void {
   const frag = document.createDocumentFragment();
@@ -77,6 +87,13 @@ export function renderChartGrid(
 
   if (toggles.showChartGantt) {
     const meta = getGanttMeta(snapshot, res);
+    let addBtn: HTMLButtonElement | undefined;
+    if (onAddActivityEntry) {
+      addBtn = el('button', 'ti-pill-btn ti-gantt-add-btn');
+      addBtn.type = 'button';
+      addBtn.append(iconEl('add'), document.createTextNode('Add Entry'));
+      addBtn.addEventListener('click', () => onAddActivityEntry());
+    }
     const box = makeChartCard(
       frag,
       meta.title || '7-Day Timeline (Gantt)',
@@ -85,6 +102,7 @@ export function renderChartGrid(
       meta.badge || undefined,
       meta.subtitle || undefined,
       'gantt',
+      addBtn,
     );
     if (res.charts.gantt.segments.length === 0) {
       const note = res.hasDailyOnlyDays
@@ -94,7 +112,12 @@ export function renderChartGrid(
       box.style.height = 'auto';
       box.style.minHeight = '64px';
     } else {
-      queueMount(() => mountedChartMap.set('gantt', chartAdapter.mountGantt(box, res.charts.gantt, theme, onGanttSegmentClick)));
+      queueMount(() =>
+        mountedChartMap.set(
+          'gantt',
+          chartAdapter.mountGantt(box, res.charts.gantt, theme, onGanttSegmentClick, onGanttEmptySlotClick),
+        ),
+      );
     }
   }
 

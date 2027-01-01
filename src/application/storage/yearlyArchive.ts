@@ -18,7 +18,7 @@ import {
   sanitizeStringMap,
 } from '../../domain/config';
 import { formatMonthKey, subtractMonths } from '../../domain/time';
-import { compressJsonPayload, decompressJsonPayload } from './compression';
+import { compressJsonPayload, decompressJsonPayload, mergeTaskNotes } from './compression';
 import { deduplicateSessions, monthCutoffUpperBoundSec } from './retentionService';
 import {
   mergeCompletionTuples,
@@ -80,6 +80,8 @@ export function parseYearlyArchive(
   const completions = sanitizeCompletionTuples(parsed.completions);
   const reschedules = sanitizeRescheduleTuples(parsed.reschedules);
   const recurringEvents = sanitizeRecurringEventTuples(parsed.recurringEvents);
+  const taskNotes = sanitizeStringMap(parsed.taskNotes);
+  const taskRepeatCfgIds = sanitizeStringMap(parsed.taskRepeatCfgIds);
   return {
     schema: 1,
     deviceId: typeof parsed.deviceId === 'string' && parsed.deviceId ? parsed.deviceId : fallbackDeviceId,
@@ -91,6 +93,8 @@ export function parseYearlyArchive(
     taskParents: sanitizeStringMap(parsed.taskParents),
     taskTags: sanitizeStringArrayMap(parsed.taskTags),
     tagTitles: sanitizeStringMap(parsed.tagTitles),
+    ...(Object.keys(taskNotes).length > 0 ? { taskNotes } : {}),
+    ...(Object.keys(taskRepeatCfgIds).length > 0 ? { taskRepeatCfgIds } : {}),
     dailyGoals: sanitizeNumberMap(parsed.dailyGoals),
     completions,
     reschedules,
@@ -104,6 +108,11 @@ export function mergeYearlyArchive(
   target: YearlyArchiveBlob,
   incoming: YearlyArchiveBlob,
 ): YearlyArchiveBlob {
+  const mergedNotes = mergeTaskNotes(target.taskNotes || {}, incoming.taskNotes || {}).merged;
+  const mergedRepeatCfgIds: Record<string, string> = {
+    ...(target.taskRepeatCfgIds || {}),
+    ...(incoming.taskRepeatCfgIds || {}),
+  };
   const merged: YearlyArchiveBlob = {
     schema: 1,
     deviceId: target.deviceId || incoming.deviceId,
@@ -115,6 +124,8 @@ export function mergeYearlyArchive(
     taskParents: { ...target.taskParents, ...incoming.taskParents },
     taskTags: { ...target.taskTags },
     tagTitles: { ...target.tagTitles, ...incoming.tagTitles },
+    ...(Object.keys(mergedNotes).length > 0 ? { taskNotes: mergedNotes } : {}),
+    ...(Object.keys(mergedRepeatCfgIds).length > 0 ? { taskRepeatCfgIds: mergedRepeatCfgIds } : {}),
     dailyGoals: { ...target.dailyGoals },
     completions: mergeCompletionTuples(target.completions, incoming.completions),
     reschedules: mergeRescheduleTuples(target.reschedules, incoming.reschedules),
@@ -138,6 +149,7 @@ export function extractExpiredToYearlyArchives(
   config: PluginConfig,
   nowMs: number,
   startOfNextDayDiffMs = 0,
+  sourceNotes?: Record<string, string>,
 ): Map<string, YearlyArchiveBlob> {
   const cutoffMonth = subtractMonths(formatMonthKey(nowMs, startOfNextDayDiffMs), config.retentionMonths);
   const cutoffUpperSec = monthCutoffUpperBoundSec(cutoffMonth, startOfNextDayDiffMs);
@@ -253,6 +265,8 @@ export function extractExpiredToYearlyArchives(
       }
     }
     const tagIds = new Set<string>();
+    const archNotes: Record<string, string> = {};
+    const archRepeatCfgIds: Record<string, string> = {};
     for (const tid of taskIds) {
       if (blob.taskTitles[tid]) arch.taskTitles[tid] = blob.taskTitles[tid];
       const tags = blob.taskTags?.[tid];
@@ -260,7 +274,13 @@ export function extractExpiredToYearlyArchives(
         arch.taskTags[tid] = [...tags];
         for (const tagId of tags) tagIds.add(tagId);
       }
+      const note = sourceNotes?.[tid];
+      if (typeof note === 'string' && note.length > 0) archNotes[tid] = note;
+      const repeatCfgId = blob.taskRepeatCfgIds?.[tid];
+      if (repeatCfgId) archRepeatCfgIds[tid] = repeatCfgId;
     }
+    if (Object.keys(archNotes).length > 0) arch.taskNotes = archNotes;
+    if (Object.keys(archRepeatCfgIds).length > 0) arch.taskRepeatCfgIds = archRepeatCfgIds;
     for (const pid of projectIds) {
       if (blob.projectTitles[pid]) arch.projectTitles[pid] = blob.projectTitles[pid];
     }

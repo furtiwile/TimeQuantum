@@ -104,8 +104,8 @@ export function wireGeneralTab({
     };
   });
 
-  if (!defaultProjSelect) defaultProjSelect = createCustomSelect($('tiDefaultProjectWrap'), 'All Projects');
-  if (!defaultTagSelect) defaultTagSelect = createCustomSelect($('tiDefaultTagWrap'), 'All Tags');
+  if (!defaultProjSelect) defaultProjSelect = createCustomSelect($('tiDefaultProjectWrap'), 'All Projects', 'Default project filter');
+  if (!defaultTagSelect) defaultTagSelect = createCustomSelect($('tiDefaultTagWrap'), 'All Tags', 'Default tag filter');
   defaultProjSelect.close();
   defaultTagSelect.close();
   defaultProjSelect.setOptions(

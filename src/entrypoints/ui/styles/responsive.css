@@ -96,7 +96,6 @@
 .ti-mobile .ti-breakdown-list {
   width: 100%;
 }
-.ti-mobile .ti-toggle-grid,
 .ti-mobile .ti-form-grid-2 {
   grid-template-columns: 1fr;
 }
@@ -211,7 +210,6 @@
   html:not(.ti-desktop-forced) .ti-breakdown-list {
     width: 100%;
   }
-  html:not(.ti-desktop-forced) .ti-toggle-grid,
   html:not(.ti-desktop-forced) .ti-form-grid-2 {
     grid-template-columns: 1fr;
   }

@@ -10,6 +10,7 @@ const isDemo = process.argv.includes('--demo');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const dist = path.join(root, 'dist');
+const outDir = isDemo ? path.join(root, 'dist-demo') : dist;
 
 // 1. Typecheck first
 console.log('Running tsc --noEmit...');
@@ -34,14 +35,14 @@ const buildDefine = {
   __DEMO_MODE__: JSON.stringify(isDemo),
 };
 
-fs.mkdirSync(dist, { recursive: true });
+fs.mkdirSync(outDir, { recursive: true });
 
-// 2. Bundle plugin host -> dist/plugin.js (IIFE, no import/export, no top-level await)
+// 2. Bundle plugin host -> <outDir>/plugin.js (IIFE, no import/export, no top-level await)
 const pluginEntry = isDemo ? 'plugin-demo.ts' : 'plugin.ts';
 console.log(`Bundling src/entrypoints/${pluginEntry}...`);
 await esbuild.build({
   entryPoints: [path.join(root, 'src', 'entrypoints', pluginEntry)],
-  outfile: path.join(dist, 'plugin.js'),
+  outfile: path.join(outDir, 'plugin.js'),
   bundle: true,
   format: 'iife',
   target: 'es2020',
@@ -105,11 +106,29 @@ const assembledHtml = shellHtml
   .replace('/*INLINE_SETTINGS_DIALOG*/', () => settingsDialogHtml)
   .replace('/*INLINE_DIALOGS*/', () => readPartial('markup/dialogs.html'));
 
+const INLINE_TAGS = new Set(['span', 'strong', 'em', 'a', 'kbd', 'code', 'b', 'i']);
+const getPrevTagName = (str, idx) => {
+  const start = str.lastIndexOf('<', idx);
+  if (start === -1) return '';
+  const m = str.slice(start + 1, idx).match(/^\/?([a-z0-9]+)/i);
+  return m ? m[1].toLowerCase() : '';
+};
+const getNextTagName = (str, idx) => {
+  const m = str.slice(idx + 1).match(/^\/?([a-z0-9]+)/i);
+  return m ? m[1].toLowerCase() : '';
+};
 const htmlMinifiedTemplate = assembledHtml.replace(
   /(<style>[\s\S]*?<\/style>|<script[\s\S]*?<\/script>)|<!--[\s\S]*?-->|>\s+</g,
-  (match, preserved) => {
+  (match, preserved, offset, source) => {
     if (preserved) return preserved;
-    return match.startsWith('<!--') ? '' : '><';
+    if (match.startsWith('<!--')) return '';
+    if (
+      INLINE_TAGS.has(getPrevTagName(source, offset)) ||
+      INLINE_TAGS.has(getNextTagName(source, offset + match.length - 1))
+    ) {
+      return '> <';
+    }
+    return '><';
   },
 );
 const leftover = [...htmlMinifiedTemplate.matchAll(/\/\*INLINE_[A-Z0-9_]*\*\//g)]
@@ -119,23 +138,23 @@ if (leftover.length > 0) {
   throw new Error(`Unreplaced template placeholders: ${leftover.join(', ')}`);
 }
 const indexHtml = htmlMinifiedTemplate.replace('/*INLINE_APP*/', () => safeUiJs);
-fs.writeFileSync(path.join(dist, 'index.html'), indexHtml, 'utf8');
+fs.writeFileSync(path.join(outDir, 'index.html'), indexHtml, 'utf8');
 
-// 5. Copy manifest, config-schema & icon
-const schemaBytes = fs.readFileSync(path.join(root, 'config-schema.json'));
+// 5. Copy manifest, config-schema (non-demo only) & icon
 const iconBytes = fs.readFileSync(path.join(root, 'icon.svg'));
-fs.writeFileSync(path.join(dist, 'manifest.json'), manifestBytes);
-fs.writeFileSync(path.join(dist, 'config-schema.json'), schemaBytes);
-fs.writeFileSync(path.join(dist, 'icon.svg'), iconBytes);
+const schemaBytes = isDemo ? null : fs.readFileSync(path.join(root, 'config-schema.json'));
+fs.writeFileSync(path.join(outDir, 'manifest.json'), manifestBytes);
+if (schemaBytes) fs.writeFileSync(path.join(outDir, 'config-schema.json'), schemaBytes);
+fs.writeFileSync(path.join(outDir, 'icon.svg'), iconBytes);
 
-// 6. Create flat ZIP archive at dist/time-quantum-v<version>.zip
-const pluginBytes = fs.readFileSync(path.join(dist, 'plugin.js'));
+// 6. Create flat ZIP archive at <outDir>/<id>-v<version>.zip
+const pluginBytes = fs.readFileSync(path.join(outDir, 'plugin.js'));
 const indexBytes = strToU8(indexHtml);
 
 const zipped = zipSync(
   {
     'manifest.json': new Uint8Array(manifestBytes),
-    'config-schema.json': new Uint8Array(schemaBytes),
+    ...(schemaBytes ? { 'config-schema.json': new Uint8Array(schemaBytes) } : {}),
     'icon.svg': new Uint8Array(iconBytes),
     'plugin.js': new Uint8Array(pluginBytes),
     'index.html': indexBytes,
@@ -144,8 +163,12 @@ const zipped = zipSync(
 );
 
 const zipName = `${manifest.id}-v${manifest.version}.zip`;
-const zipPath = path.join(dist, zipName);
+const zipPath = path.join(outDir, zipName);
 fs.writeFileSync(zipPath, zipped);
+if (isDemo) {
+  fs.mkdirSync(dist, { recursive: true });
+  fs.copyFileSync(zipPath, path.join(dist, zipName));
+}
 
 const sha256 = createHash('sha256').update(zipped).digest('hex');
 const kb = (n) => `${(n / 1024).toFixed(1)} KB`;
@@ -154,7 +177,7 @@ console.log('\nBuild complete:');
 console.log(`  plugin.js          : ${kb(pluginBytes.length)}`);
 console.log(`  index.html         : ${kb(indexBytes.length)} (includes tree-shaken ECharts)`);
 console.log(`  manifest.json      : ${kb(manifestBytes.length)}`);
-console.log(`  config-schema.json : ${kb(schemaBytes.length)}`);
+if (schemaBytes) console.log(`  config-schema.json : ${kb(schemaBytes.length)}`);
 console.log(`  icon.svg           : ${kb(iconBytes.length)}`);
 console.log(`  ${zipName} : ${kb(zipped.length)}`);
 console.log(`  SHA-256            : ${sha256}`);

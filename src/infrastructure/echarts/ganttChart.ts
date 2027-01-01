@@ -18,18 +18,45 @@ const MAX_STRIPE_PATTERNS = 64;
 const stripePatternCache = new Map<string, StripePattern>();
 const MAX_RGBA_CACHE = 256;
 const rgbaCache = new Map<string, string>();
+const MAX_LUM_CACHE = 256;
+const luminanceCache = new Map<string, number>();
+
+function parseHexRgb(color: string): [number, number, number] | null {
+  const hex = color.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (!hex) return null;
+  const full = hex[1].length === 3 ? hex[1].split('').map((c) => c + c).join('') : hex[1];
+  return [
+    parseInt(full.slice(0, 2), 16),
+    parseInt(full.slice(2, 4), 16),
+    parseInt(full.slice(4, 6), 16),
+  ];
+}
+
+function relativeLuminance(color: string): number | null {
+  const cached = luminanceCache.get(color);
+  if (cached !== undefined) return cached;
+  const rgb = parseHexRgb(color);
+  if (!rgb) return null;
+  const lin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const lum = 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+  if (luminanceCache.size >= MAX_LUM_CACHE) {
+    const oldest = luminanceCache.keys().next().value;
+    if (oldest !== undefined) luminanceCache.delete(oldest);
+  }
+  luminanceCache.set(color, lum);
+  return lum;
+}
 
 function colorWithAlpha(color: string, alpha: number): string {
   const key = `${color}|${alpha}`;
   const cached = rgbaCache.get(key);
   if (cached !== undefined) return cached;
-  const hex = color.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
-  if (!hex) return color;
-  const full = hex[1].length === 3 ? hex[1].split('').map((c) => c + c).join('') : hex[1];
-  const r = parseInt(full.slice(0, 2), 16);
-  const g = parseInt(full.slice(2, 4), 16);
-  const b = parseInt(full.slice(4, 6), 16);
-  const result = `rgba(${r},${g},${b},${alpha})`;
+  const rgb = parseHexRgb(color);
+  if (!rgb) return color;
+  const result = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha})`;
   if (rgbaCache.size >= MAX_RGBA_CACHE) {
     const oldest = rgbaCache.keys().next().value;
     if (oldest !== undefined) rgbaCache.delete(oldest);
@@ -126,6 +153,7 @@ export function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EC
         seg.hasNotes ? 1 : 0,
         formatDurationMinutes(seg.durationSec / 60),
         seg.isNonWork ? 1 : 0,
+        seg.sessionKey ? 1 : 0,
       ],
       seg,
       itemStyle: ganttItemStyle(seg, theme, nonWorkStyle),
@@ -143,18 +171,32 @@ export function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EC
       formatter: (params: { value?: Array<number | string> }) => {
         const v = params.value;
         if (!v) return '';
-        const kindLabel = GANTT_KIND_LABELS[String(v[4]) as GanttSegment['kind']] || 'Work';
+        const kind = String(v[4]) as GanttSegment['kind'];
+        const kindLabel = GANTT_KIND_LABELS[kind] || 'Work';
         const nonWorkSuffix = v[9] ? ' · Non-Working' : '';
+        const hasNotes = Boolean(v[7]);
+        const isStored = Boolean(v[10]);
+        const titleText = kind === 'live' ? `${String(v[5])} (live)` : String(v[5]);
         const parentLine = v[6] ? `<div style="opacity:0.75;font-size:11px">${escapeHtml(String(v[6]))} →</div>` : '';
-        const notesHint = v[7] ? '<div style="opacity:0.8;font-size:11px;margin-top:2px">Click to view notes</div>' : '';
+        let hint = '';
+        if (kind === 'work') {
+          hint = hasNotes ? 'Click to edit · Shift+click for notes' : 'Click to edit';
+        } else if (kind === 'break') {
+          hint = isStored ? 'Click to edit break' : 'Click to fill or convert gap';
+        } else if (kind === 'idle') {
+          hint = 'Click to recover or delete idle';
+        } else if (kind === 'live') {
+          hint = hasNotes ? 'Active timer · Click to view notes' : 'Active timer (stop in SP to edit)';
+        }
+        const hintLine = hint ? `<div style="opacity:0.8;font-size:11px;margin-top:2px">${hint}</div>` : '';
         return (
-          `${parentLine}<strong>${escapeHtml(String(v[5]))}</strong><br/>` +
+          `${parentLine}<strong>${escapeHtml(titleText)}</strong><br/>` +
           `${kindLabel}${nonWorkSuffix} · ${formatClockFromMinutes(Number(v[1]))}–${formatClockFromMinutes(Number(v[2]))} ` +
-          `(${escapeHtml(String(v[8]))})${notesHint}`
+          `(${escapeHtml(String(v[8]))})${hintLine}`
         );
       },
     },
-    grid: { top: 14, right: 14, bottom: 46, left: 40 },
+    grid: { top: 14, right: 14, bottom: 46, left: 48 },
     xAxis: {
       type: 'value',
       min: minMinute,
@@ -170,15 +212,24 @@ export function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EC
       axisLine: { lineStyle: { color: theme.divider } },
     },
     dataZoom: [
-      { type: 'inside', xAxisIndex: 0, filterMode: 'none' },
-      { type: 'slider', xAxisIndex: 0, filterMode: 'none', height: 18, bottom: 8, borderColor: theme.divider, textStyle: { color: theme.textMuted } },
+      { type: 'inside', xAxisIndex: 0, filterMode: 'none', zoomOnMouseWheel: 'shift' },
+      {
+        type: 'slider',
+        xAxisIndex: 0,
+        filterMode: 'none',
+        height: 18,
+        bottom: 8,
+        borderColor: theme.divider,
+        textStyle: { color: theme.textMuted },
+        labelFormatter: (val: number) => formatClockFromMinutes(Math.round(val)),
+      },
     ],
     series: [
       {
         type: 'custom',
         clip: true,
         renderItem: (
-          params: { coordSys?: { x: number; y: number; width: number; height: number } },
+          params: { dataIndex?: number; coordSys?: { x: number; y: number; width: number; height: number } },
           api: {
             value: (idx: number) => number | string;
             coord: (pt: [number, number]) => [number, number];
@@ -199,40 +250,69 @@ export function buildGanttOption(data: GanttData, theme: ChartTheme): echarts.EC
           const width = xRight - xLeft;
           if (width <= 0) return null;
           const yTop = start[1] - barHeight / 2;
+          const kind = String(api.value(4));
+          const hasNotes = Boolean(api.value(7));
+          const cursor = kind === 'live' && !hasNotes ? 'default' : 'pointer';
+          const leftClipped = Boolean(cs && start[0] < cs.x);
+          const rightClipped = Boolean(cs && start[0] + rawWidth > cs.x + cs.width);
+          const r = Math.min(3, width / 2);
           const rect = {
             type: 'rect',
-            shape: { x: xLeft, y: yTop, width, height: barHeight, r: 3 },
+            cursor,
+            shape: {
+              x: xLeft,
+              y: yTop,
+              width,
+              height: barHeight,
+              r: [leftClipped ? 0 : r, rightClipped ? 0 : r, rightClipped ? 0 : r, leftClipped ? 0 : r],
+            },
             style: api.style(),
           };
-          const kind = String(api.value(4));
           if ((kind !== 'work' && kind !== 'live') || width < 60) {
             return rect;
           }
           const rawTitle = String(api.value(5));
+          const displayTitle = kind === 'live' ? `${rawTitle} (live)` : rawTitle;
           const durationLabel = String(api.value(8));
           const isNonWork = Boolean(api.value(9));
-          const text = width >= 120 ? `${rawTitle} · ${durationLabel}` : rawTitle;
-          const textFill = nonWorkStyle === 'hollow' && isNonWork ? theme.text : '#ffffff';
+          const text = width >= 120 ? `${displayTitle} · ${durationLabel}` : displayTitle;
+          const segColor =
+            typeof params.dataIndex === 'number' ? data.segments[params.dataIndex]?.color : undefined;
+          let textFill = '#ffffff';
+          if (nonWorkStyle === 'hollow' && isNonWork) {
+            textFill = theme.text;
+          } else if (segColor) {
+            const lum = relativeLuminance(segColor);
+            if (lum !== null && lum > 0.45) textFill = '#0f172a';
+          }
+          const isStripedNonWork = isNonWork && nonWorkStyle !== 'hollow';
+          const textStyle: Record<string, unknown> = {
+            x: xLeft + 6,
+            y: start[1],
+            text,
+            fill: textFill,
+            textVerticalAlign: 'middle',
+            fontSize: 11,
+            fontWeight: 500,
+            fontFamily: theme.fontFamily,
+            width: Math.max(0, width - 12),
+            overflow: 'truncate',
+            ellipsis: '…',
+          };
+          if (isStripedNonWork) {
+            textStyle.stroke = textFill === '#0f172a' ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.45)';
+            textStyle.lineWidth = 2;
+            textStyle.lineJoin = 'round';
+          }
           return {
             type: 'group',
+            cursor,
             children: [
               rect,
               {
                 type: 'text',
                 silent: true,
-                style: {
-                  x: xLeft + 6,
-                  y: start[1],
-                  text,
-                  fill: textFill,
-                  textVerticalAlign: 'middle',
-                  fontSize: 11,
-                  fontWeight: 500,
-                  fontFamily: theme.fontFamily,
-                  width: Math.max(0, width - 12),
-                  overflow: 'truncate',
-                  ellipsis: '…',
-                },
+                style: textStyle,
               },
             ],
           };

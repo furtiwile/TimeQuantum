@@ -1,6 +1,6 @@
 import { PluginConfig, SESSION_IDX, SessionTuple, VisualToggles } from '../../domain/types';
 import type { CalloutItem, TaskLike } from '../../domain/interfaces';
-import { formatDurationMinutes } from '../../domain/time';
+import { formatDurationMinutes, getLocalHourInfo } from '../../domain/time';
 import { computeSessionMetrics } from './shared';
 
 const FRAGMENTED_SESSION_SEC = 15 * 60;
@@ -15,6 +15,7 @@ export function buildCallouts(
   taskTitles: Record<string, string> = {},
   toggles?: Partial<VisualToggles>,
   allById?: Map<string, TaskLike>,
+  diffMs = 0,
 ): CalloutItem[] {
   const show = (k: keyof VisualToggles): boolean => toggles?.[k] ?? true;
   const callouts: CalloutItem[] = [];
@@ -37,9 +38,19 @@ export function buildCallouts(
       const dur = s[SESSION_IDX.DURATION_SEC];
       if (needFrag && dur < FRAGMENTED_SESSION_SEC) shortCount += 1;
       if (needHour) {
-        const h = new Date(s[SESSION_IDX.START_SEC] * 1000).getHours();
-        if (hourAgg) hourAgg[h] += dur;
-        if (deepHourAgg && dur >= deepThresholdSec) deepHourAgg[h] += dur;
+        let cursorMs = s[SESSION_IDX.START_SEC] * 1000;
+        const endMs = cursorMs + dur * 1000;
+        const isDeep = dur >= deepThresholdSec;
+        while (cursorMs < endMs) {
+          const info = getLocalHourInfo(cursorMs, diffMs);
+          const sliceEnd = Math.min(endMs, info.hourEndMs);
+          const sliceSec = (sliceEnd - cursorMs) / 1000;
+          if (sliceSec > 0) {
+            if (hourAgg) hourAgg[info.hour] += sliceSec;
+            if (deepHourAgg && isDeep) deepHourAgg[info.hour] += sliceSec;
+          }
+          cursorMs = sliceEnd > cursorMs ? sliceEnd : cursorMs + 3_600_000;
+        }
       }
       if (shortByTask && dur < 600 && s[SESSION_IDX.TASK_ID]) {
         const tid = s[SESSION_IDX.TASK_ID];

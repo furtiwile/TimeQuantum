@@ -1,5 +1,6 @@
 import { formatDisplayDate } from '../../../domain/time';
 import { $, el, iconEl } from '../core/dom';
+import { clearActivePopover, registerActivePopover } from './customControls';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -63,6 +64,7 @@ export function createDatePickerPopover(opts: DatePickerOptions): DatePickerCont
   const close = () => {
     if (!open) return;
     open = false;
+    clearActivePopover(close);
     opts.popoverEl.classList.add('hidden');
     opts.anchorBtn.setAttribute('aria-expanded', 'false');
   };
@@ -247,6 +249,7 @@ export function createDatePickerPopover(opts: DatePickerOptions): DatePickerCont
       close();
       return;
     }
+    registerActivePopover(close);
     syncViewToAnchor();
     open = true;
     render();
@@ -285,6 +288,7 @@ export interface DialogDateField {
   getDayKey(): string;
   setDayKey(dayKey: string, todayStr: string): void;
   setOnChange(handler: (dayKey: string) => void): void;
+  isOpen(): boolean;
   close(): void;
 }
 
@@ -335,6 +339,7 @@ export function createDialogDateField(
     setOnChange: (handler) => {
       onChange = handler;
     },
+    isOpen: () => Boolean(picker?.isOpen()),
     close: () => picker?.close(),
   };
 }

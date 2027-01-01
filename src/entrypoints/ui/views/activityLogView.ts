@@ -16,6 +16,7 @@ const FILTER_DEFS: ReadonlyArray<[ActivityFilterKind, string]> = [
   ['work', 'Work'],
   ['break', 'Breaks'],
   ['idle', 'Idle'],
+  ['notes', 'Notes'],
 ];
 
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -25,6 +26,7 @@ const INITIAL_VISIBLE_DAYS = 14;
 let searchQuery = '';
 let activeFilter: ActivityFilterKind = 'all';
 let visibleDaysLimit = INITIAL_VISIBLE_DAYS;
+let lastActivityPeriodKey = '';
 let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 const collapsedDays = new Set<string>();
 
@@ -54,6 +56,39 @@ function groupByDay(entries: ActivityLogEntry[]): Array<{ dayKey: string; items:
     .map(([dayKey, items]) => ({ dayKey, items }));
 }
 
+function buildMergePrevMap(allEntries: ActivityLogEntry[], maxBreakGapSec: number): Map<string, string> {
+  const byDay = new Map<string, ActivityLogEntry[]>();
+  for (const e of allEntries) {
+    let list = byDay.get(e.dayKey);
+    if (!list) {
+      list = [];
+      byDay.set(e.dayKey, list);
+    }
+    list.push(e);
+  }
+  const map = new Map<string, string>();
+  for (const list of byDay.values()) {
+    list.sort((a, b) => a.startSec - b.startSec);
+    for (let i = 1; i < list.length; i++) {
+      const prev = list[i - 1];
+      const cur = list[i];
+      if (
+        prev.sessionKey &&
+        cur.sessionKey &&
+        prev.kind === cur.kind &&
+        prev.taskId === cur.taskId &&
+        (cur.kind === 'work' || cur.kind === 'break')
+      ) {
+        const gapSec = cur.startSec - prev.endSec;
+        if (gapSec <= maxBreakGapSec) {
+          map.set(cur.sessionKey, prev.sessionKey);
+        }
+      }
+    }
+  }
+  return map;
+}
+
 function buildEntryRow(
   entry: ActivityLogEntry,
   onOpenNotes: (entry: ActivityLogEntry) => void,
@@ -72,7 +107,15 @@ function buildEntryRow(
   const tr = el('tr', [kindCls, entry.hasNotes ? 'ti-log-row--clickable' : ''].filter(Boolean).join(' '));
   if (entry.hasNotes) {
     tr.title = 'Click to view task notes';
+    tr.tabIndex = 0;
     tr.addEventListener('click', () => onOpenNotes(entry));
+    tr.addEventListener('keydown', (e) => {
+      if (e.target !== tr) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        onOpenNotes(entry);
+      }
+    });
   }
 
   const timeTd = el(
@@ -125,13 +168,15 @@ function buildEntryRow(
     });
     actionsTd.append(mergeBtn);
   }
-  if (entry.kind === 'work' || entry.kind === 'break') {
+  if (entry.kind === 'work' || entry.kind === 'break' || entry.kind === 'idle') {
+    const isIdle = entry.kind === 'idle';
     const isDerivedBreak = entry.kind === 'break' && !entry.sessionKey;
     const editBtn = el('button', 'btn-icon');
     editBtn.type = 'button';
-    editBtn.title = isDerivedBreak ? 'Fill or edit gap' : 'Edit entry';
-    editBtn.setAttribute('aria-label', isDerivedBreak ? 'Fill or edit gap' : 'Edit entry');
-    editBtn.append(iconEl(isDerivedBreak ? 'add_circle_outline' : 'edit'));
+    const label = isIdle ? 'Recover or delete idle entry' : isDerivedBreak ? 'Fill or edit gap' : 'Edit entry';
+    editBtn.title = label;
+    editBtn.setAttribute('aria-label', label);
+    editBtn.append(iconEl(isIdle ? 'restore' : isDerivedBreak ? 'add_circle_outline' : 'edit'));
     editBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       onEditEntry(entry);
@@ -154,6 +199,7 @@ function renderGroupedList(
   container: HTMLElement,
   badge: HTMLElement,
   allEntries: ActivityLogEntry[],
+  maxBreakGapSec: number,
   onOpenNotes: (entry: ActivityLogEntry) => void,
   onEditEntry: (entry: ActivityLogEntry) => void,
   onMergeSessions?: (keyA: string, keyB: string) => void,
@@ -182,11 +228,13 @@ function renderGroupedList(
     return;
   }
 
+  const mergePrevMap = buildMergePrevMap(allEntries, maxBreakGapSec);
   const groups = groupByDay(filtered);
   const shownCount = normalizedQuery ? groups.length : Math.min(groups.length, visibleDaysLimit);
   for (let g = 0; g < shownCount; g++) {
     const { dayKey, items } = groups[g];
     const groupEl = el('div', 'ti-day-group');
+    groupEl.dataset.dayKey = dayKey;
     const isCollapsed = collapsedDays.has(dayKey);
     let workSec = 0;
     let breakSec = 0;
@@ -212,43 +260,37 @@ function renderGroupedList(
     if (breakSec > 0) {
       headerBtn.append(el('span', 'ti-type-badge ti-type-badge--break', `Break ${formatDurationSeconds(breakSec)}`));
     }
-    headerBtn.addEventListener('click', () => {
-      if (collapsedDays.has(dayKey)) collapsedDays.delete(dayKey);
-      else collapsedDays.add(dayKey);
-      renderGroupedList(container, badge, allEntries, onOpenNotes, onEditEntry, onMergeSessions, periodLabel);
-    });
-    groupEl.append(headerBtn);
 
-    if (!isCollapsed) {
-      const tableWrap = el('div', 'ti-table-scroll');
-      const table = el('table', 'ti-table');
-      const headRow = el('tr');
-      for (const label of ['Time', 'Activity', 'Project', 'Type', 'Duration', '']) {
-        headRow.append(el('th', label === 'Duration' ? 'ti-log-dur' : '', label));
-      }
-      const thead = el('thead');
-      thead.append(headRow);
-      const tbody = el('tbody');
-      const rowFrag = document.createDocumentFragment();
-      for (let i = 0; i < items.length; i++) {
-        const entry = items[i];
-        const prev = i > 0 ? items[i - 1] : undefined;
-        const canMerge = Boolean(
-          prev?.sessionKey &&
-            entry.sessionKey &&
-            prev.kind === entry.kind &&
-            prev.taskId === entry.taskId &&
-            (entry.kind === 'work' || entry.kind === 'break'),
-        );
-        rowFrag.append(
-          buildEntryRow(entry, onOpenNotes, onEditEntry, canMerge ? prev!.sessionKey : undefined, onMergeSessions),
-        );
-      }
-      tbody.append(rowFrag);
-      table.append(thead, tbody);
-      tableWrap.append(table);
-      groupEl.append(tableWrap);
+    const tableWrap = el('div', isCollapsed ? 'ti-table-scroll hidden' : 'ti-table-scroll');
+    const table = el('table', 'ti-table');
+    const headRow = el('tr');
+    for (const label of ['Time', 'Activity', 'Project', 'Type', 'Duration', '']) {
+      headRow.append(el('th', label === 'Duration' ? 'ti-log-dur' : '', label));
     }
+    const thead = el('thead');
+    thead.append(headRow);
+    const tbody = el('tbody');
+    const rowFrag = document.createDocumentFragment();
+    for (let i = 0; i < items.length; i++) {
+      const entry = items[i];
+      const mergePrevKey = entry.sessionKey ? mergePrevMap.get(entry.sessionKey) : undefined;
+      rowFrag.append(
+        buildEntryRow(entry, onOpenNotes, onEditEntry, mergePrevKey, onMergeSessions),
+      );
+    }
+    tbody.append(rowFrag);
+    table.append(thead, tbody);
+    tableWrap.append(table);
+
+    headerBtn.addEventListener('click', () => {
+      const nextCollapsed = !collapsedDays.has(dayKey);
+      if (nextCollapsed) collapsedDays.add(dayKey);
+      else collapsedDays.delete(dayKey);
+      headerBtn.setAttribute('aria-expanded', String(!nextCollapsed));
+      chevron.textContent = nextCollapsed ? 'chevron_right' : 'expand_more';
+      tableWrap.classList.toggle('hidden', nextCollapsed);
+    });
+    groupEl.append(headerBtn, tableWrap);
 
     frag.append(groupEl);
   }
@@ -262,7 +304,7 @@ function renderGroupedList(
     moreBtn.type = 'button';
     moreBtn.addEventListener('click', () => {
       visibleDaysLimit += INITIAL_VISIBLE_DAYS;
-      renderGroupedList(container, badge, allEntries, onOpenNotes, onEditEntry, onMergeSessions, periodLabel);
+      renderGroupedList(container, badge, allEntries, maxBreakGapSec, onOpenNotes, onEditEntry, onMergeSessions, periodLabel);
     });
     moreWrap.append(moreBtn);
     frag.append(moreWrap);
@@ -271,6 +313,7 @@ function renderGroupedList(
 }
 
 let latestActivityEntries: ActivityLogEntry[] = [];
+let latestActivityMaxBreakGapSec = 0;
 let latestActivityPeriodLabel = 'this month';
 let latestActivityCallbacks: {
   onOpenNotes: (entry: ActivityLogEntry) => void;
@@ -278,6 +321,20 @@ let latestActivityCallbacks: {
   onEditEntry: (entry: ActivityLogEntry) => void;
   onMergeSessions?: (keyA: string, keyB: string) => void;
 } | null = null;
+
+function applyCollapseStateInPlace(scrollBox: HTMLElement): void {
+  scrollBox.querySelectorAll<HTMLElement>('.ti-day-group').forEach((groupEl) => {
+    const dayKey = groupEl.dataset.dayKey;
+    if (!dayKey) return;
+    const isCollapsed = collapsedDays.has(dayKey);
+    const headerBtn = groupEl.querySelector<HTMLButtonElement>('.ti-day-header');
+    const chevron = headerBtn?.querySelector('.material-icons');
+    const tableWrap = groupEl.querySelector('.ti-table-scroll');
+    headerBtn?.setAttribute('aria-expanded', String(!isCollapsed));
+    if (chevron) chevron.textContent = isCollapsed ? 'chevron_right' : 'expand_more';
+    tableWrap?.classList.toggle('hidden', isCollapsed);
+  });
+}
 
 export function renderActivityLog(
   snapshot: HostSnapshot,
@@ -289,17 +346,24 @@ export function renderActivityLog(
   onMergeSessions?: (keyA: string, keyB: string) => void,
 ): void {
   const hidden = snapshot.prefs.activeTab !== 'activity';
+  const periodKey = `${snapshot.prefs.activeTab}:${snapshot.prefs.selectedPeriod || 'month'}`;
+  if (periodKey !== lastActivityPeriodKey) {
+    lastActivityPeriodKey = periodKey;
+    visibleDaysLimit = INITIAL_VISIBLE_DAYS;
+  }
   const periodLabel = periodCopy(snapshot.prefs.selectedPeriod || 'month');
+  const maxBreakGapSec = Math.max(0, (snapshot.config.maxBreakGapMinutes ?? 0) * 60);
   const logKey = hidden
     ? null
     : [
         periodLabel,
+        maxBreakGapSec,
         res.activityLog.map((e) => [
           e.sessionKey || '',
           e.dayKey,
-          formatClockTime(e.startSec),
-          e.kind === 'live' ? 'now' : formatClockTime(e.endSec),
-          formatHoursMinutes(e.durationSec),
+          e.startSec,
+          e.endSec,
+          e.durationSec,
           e.taskId,
           e.title,
           e.parentTitle || '',
@@ -325,6 +389,7 @@ export function renderActivityLog(
   host.classList.remove('hidden');
 
   latestActivityEntries = res.activityLog;
+  latestActivityMaxBreakGapSec = maxBreakGapSec;
   latestActivityPeriodLabel = periodLabel;
   latestActivityCallbacks = { onOpenNotes, onAddEntry, onEditEntry, onMergeSessions };
 
@@ -336,6 +401,7 @@ export function renderActivityLog(
       existingScroll,
       existingBadge,
       latestActivityEntries,
+      latestActivityMaxBreakGapSec,
       onOpenNotes,
       onEditEntry,
       onMergeSessions,
@@ -383,7 +449,16 @@ export function renderActivityLog(
   const rerenderList = () => {
     const cb = latestActivityCallbacks;
     if (!cb) return;
-    renderGroupedList(scrollBox, badge, latestActivityEntries, cb.onOpenNotes, cb.onEditEntry, cb.onMergeSessions, latestActivityPeriodLabel);
+    renderGroupedList(
+      scrollBox,
+      badge,
+      latestActivityEntries,
+      latestActivityMaxBreakGapSec,
+      cb.onOpenNotes,
+      cb.onEditEntry,
+      cb.onMergeSessions,
+      latestActivityPeriodLabel,
+    );
   };
   for (const [key, label] of FILTER_DEFS) {
     const btn = el('button', '', label);
@@ -402,14 +477,14 @@ export function renderActivityLog(
   expandBtn.type = 'button';
   expandBtn.addEventListener('click', () => {
     collapsedDays.clear();
-    rerenderList();
+    applyCollapseStateInPlace(scrollBox);
   });
 
   const collapseBtn = el('button', 'btn-text', 'Collapse all');
   collapseBtn.type = 'button';
   collapseBtn.addEventListener('click', () => {
     for (const e of latestActivityEntries) collapsedDays.add(e.dayKey);
-    rerenderList();
+    applyCollapseStateInPlace(scrollBox);
   });
 
   searchInput.addEventListener('input', () => {

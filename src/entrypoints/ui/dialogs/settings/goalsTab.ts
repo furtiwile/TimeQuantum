@@ -49,6 +49,7 @@ export function renderGoalsTab({
     input.max = '168';
     input.step = '0.5';
     input.placeholder = '0';
+    input.setAttribute('aria-label', `Weekly target hours for ${p.title || p.id}`);
     input.style.width = '76px';
     input.value = snap.prefs.projectWeeklyGoals?.[p.id] ? String(snap.prefs.projectWeeklyGoals[p.id]) : '';
     input.onchange = () => {

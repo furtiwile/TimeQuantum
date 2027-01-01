@@ -9,7 +9,7 @@ import {
   SessionTuple,
 } from '../../domain/types';
 import { bucketIndex, isValidSessionTuple } from '../../domain/config';
-import { formatDayKey, formatMonthKey, subtractMonths } from '../../domain/time';
+import { formatDayKey, formatMonthKey, getLocalHourInfo, subtractMonths } from '../../domain/time';
 
 function isDuplicateSession(a: SessionTuple, b: SessionTuple): boolean {
   return (
@@ -186,46 +186,62 @@ export function monthCutoffUpperBoundSec(monthKey: string, startOfNextDayDiffMs:
   return Math.floor((new Date(y, m, 1).getTime() + startOfNextDayDiffMs) / 1000) + 172_800;
 }
 
-/** Folds sessions older than `retentionMonths` into monthly summaries and prunes unused titles. */
-export function applyRetentionRollup(
-  blob: DeviceBlob,
-  config: PluginConfig,
-  nowMs: number,
-  startOfNextDayDiffMs = 0,
-): number {
-  const cutoffMonth = subtractMonths(formatMonthKey(nowMs, startOfNextDayDiffMs), config.retentionMonths);
-  const cutoffUpperSec = monthCutoffUpperBoundSec(cutoffMonth, startOfNextDayDiffMs);
-  const kept: SessionTuple[] = [];
-  const toRollup: SessionTuple[] = [];
-
-  for (let i = 0; i < blob.sessions.length; i++) {
-    const s = blob.sessions[i];
-    const startSec = s[SESSION_IDX.START_SEC];
-    if (startSec < cutoffUpperSec && formatMonthKey(startSec * 1000, startOfNextDayDiffMs) < cutoffMonth) {
-      toRollup.push(s);
-    } else {
-      kept.push(s);
-    }
+function addDurationSplitByHour(
+  hourTotalsSec: number[],
+  startSec: number,
+  durSec: number,
+  startOfNextDayDiffMs: number,
+): void {
+  let cursorMs = startSec * 1000;
+  let remainingMs = durSec * 1000;
+  while (remainingMs > 0) {
+    const info = getLocalHourInfo(cursorMs, startOfNextDayDiffMs);
+    const sliceEndMs = Math.min(cursorMs + remainingMs, info.hourEndMs);
+    const sliceMs = sliceEndMs - cursorMs;
+    if (sliceMs <= 0) break;
+    hourTotalsSec[info.hour] += sliceMs / 1000;
+    cursorMs = sliceEndMs;
+    remainingMs -= sliceMs;
   }
-  if (toRollup.length === 0) return 0;
+}
+
+/** Deterministically computes monthly summaries for a set of sessions (splitting multi-hour sessions across hours). */
+export function computeMonthlySummaryForSessions(
+  sessions: SessionTuple[],
+  config: PluginConfig,
+  startOfNextDayDiffMs = 0,
+): Record<string, MonthlySummary> {
+  const out: Record<string, MonthlySummary> = {};
+  if (sessions.length === 0) return out;
 
   const deepSec = config.deepWorkThresholdMinutes * 60;
   const maxGapSec = config.maxBreakGapMinutes * 60;
-  const sorted = [...toRollup].sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
+  const sorted = [...sessions].sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
 
-  const explicitBreaks = sorted
-    .filter((s) => s[SESSION_IDX.KIND] === SESSION_KIND.BREAK)
-    .map((s) => ({ startSec: s[SESSION_IDX.START_SEC], endSec: s[SESSION_IDX.START_SEC] + s[SESSION_IDX.DURATION_SEC] }));
+  const explicitBreaks: Array<{ startSec: number; endSec: number }> = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const s = sorted[i];
+    if (s[SESSION_IDX.KIND] === SESSION_KIND.BREAK) {
+      explicitBreaks.push({
+        startSec: s[SESSION_IDX.START_SEC],
+        endSec: s[SESSION_IDX.START_SEC] + s[SESSION_IDX.DURATION_SEC],
+      });
+    }
+  }
   let ebIdx = 0;
   let prevWork: SessionTuple | null = null;
   let prevWorkDay = '';
 
-  for (const s of sorted) {
+  for (let i = 0; i < sorted.length; i++) {
+    const s = sorted[i];
     const [startSec, durSec, taskId, projId, kind] = s;
     const dayKey = formatDayKey(startSec * 1000, startOfNextDayDiffMs);
     const month = dayKey.slice(0, 7);
-    if (!blob.summaries[month]) blob.summaries[month] = emptyMonthlySummary(month);
-    const sum = blob.summaries[month];
+    let sum = out[month];
+    if (!sum) {
+      sum = emptyMonthlySummary(month);
+      out[month] = sum;
+    }
 
     if (kind === SESSION_KIND.WORK) {
       sum.workSec += durSec;
@@ -234,7 +250,7 @@ export function applyRetentionRollup(
       const pKey = projId || '__none__';
       sum.byProject[pKey] = (sum.byProject[pKey] || 0) + durSec;
       sum.sessionBuckets[bucketIndex(durSec, SESSION_BUCKET_EDGES_SEC)] += 1;
-      sum.hourTotalsSec[new Date(startSec * 1000).getHours()] += durSec;
+      addDurationSplitByHour(sum.hourTotalsSec, startSec, durSec, startOfNextDayDiffMs);
 
       if (prevWork && prevWorkDay === dayKey) {
         if (prevWork[SESSION_IDX.TASK_ID] !== taskId) sum.contextSwitches += 1;
@@ -260,7 +276,34 @@ export function applyRetentionRollup(
       sum.breakBuckets[bucketIndex(durSec, BREAK_BUCKET_EDGES_SEC)] += 1;
     }
   }
+  return out;
+}
 
+/** Folds sessions older than `retentionMonths` into monthly summaries and prunes unused titles. */
+export function applyRetentionRollup(
+  blob: DeviceBlob,
+  config: PluginConfig,
+  nowMs: number,
+  startOfNextDayDiffMs = 0,
+): number {
+  const cutoffMonth = subtractMonths(formatMonthKey(nowMs, startOfNextDayDiffMs), config.retentionMonths);
+  const cutoffUpperSec = monthCutoffUpperBoundSec(cutoffMonth, startOfNextDayDiffMs);
+  const kept: SessionTuple[] = [];
+  const toRollup: SessionTuple[] = [];
+
+  for (let i = 0; i < blob.sessions.length; i++) {
+    const s = blob.sessions[i];
+    const startSec = s[SESSION_IDX.START_SEC];
+    if (startSec < cutoffUpperSec && formatMonthKey(startSec * 1000, startOfNextDayDiffMs) < cutoffMonth) {
+      toRollup.push(s);
+    } else {
+      kept.push(s);
+    }
+  }
+  if (toRollup.length === 0) return 0;
+
+  const computed = computeMonthlySummaryForSessions(toRollup, config, startOfNextDayDiffMs);
+  blob.summaries = mergeMonthlySummaries(blob.summaries, computed);
   blob.sessions = kept;
   pruneTitleCaches(blob);
   blob.updatedAt = nowMs;
@@ -307,6 +350,37 @@ export function pruneTitleCaches(blob: DeviceBlob): void {
   if (blob.taskTags) {
     for (const tid of Object.keys(blob.taskTags)) {
       if (!usedTasks.has(tid)) delete blob.taskTags[tid];
+    }
+  }
+  if (blob.taskRepeatCfgIds) {
+    for (const tid of Object.keys(blob.taskRepeatCfgIds)) {
+      if (!usedTasks.has(tid)) delete blob.taskRepeatCfgIds[tid];
+    }
+  }
+  if (blob.tagTitles) {
+    const usedTags = new Set<string>();
+    if (blob.taskTags) {
+      for (const tags of Object.values(blob.taskTags)) {
+        for (const tagId of tags) usedTags.add(tagId);
+      }
+    }
+    for (const tagId of Object.keys(blob.tagTitles)) {
+      if (!usedTags.has(tagId)) delete blob.tagTitles[tagId];
+    }
+  }
+  if (blob.recurringTitles) {
+    const usedRec = new Set<string>();
+    if (blob.recurringEvents) {
+      for (const e of blob.recurringEvents) if (e[1]) usedRec.add(e[1]);
+    }
+    if (blob.pendingRecurring) {
+      for (const p of Object.values(blob.pendingRecurring)) if (p.repeatCfgId) usedRec.add(p.repeatCfgId);
+    }
+    if (blob.taskRepeatCfgIds) {
+      for (const rid of Object.values(blob.taskRepeatCfgIds)) if (rid) usedRec.add(rid);
+    }
+    for (const rid of Object.keys(blob.recurringTitles)) {
+      if (!usedRec.has(rid)) delete blob.recurringTitles[rid];
     }
   }
   for (const pid of Object.keys(blob.projectTitles)) {

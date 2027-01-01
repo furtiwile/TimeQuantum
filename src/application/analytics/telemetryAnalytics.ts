@@ -86,8 +86,8 @@ export function buildTagTrendData(
   const getTaskTags = (taskId: string): string[] => {
     if (allTasksById) {
       const live = allTasksById.get(taskId);
-      if (live && Array.isArray(live.tagIds)) {
-        return live.tagIds.length > 0 ? live.tagIds : ['__untagged__'];
+      if (live && Array.isArray(live.tagIds) && live.tagIds.length > 0) {
+        return live.tagIds;
       }
       const snap = store.taskTags?.[taskId];
       return snap && snap.length > 0 ? snap : ['__untagged__'];
@@ -143,7 +143,10 @@ export function buildTagTrendData(
     })
     .sort((a, b) => b.total - a.total)
     .slice(0, 8)
-    .map((entry) => entry.ser);
+    .map((entry) => ({
+      ...entry.ser,
+      valuesMin: entry.ser.valuesMin.map((v) => Math.round(v * 10) / 10),
+    }));
   return { days: rangeDays, series };
 }
 
@@ -180,8 +183,31 @@ export function buildRescheduleRecurringData(
   let skippedCount = 0;
   let missedCount = 0;
 
+  let repeatCfgMatches: Map<string, boolean> | null = null;
+  const hasFilters =
+    ctx &&
+    ((ctx.query.selectedWorkMode || 'all') !== 'all' ||
+      ctx.query.selectedProjectId !== 'all' ||
+      ctx.query.selectedTagId !== 'all');
+  if (hasFilters && ctx) {
+    repeatCfgMatches = new Map();
+    for (const t of ctx.allById.values()) {
+      const cfgId = t.repeatCfgId || store.taskRepeatCfgIds?.[t.id];
+      if (!cfgId || repeatCfgMatches.get(cfgId) === true) continue;
+      repeatCfgMatches.set(cfgId, matchesFilters(t.id, t.projectId || '', ctx));
+    }
+    if (store.taskRepeatCfgIds) {
+      for (const taskId in store.taskRepeatCfgIds) {
+        const cfgId = store.taskRepeatCfgIds[taskId];
+        if (!cfgId || repeatCfgMatches.has(cfgId)) continue;
+        repeatCfgMatches.set(cfgId, matchesFilters(taskId, '', ctx));
+      }
+    }
+  }
+
   for (const [dayKey, repeatCfgId, outcome] of store.recurringEvents || []) {
     if (!daySet.has(dayKey)) continue;
+    if (repeatCfgMatches && !(repeatCfgMatches.get(repeatCfgId) ?? matchesFilters(repeatCfgId, '', ctx!))) continue;
     let item = itemMap.get(repeatCfgId);
     if (!item) {
       item = {
@@ -223,6 +249,7 @@ export function buildGoalHistoryData(
   rangeDays: string[],
   workSecByDay: Map<string, number>,
   defaultGoalMin: number,
+  todayStr?: string,
 ): GoalHistoryData {
   const actualMin: number[] = [];
   const goalMin: number[] = [];
@@ -235,6 +262,10 @@ export function buildGoalHistoryData(
     const goal = store.dailyGoals?.[d] ?? defaultGoalMin;
     actualMin.push(actual);
     goalMin.push(goal);
+    if (todayStr && d > todayStr) {
+      run = 0;
+      continue;
+    }
     if (actual >= goal && goal > 0) {
       hitCount += 1;
       run += 1;
@@ -244,10 +275,24 @@ export function buildGoalHistoryData(
     }
   }
 
+  let lastIdx = rangeDays.length - 1;
+  if (todayStr) {
+    while (lastIdx >= 0 && rangeDays[lastIdx] > todayStr) lastIdx -= 1;
+  }
   let currentStreak = 0;
-  for (let i = rangeDays.length - 1; i >= 0; i--) {
-    if (actualMin[i] >= goalMin[i] && goalMin[i] > 0) currentStreak += 1;
-    else break;
+  if (lastIdx >= 0) {
+    let cursor = lastIdx;
+    if (
+      todayStr &&
+      rangeDays[cursor] === todayStr &&
+      !(actualMin[cursor] >= goalMin[cursor] && goalMin[cursor] > 0)
+    ) {
+      cursor -= 1;
+    }
+    for (let i = cursor; i >= 0; i--) {
+      if (actualMin[i] >= goalMin[i] && goalMin[i] > 0) currentStreak += 1;
+      else break;
+    }
   }
 
   return { days: rangeDays, actualMin, goalMin, hitCount, currentStreak, bestStreak };

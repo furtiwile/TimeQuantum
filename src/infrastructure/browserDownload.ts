@@ -4,8 +4,8 @@ export function createBrowserDownloadAdapter(
   downloadApi?: (filename: string, data: string) => Promise<void>,
 ): FileDownloadPort {
   return {
-    async download(filename: string, content: string, mimeType: string): Promise<void> {
-      if (typeof downloadApi === 'function') {
+    async download(filename: string, content: string | Uint8Array, mimeType: string): Promise<void> {
+      if (typeof content === 'string' && typeof downloadApi === 'function') {
         try {
           await downloadApi(filename, content);
           return;
@@ -13,7 +13,8 @@ export function createBrowserDownloadAdapter(
           // Fall through to Blob anchor download
         }
       }
-      const blob = new Blob([content], { type: mimeType });
+      const blobPart: BlobPart = content instanceof Uint8Array ? (content as BlobPart) : content;
+      const blob = new Blob([blobPart], { type: mimeType });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

@@ -87,6 +87,12 @@ test('detectMobileRuntime handles missing window, coarse pointer, narrow width, 
       matchMedia: () => ({ matches: false }),
       innerWidth: 640,
     };
+    assert.equal(detectMobileRuntime(), false);
+
+    (globalThis as { window?: unknown }).window = {
+      matchMedia: (q: string) => ({ matches: q === '(pointer: coarse)' }),
+      innerWidth: 640,
+    };
     assert.equal(detectMobileRuntime(), true);
 
     (globalThis as { window?: unknown }).window = {

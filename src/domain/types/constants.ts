@@ -9,6 +9,8 @@ export const STORAGE_KEYS = {
   LAST_AUTO_BACKUP_KEY: 'ti_last_auto_backup_month_v1',
   LAST_NOTES_ROLLUP_DAY_KEY: 'ti_last_notes_rollup_day_v1',
   DEVICE_POWER_PREFS_KEY: 'ti_device_power_prefs_v1',
+  LOCAL_BACKUP_RECEIPT_KEY: 'ti_last_backup_receipt_v1',
+  LOCAL_BACKUP_HISTORY_KEY: 'ti_backup_history_v1',
   ACTIVE_CHECKPOINT_KEY: 'ti_active_checkpoint_v1',
   LAST_MAINT_DAY_KEY: 'ti_last_maint_day_v1',
 } as const;

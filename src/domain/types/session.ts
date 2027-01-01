@@ -83,6 +83,9 @@ export interface DeviceBlob {
   pendingRecurring?: Record<string, PendingRecurringEntry>;
   planSnapshots?: Record<string, string[]>;
   habits?: Record<string, HabitRecord>;
+  habitEditUpdatedAt?: Record<string, Record<string, number>>;
+  noteUpdatedAt?: Record<string, number>;
+  taskRepeatCfgIds?: Record<string, string>;
   deletedHabitIds?: string[];
   deletedSessionKeys?: string[];
   activeSession?: ActiveSessionCheckpoint | null;

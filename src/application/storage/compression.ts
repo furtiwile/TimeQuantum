@@ -122,6 +122,13 @@ export function partitionNotesByAge(
   return { recent, archive };
 }
 
+/** Returns the UTF-8 encoded byte length of a string. */
+export function utf8ByteLength(str: string): number {
+  if (!str) return 0;
+  if (typeof Buffer !== 'undefined') return Buffer.byteLength(str, 'utf8');
+  return strToU8(str).length;
+}
+
 /** Computes on-demand storage size estimates for each compression preset. */
 export function estimateNotesStorage(
   notes: Record<string, string>,
@@ -149,8 +156,8 @@ export function estimateNotesStorage(
       nowSec,
       lastSeenByTask,
     );
-    const recentBytes = serializeNotesPlain(recent).length;
-    const archiveBytes = p.mode === 'off' ? 0 : compressNotesMap(archive).length;
+    const recentBytes = utf8ByteLength(serializeNotesPlain(recent));
+    const archiveBytes = p.mode === 'off' ? 0 : utf8ByteLength(compressNotesMap(archive));
     const totalBytes = recentBytes + archiveBytes;
     return {
       label: p.label,
@@ -175,14 +182,47 @@ export function decompressNotesMap(raw: string | null | undefined): Record<strin
   return sanitizeStringMap(decompressJsonPayload(raw));
 }
 
-/** Deterministically merges task notes across devices or backups, keeping non-empty longer text on conflict. */
+/**
+ * Deterministically merges task notes across devices or backups.
+ * Uses timestamped LWW when `noteUpdatedAt` timestamps are provided (allowing clears to win);
+ * falls back to keeping non-empty longer text when timestamps are absent or tied.
+ */
 export function mergeTaskNotes(
   target: Record<string, string>,
   incoming: Record<string, string>,
+  targetUpdatedAt?: Record<string, number>,
+  incomingUpdatedAt?: Record<string, number>,
+  outUpdatedAt?: Record<string, number>,
 ): { merged: Record<string, string>; changed: boolean } {
   const merged: Record<string, string> = { ...target };
+  if (outUpdatedAt && targetUpdatedAt) {
+    Object.assign(outUpdatedAt, targetUpdatedAt);
+  }
   let changed = false;
   for (const [id, text] of Object.entries(incoming)) {
+    const incTs = incomingUpdatedAt?.[id];
+    const curTs = outUpdatedAt?.[id] ?? targetUpdatedAt?.[id];
+    const hasIncTs = typeof incTs === 'number' && Number.isFinite(incTs);
+    const hasCurTs = typeof curTs === 'number' && Number.isFinite(curTs);
+
+    if (hasIncTs && (!hasCurTs || incTs > curTs)) {
+      if (typeof text !== 'string' || text.length === 0) {
+        if (id in merged) {
+          delete merged[id];
+          changed = true;
+        }
+      } else if (merged[id] !== text) {
+        merged[id] = text;
+        changed = true;
+      }
+      if (outUpdatedAt) outUpdatedAt[id] = incTs;
+      continue;
+    }
+
+    if (hasCurTs && (!hasIncTs || curTs > incTs)) {
+      continue;
+    }
+
     if (typeof text !== 'string' || text.length === 0) continue;
     const cur = merged[id];
     if (!cur || text.length > cur.length) {

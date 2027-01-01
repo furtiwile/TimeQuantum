@@ -191,10 +191,10 @@ test('hooks, notesSync, and heartbeat edge branches handle unload, errors, and c
   await listeners.get('DAY_CHANGE')?.[0]({ todayStr: '2026-12-28' });
   assert.equal(rt.dayContext.todayStr, '2026-12-28');
 
-  // PERSISTED_DATA_CHANGED invalidates cache
-  rt.mergedStoreDirty = false;
+  // PERSISTED_DATA_CHANGED invalidates remote cache
+  rt.remoteStoreDirty = false;
   await listeners.get('PERSISTED_DATA_CHANGED')?.[0]({});
-  assert.equal(rt.mergedStoreDirty, true);
+  assert.equal(rt.remoteStoreDirty, true);
 
   // Unload without active session cleanly returns
   assert.ok(unloadCb);

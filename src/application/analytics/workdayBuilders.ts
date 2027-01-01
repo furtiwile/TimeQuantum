@@ -19,6 +19,11 @@ import {
 
 const EVENING_SPILLOVER_MINUTE = 19 * 60;
 
+export function resolveProjectName(projectId: string, ctx: LookupContext): string {
+  if (!projectId) return '';
+  return ctx.projectById.get(projectId)?.title || ctx.store.projectTitles[projectId] || 'Deleted Project';
+}
+
 export function resolveParentTitle(taskId: string, ctx: LookupContext): string | undefined {
   const parentId = ctx.allById.get(taskId)?.parentId || ctx.store.taskParents?.[taskId];
   if (!parentId) return undefined;
@@ -192,7 +197,7 @@ export function buildActivityLog(
       const title = ctx.allById.get(taskId)?.title || ctx.store.taskTitles[taskId] || '(Deleted task)';
       const effProj = resolveProjectId(taskId, projId, ctx);
       const proj = ctx.projectById.get(effProj);
-      const projectName = proj?.title || ctx.store.projectTitles[effProj] || (effProj ? 'Deleted Project' : '—');
+      const projectName = effProj ? resolveProjectName(effProj, ctx) : '—';
       const projectColor = effProj ? colorForKey(effProj, proj?.theme?.primary) : '#94a3b8';
       entries.push({
         dayKey: formatDayKey(startSec * 1000, diffMs),
@@ -238,7 +243,7 @@ export function buildActivityLog(
       durationSec: b.durationSec,
       taskId: '',
       projectId: '',
-      sessionKey: b.explicit ? `${b.startSec}:${b.durationSec}::${SESSION_KIND.BREAK}` : '',
+      sessionKey: b.sessionKey ?? (b.explicit ? `${b.startSec}:${b.durationSec}::${SESSION_KIND.BREAK}` : ''),
       title: b.explicit ? 'Break' : 'Pause / Break',
       hasNotes: false,
       projectName: '—',

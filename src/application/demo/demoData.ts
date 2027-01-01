@@ -242,7 +242,8 @@ export function buildDemoDataset(todayStr = formatDayKey(Date.now(), 0)): DemoDa
         const gapMin = rng() < 0.25 ? 25 + Math.floor(rng() * 35) : 5 + Math.floor(rng() * 18);
         const gapStartSec = Math.floor(new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), 0, cursorMin, 0).getTime() / 1000);
         if (rng() < 0.08) {
-          const idleTuple: SessionTuple = [gapStartSec, 600 + Math.floor(rng() * 600), task.id, task.projectId, SESSION_KIND.IDLE_DISCARDED];
+          const idleSec = Math.min(gapMin * 60, 600 + Math.floor(rng() * 600));
+          const idleTuple: SessionTuple = [gapStartSec, idleSec, task.id, task.projectId, SESSION_KIND.IDLE_DISCARDED];
           sessions.push(idleTuple);
           deviceBuckets[dayDeviceIdx].sessions.push(idleTuple);
         } else if (rng() < 0.55) {

@@ -1,4 +1,11 @@
-import { DeviceBlob, HabitRecord, MonthlySummary, SESSION_KIND, SessionTuple } from '../types/session';
+import {
+  ActiveSessionCheckpoint,
+  DeviceBlob,
+  HabitRecord,
+  MonthlySummary,
+  SESSION_KIND,
+  SessionTuple,
+} from '../types/session';
 import { BREAK_BUCKET_EDGES_SEC, SESSION_BUCKET_EDGES_SEC } from '../types/constants';
 import {
   CompletionTuple,
@@ -112,6 +119,36 @@ export function sanitizeNumberMap(raw: unknown): Record<string, number> {
     if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out[k] = v;
   }
   return out;
+}
+
+export function sanitizeNestedNumberMap(raw: unknown): Record<string, Record<string, number>> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, Record<string, number>> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const inner = sanitizeNumberMap(v);
+    if (Object.keys(inner).length > 0) out[k] = inner;
+  }
+  return out;
+}
+
+export function sanitizeActiveSession(raw: unknown): ActiveSessionCheckpoint | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const a = raw as Partial<ActiveSessionCheckpoint>;
+  if (typeof a.taskId !== 'string' || typeof a.startMs !== 'number' || !Number.isFinite(a.startMs)) {
+    return null;
+  }
+  return {
+    taskId: a.taskId,
+    taskTitle: typeof a.taskTitle === 'string' ? a.taskTitle : '',
+    projectId: typeof a.projectId === 'string' ? a.projectId : '',
+    projectTitle: typeof a.projectTitle === 'string' ? a.projectTitle : '',
+    startMs: a.startMs,
+    startTimeSpentMs:
+      typeof a.startTimeSpentMs === 'number' && Number.isFinite(a.startTimeSpentMs) ? a.startTimeSpentMs : 0,
+    lastHeartbeatMs:
+      typeof a.lastHeartbeatMs === 'number' && Number.isFinite(a.lastHeartbeatMs) ? a.lastHeartbeatMs : a.startMs,
+    dayKey: typeof a.dayKey === 'string' ? a.dayKey : '',
+  };
 }
 
 export function sanitizePendingRecurring(raw: unknown): Record<string, PendingRecurringEntry> {
@@ -238,6 +275,9 @@ export function parseDeviceBlob(raw: string | null, fallbackDeviceId: string): D
     const completions = sanitizeCompletionTuples(parsed.completions);
     const reschedules = sanitizeRescheduleTuples(parsed.reschedules);
     const recurringEvents = sanitizeRecurringEventTuples(parsed.recurringEvents);
+    const noteUpdatedAt = sanitizeNumberMap(parsed.noteUpdatedAt);
+    const habitEditUpdatedAt = sanitizeNestedNumberMap(parsed.habitEditUpdatedAt);
+    const taskRepeatCfgIds = sanitizeStringMap(parsed.taskRepeatCfgIds);
     return {
       schema: 1,
       deviceId: typeof parsed.deviceId === 'string' && parsed.deviceId ? parsed.deviceId : fallbackDeviceId,
@@ -250,6 +290,7 @@ export function parseDeviceBlob(raw: string | null, fallbackDeviceId: string): D
       taskParents: sanitizeStringMap(parsed.taskParents),
       taskTags: sanitizeStringArrayMap(parsed.taskTags),
       tagTitles: sanitizeStringMap(parsed.tagTitles),
+      ...(Object.keys(taskRepeatCfgIds).length > 0 ? { taskRepeatCfgIds } : {}),
       dailyGoals: sanitizeNumberMap(parsed.dailyGoals),
       completions,
       reschedules,
@@ -258,9 +299,11 @@ export function parseDeviceBlob(raw: string | null, fallbackDeviceId: string): D
       pendingRecurring: sanitizePendingRecurring(parsed.pendingRecurring),
       planSnapshots: sanitizeStringArrayMap(parsed.planSnapshots),
       habits: sanitizeHabitsMap(parsed.habits),
+      ...(Object.keys(habitEditUpdatedAt).length > 0 ? { habitEditUpdatedAt } : {}),
+      ...(Object.keys(noteUpdatedAt).length > 0 ? { noteUpdatedAt } : {}),
       deletedHabitIds: sanitizeStringArray(parsed.deletedHabitIds),
       deletedSessionKeys: sanitizeStringArray(parsed.deletedSessionKeys),
-      activeSession: parsed.activeSession ?? null,
+      activeSession: sanitizeActiveSession(parsed.activeSession),
     };
   } catch {
     return createEmptyDeviceBlob(fallbackDeviceId);

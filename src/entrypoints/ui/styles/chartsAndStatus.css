@@ -46,6 +46,23 @@
   flex-direction: column;
   gap: 2px;
 }
+.ti-card-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.ti-gantt-add-btn {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 11px;
+  font-size: 0.78rem;
+}
+.ti-gantt-add-btn .material-icons {
+  font-size: 15px;
+}
 .ti-card-sub {
   font-size: 0.78rem;
   color: var(--text-color-muted, #94a3b8);
@@ -211,20 +228,6 @@
   color: var(--text-color-muted, #94a3b8);
   background: var(--divider-color, rgba(128, 128, 128, 0.16));
 }
-.ti-report-pre {
-  margin: 0;
-  padding: 14px;
-  max-height: 320px;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-  border-radius: 10px;
-  border: 1px solid var(--divider-color, rgba(128, 128, 128, 0.2));
-  background: var(--bg, rgba(128, 128, 128, 0.05));
-  font-family: var(--font-mono-stack, monospace);
-  font-size: 0.82rem;
-  line-height: 1.5;
-}
 .ti-focus-ratio-layout {
   display: grid;
   grid-template-columns: 190px minmax(0, 1fr);
@@ -249,27 +252,17 @@
   flex-shrink: 0;
   animation: ti-pulse 1.8s infinite;
 }
+.ti-no-anim .ti-live-dot {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ti-live-dot {
+    animation: none;
+  }
+}
 @keyframes ti-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
-}
-.ti-toggle-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 4px;
-  margin: 8px 0 4px;
-}
-.ti-toggle-grid label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-.ti-toggle-grid label:hover {
-  background: var(--state-hover, rgba(128, 128, 128, 0.1));
 }
 dialog.ti-dialog {
   max-width: 560px;

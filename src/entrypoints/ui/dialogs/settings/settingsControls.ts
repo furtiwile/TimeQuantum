@@ -1,5 +1,6 @@
 import type { HostSnapshot } from '../../../../domain/types';
 import { $, el } from '../../core/dom';
+import { closeActivePopover, hasActivePopover, wireDialogBackdropClose } from '../../components/customControls';
 
 export type SettingsTabId = 'general' | 'dashboard' | 'goals' | 'power' | 'data';
 
@@ -157,15 +158,12 @@ export function wireSettingsChrome(
 ): void {
   if (!customizeBackdropWired) {
     customizeBackdropWired = true;
-    dialog.addEventListener('click', (e) => {
-      if (e.target !== dialog) return;
-      const rect = dialog.getBoundingClientRect();
-      const inside =
-        e.clientX >= rect.left &&
-        e.clientX <= rect.right &&
-        e.clientY >= rect.top &&
-        e.clientY <= rect.bottom;
-      if (!inside) dialog.close();
+    wireDialogBackdropClose(dialog);
+    dialog.addEventListener('cancel', (e) => {
+      if (hasActivePopover() || dialog.querySelector('.ti-select-wrap.is-open, .ti-time-wrap.is-open')) {
+        e.preventDefault();
+        closeActivePopover();
+      }
     });
     $('tiSettingsCloseBtn').addEventListener('click', () => dialog.close());
     if (onClose) dialog.addEventListener('close', onClose);

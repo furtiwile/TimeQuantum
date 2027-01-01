@@ -1,4 +1,4 @@
-import type { MergedStoreData, RangePeriod } from '../../domain/types';
+import type { HabitRecord, MergedStoreData, RangePeriod } from '../../domain/types';
 import type { HabitAnalyticsData, HabitAnalyticsItem, HabitTrendBucket, SpDataInput } from '../../domain/interfaces';
 import { mergeHabits } from '../storage/habitStore';
 
@@ -51,13 +51,31 @@ function buildTrendBuckets(
   };
 }
 
-function computeStreaks(countOnDay: Record<string, number>, anchorDay: string): { currentStreak: number; bestStreak: number } {
-  const anchorEpoch = dayKeyToEpochDay(anchorDay);
+interface CachedHabitEntry {
+  id: string;
+  title: string;
+  type: string;
+  isEnabled: boolean;
+  countOnDay: Record<string, number>;
+  activeSet: Set<number>;
+  bestStreak: number;
+}
+
+interface HabitsCacheEntry {
+  spCountersRef: SpDataInput['simpleCounters'];
+  deletedSig: string;
+  entries: CachedHabitEntry[];
+}
+
+const habitsCache = new WeakMap<object, HabitsCacheEntry>();
+
+function buildHabitCacheEntry(h: HabitRecord): CachedHabitEntry {
   const activeEpochs: number[] = [];
   const activeSet = new Set<number>();
   let isSorted = true;
   let lastEp = -Infinity;
-  for (const [d, count] of Object.entries(countOnDay)) {
+  for (const d in h.countOnDay) {
+    const count = h.countOnDay[d];
     if (count > 0) {
       const ep = dayKeyToEpochDay(d);
       if (ep < lastEp) isSorted = false;
@@ -66,38 +84,39 @@ function computeStreaks(countOnDay: Record<string, number>, anchorDay: string): 
       activeSet.add(ep);
     }
   }
-
-  let currentStreak = 0;
-  let cursor = activeSet.has(anchorEpoch) ? anchorEpoch : activeSet.has(anchorEpoch - 1) ? anchorEpoch - 1 : NaN;
-  while (!Number.isNaN(cursor) && activeSet.has(cursor)) {
-    currentStreak += 1;
-    cursor -= 1;
-  }
-
   if (!isSorted) activeEpochs.sort((a, b) => a - b);
   let bestStreak = 0;
   let run = 0;
   let prev = -Infinity;
-  for (const ep of activeEpochs) {
+  for (let i = 0; i < activeEpochs.length; i++) {
+    const ep = activeEpochs[i];
     run = ep === prev + 1 ? run + 1 : 1;
     if (run > bestStreak) bestStreak = run;
     prev = ep;
   }
-  return { currentStreak, bestStreak };
+  return {
+    id: h.id,
+    title: h.title,
+    type: h.type,
+    isEnabled: h.isEnabled ?? true,
+    countOnDay: h.countOnDay,
+    activeSet,
+    bestStreak,
+  };
 }
 
-export function buildHabitAnalytics(
-  store: MergedStoreData,
-  sp: SpDataInput,
-  rangeDays: string[],
-  workSecByDay: Map<string, number>,
-  anchorDay: string,
-  period: RangePeriod = 'month',
-): HabitAnalyticsData {
-  const deletedSet = store.deletedHabitIds?.length ? new Set(store.deletedHabitIds) : null;
-  const ownHabits = store.habits || {};
-  const spCounters = sp.simpleCounters;
-  let merged: Record<string, (typeof ownHabits)[string]>;
+function getOrBuildCachedHabits(
+  ownHabits: Record<string, HabitRecord>,
+  spCounters: SpDataInput['simpleCounters'],
+  deletedHabitIds?: string[],
+): CachedHabitEntry[] {
+  const deletedSig = deletedHabitIds?.length ? deletedHabitIds.join('\0') : '';
+  const cached = habitsCache.get(ownHabits);
+  if (cached && cached.spCountersRef === spCounters && cached.deletedSig === deletedSig) {
+    return cached.entries;
+  }
+  const deletedSet = deletedHabitIds?.length ? new Set(deletedHabitIds) : null;
+  let merged: Record<string, HabitRecord>;
   if (!spCounters || Object.keys(spCounters).length === 0) {
     if (!deletedSet) {
       merged = ownHabits;
@@ -110,7 +129,38 @@ export function buildHabitAnalytics(
   } else {
     merged = mergeHabits(ownHabits, spCounters, deletedSet ?? undefined).merged;
   }
-  const items: HabitAnalyticsItem[] = Object.values(merged).map((h) => {
+  const entries = Object.values(merged).map(buildHabitCacheEntry);
+  habitsCache.set(ownHabits, { spCountersRef: spCounters, deletedSig, entries });
+  return entries;
+}
+
+function computeCurrentStreak(activeSet: Set<number>, anchorDay: string): number {
+  const anchorEpoch = dayKeyToEpochDay(anchorDay);
+  let cursor = activeSet.has(anchorEpoch)
+    ? anchorEpoch
+    : activeSet.has(anchorEpoch - 1)
+      ? anchorEpoch - 1
+      : NaN;
+  let currentStreak = 0;
+  while (!Number.isNaN(cursor) && activeSet.has(cursor)) {
+    currentStreak += 1;
+    cursor -= 1;
+  }
+  return currentStreak;
+}
+
+export function buildHabitAnalytics(
+  store: MergedStoreData,
+  sp: SpDataInput,
+  rangeDays: string[],
+  workSecByDay: Map<string, number>,
+  anchorDay: string,
+  period: RangePeriod = 'month',
+  todayStr?: string,
+): HabitAnalyticsData {
+  const ownHabits = store.habits || {};
+  const entries = getOrBuildCachedHabits(ownHabits, sp.simpleCounters, store.deletedHabitIds);
+  const items: HabitAnalyticsItem[] = entries.map((h) => {
     const isStopwatch = h.type === 'StopWatch';
     const values = rangeDays.map((d) => {
       const rawVal = h.countOnDay[d];
@@ -134,7 +184,7 @@ export function buildHabitAnalytics(
         activeDays += 1;
         activeFocusSum += focusMin;
         activeFocusCount += 1;
-      } else {
+      } else if (!todayStr || d <= todayStr) {
         inactiveFocusSum += focusMin;
         inactiveFocusCount += 1;
       }
@@ -142,17 +192,17 @@ export function buildHabitAnalytics(
 
     const avgActive = activeFocusCount > 0 ? activeFocusSum / activeFocusCount : null;
     const avgInactive = inactiveFocusCount > 0 ? inactiveFocusSum / inactiveFocusCount : null;
-    const { currentStreak, bestStreak } = computeStreaks(h.countOnDay, anchorDay);
+    const currentStreak = computeCurrentStreak(h.activeSet, anchorDay);
     return {
       id: h.id,
       title: h.title,
       type: h.type,
-      isEnabled: h.isEnabled ?? true,
+      isEnabled: h.isEnabled,
       isStopwatch,
       activeDays,
       totalValue,
       currentStreak,
-      bestStreak,
+      bestStreak: h.bestStreak,
       avgFocusOnActiveMin: avgActive !== null ? Math.round(avgActive) : null,
       avgFocusOnInactiveMin: avgInactive !== null ? Math.round(avgInactive) : null,
       focusDeltaMin: avgActive !== null && avgInactive !== null ? Math.round(avgActive - avgInactive) : null,

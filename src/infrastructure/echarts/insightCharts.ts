@@ -49,7 +49,7 @@ export function buildHourHeatmapOption(data: HourHeatmapData, theme: ChartTheme)
     },
     grid: { top: 12, right: 16, bottom: 48, left: 64 },
     xAxis: { type: 'category', data: data.hours.map((h) => HOUR_LABELS[h] ?? String(h).padStart(2, '0')), axisLabel: { color: theme.textMuted, fontSize: 10 }, axisLine: { lineStyle: { color: theme.divider } } },
-    yAxis: { type: 'category', data: data.days.map(formatShortDate), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
+    yAxis: { type: 'category', inverse: true, data: data.days.map(formatShortDate), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
     visualMap: {
       min: 0,
       max: Number.isFinite(data.maxMinutes) ? Math.max(1, data.maxMinutes) : 1,
@@ -97,7 +97,35 @@ export function buildFocusTrendOption(data: FocusTrendData, theme: ChartTheme): 
   return {
     animationDuration: 200,
     textStyle: { fontFamily: theme.fontFamily, color: theme.text },
-    tooltip: { ...baseTooltip(theme), trigger: 'axis' },
+    tooltip: {
+      ...baseTooltip(theme),
+      trigger: 'axis',
+      formatter: (params: Array<{ dataIndex?: number; seriesName?: string; value?: number | null; color?: string }>) => {
+        if (!Array.isArray(params) || params.length === 0) return '';
+        const idx = params[0].dataIndex ?? 0;
+        const header = data.labels[idx] || '';
+        const lines: string[] = [];
+        for (const p of params) {
+          if (p.value === null || p.value === undefined) continue;
+          const val = Number(p.value);
+          if (!Number.isFinite(val)) continue;
+          const name = p.seriesName || '';
+          const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${escapeHtml(String(p.color || ''))};margin-right:6px;"></span>`;
+          let formatted: string;
+          if (name.includes('%')) {
+            formatted = `${Math.round(val)}%`;
+          } else if (name.includes('min')) {
+            formatted = formatDurationMinutes(val);
+          } else if (name.includes('/ hr')) {
+            formatted = `${Math.round(val * 10) / 10}/hr`;
+          } else {
+            formatted = String(val);
+          }
+          lines.push(`${dot}${escapeHtml(name)}: ${formatted}`);
+        }
+        return `<strong>${escapeHtml(header)}</strong>${lines.length ? '<br/>' + lines.join('<br/>') : ''}`;
+      },
+    },
     legend: { top: 0, icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { color: theme.textMuted, fontSize: 11 } },
     grid: { top: 34, right: 48, bottom: 28, left: 48 },
     xAxis: { type: 'category', data: data.labels, axisLabel: { color: theme.textMuted }, axisLine: { lineStyle: { color: theme.divider } } },
@@ -157,7 +185,29 @@ export function buildFatigueCurveOption(data: FatigueCurveData, theme: ChartThem
   return {
     animationDuration: 200,
     textStyle: { fontFamily: theme.fontFamily, color: theme.text },
-    tooltip: { ...baseTooltip(theme), trigger: 'axis' },
+    tooltip: {
+      ...baseTooltip(theme),
+      trigger: 'axis',
+      formatter: (params: Array<{ dataIndex?: number; seriesName?: string; value?: number | null; color?: string }>) => {
+        if (!Array.isArray(params) || params.length === 0) return '';
+        const idx = params[0].dataIndex ?? 0;
+        const h = data.hours[idx] ?? idx;
+        const startLabel = HOUR_LABELS[h] ?? String(h).padStart(2, '0');
+        const endH = (h + 1) % 24;
+        const endLabel = HOUR_LABELS[endH] ?? String(endH).padStart(2, '0');
+        const lines: string[] = [];
+        for (const p of params) {
+          if (p.value === null || p.value === undefined) continue;
+          const val = Number(p.value);
+          if (!Number.isFinite(val)) continue;
+          const name = p.seriesName || '';
+          const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${escapeHtml(String(p.color || ''))};margin-right:6px;"></span>`;
+          const formatted = name.includes('min') ? formatDurationMinutes(val) : String(Math.round(val));
+          lines.push(`${dot}${escapeHtml(name)}: ${formatted}`);
+        }
+        return `<strong>${startLabel}:00–${endLabel}:00</strong>${lines.length ? '<br/>' + lines.join('<br/>') : ''}`;
+      },
+    },
     legend: { top: 0, icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { color: theme.textMuted, fontSize: 11 } },
     grid: { top: 34, right: 44, bottom: 28, left: 48 },
     xAxis: { type: 'category', data: data.hours.map((h) => HOUR_LABELS[h] ?? String(h).padStart(2, '0')), axisLabel: { color: theme.textMuted, fontSize: 10 }, axisLine: { lineStyle: { color: theme.divider } } },

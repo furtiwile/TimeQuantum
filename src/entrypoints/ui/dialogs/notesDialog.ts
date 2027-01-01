@@ -1,4 +1,5 @@
 import { $, copyTextToClipboard } from '../core/dom';
+import { wireDialogBackdropClose } from '../components/customControls';
 
 export interface NotesDialogPayload {
   title: string;
@@ -12,6 +13,7 @@ export function openNotesDialog(
   onNotify: (msg: string, type: 'SUCCESS' | 'WARNING') => void,
 ): void {
   const dialog = $<HTMLDialogElement>('tiNotesDialog');
+  wireDialogBackdropClose(dialog);
   const parentEl = $('tiNotesParent');
   if (payload.parentTitle) {
     parentEl.textContent = `${payload.parentTitle} →`;

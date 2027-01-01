@@ -12,6 +12,7 @@ import {
   RecurringEventTuple,
   RescheduleTuple,
   STORAGE_KEYS,
+  SessionTuple,
   YearlyArchiveBlob,
 } from '../../domain/types';
 import type {
@@ -35,7 +36,7 @@ import {
   mergeRescheduleTupleLists,
   mergeTaskTagsMap,
 } from './mergeHelpers';
-import { decompressNotesMap, mergeTaskNotes } from './compression';
+import { decompressNotesMap, mergeTaskNotes, utf8ByteLength } from './compression';
 import {
   MergedMemoEntry,
   captureOwnBlobSnapshot,
@@ -52,6 +53,24 @@ function appendSessionsSorted(target: MergedStoreData['sessions'], items: Merged
 
 let lastMergedMemo: MergedMemoEntry | null = null;
 
+interface CachedRemoteBundle {
+  ownDeviceId: string;
+  archiveYearsKey: string;
+  includeNotes: boolean;
+  remoteKeys: string[];
+  remoteBlobs: DeviceBlob[];
+  archiveResult: { archives: YearlyArchiveBlob[]; archiveInfo: ArchiveStorageInfo; archiveSig: string };
+  remoteNotesResult: {
+    notes: Record<string, string>;
+    byDevice: Map<string, Record<string, string>>;
+    notesSig: string;
+  } | null;
+  remoteSig: string;
+  notesSig: string;
+}
+
+let lastRemoteBundle: CachedRemoteBundle | null = null;
+
 export type DeviceKeyDiscoverer = (
   backend: SyncedStoragePort & KeyDiscoveryPort,
   ownDeviceId: string,
@@ -66,6 +85,7 @@ export function clearStorageMemoCaches(): void {
   remoteNotesCache.clear();
   remoteArchiveCache.clear();
   lastMergedMemo = null;
+  lastRemoteBundle = null;
 }
 
 export async function discoverArchiveKeys(backend: KeyDiscoveryPort): Promise<string[]> {
@@ -127,7 +147,7 @@ export async function loadYearlyArchives(
         const cached = remoteArchiveCache.get(key);
         if (cached && cached.fp === fp) return { archive: cached.archive, sig: `${key}=${fp}` };
         const archive = parseYearlyArchive(raw, deviceId, year);
-        remoteArchiveCache.set(key, { fp, bytes: raw.length, archive });
+        remoteArchiveCache.set(key, { fp, bytes: utf8ByteLength(raw), archive });
         return { archive, sig: `${key}=${fp}` };
       } catch {
         return null;
@@ -162,14 +182,23 @@ export async function loadYearlyArchives(
 async function loadRemoteNotesWithSig(
   backend: SyncedStoragePort & KeyDiscoveryPort,
   ownDeviceId: string,
-): Promise<{ notes: Record<string, string>; notesSig: string }> {
+): Promise<{
+  notes: Record<string, string>;
+  byDevice: Map<string, Record<string, string>>;
+  notesSig: string;
+}> {
   const ownArchiveKey = `${STORAGE_KEYS.NOTES_KEY_PREFIX}${ownDeviceId}`;
   const ownRecentKey = `${STORAGE_KEYS.NOTES_RECENT_KEY_PREFIX}${ownDeviceId}`;
   const merged: Record<string, string> = {};
+  const byDevice = new Map<string, Record<string, string>>();
   const sigParts: string[] = [];
 
   if (typeof backend.listSyncedDataKeys === 'function') {
-    const readKey = async (key: string): Promise<{ notes: Record<string, string>; sig: string } | null> => {
+    const readKey = async (
+      key: string,
+      deviceId: string,
+      isRecent: boolean,
+    ): Promise<{ deviceId: string; isRecent: boolean; notes: Record<string, string>; sig: string } | null> => {
       try {
         const raw = await backend.loadSyncedData(key);
         if (!raw) return null;
@@ -179,7 +208,7 @@ async function loadRemoteNotesWithSig(
         if (!cached || cached.fp !== fp) {
           remoteNotesCache.set(key, { fp, notes: parsed });
         }
-        return { notes: parsed, sig: `${key}=${fp}` };
+        return { deviceId, isRecent, notes: parsed, sig: `${key}=${fp}` };
       } catch {
         return null;
       }
@@ -189,28 +218,50 @@ async function loadRemoteNotesWithSig(
         backend.listSyncedDataKeys(STORAGE_KEYS.NOTES_KEY_PREFIX),
         backend.listSyncedDataKeys(STORAGE_KEYS.NOTES_RECENT_KEY_PREFIX),
       ]);
-      const uniqueKeys = Array.from(
-        new Set([...archiveKeys, ...recentKeys].filter((k) => k !== ownArchiveKey && k !== ownRecentKey)),
-      ).sort();
-      const validSet = new Set(uniqueKeys);
+      const filteredArchive = archiveKeys.filter((k) => k !== ownArchiveKey && k.startsWith(STORAGE_KEYS.NOTES_KEY_PREFIX));
+      const filteredRecent = recentKeys.filter((k) => k !== ownRecentKey && k.startsWith(STORAGE_KEYS.NOTES_RECENT_KEY_PREFIX));
+      const entries = [
+        ...filteredArchive.map((key) => ({
+          key,
+          deviceId: key.slice(STORAGE_KEYS.NOTES_KEY_PREFIX.length),
+          isRecent: false,
+        })),
+        ...filteredRecent.map((key) => ({
+          key,
+          deviceId: key.slice(STORAGE_KEYS.NOTES_RECENT_KEY_PREFIX.length),
+          isRecent: true,
+        })),
+      ].sort((a, b) => a.key.localeCompare(b.key));
+      const validSet = new Set(entries.map((e) => e.key));
       for (const cachedKey of remoteNotesCache.keys()) {
         if (!validSet.has(cachedKey)) remoteNotesCache.delete(cachedKey);
       }
-      const loaded = await Promise.all(uniqueKeys.map(readKey));
+      const loaded = await Promise.all(entries.map((e) => readKey(e.key, e.deviceId, e.isRecent)));
+      const archiveByDev = new Map<string, Record<string, string>>();
+      const recentByDev = new Map<string, Record<string, string>>();
       for (const item of loaded) {
         if (!item) continue;
         sigParts.push(item.sig);
+        const map = item.isRecent ? recentByDev : archiveByDev;
+        map.set(item.deviceId, item.notes);
         for (const [id, text] of Object.entries(item.notes)) {
           if (!text) continue;
           const cur = merged[id];
           if (!cur || text.length > cur.length) merged[id] = text;
         }
       }
+      const allDevIds = new Set([...archiveByDev.keys(), ...recentByDev.keys()]);
+      for (const devId of allDevIds) {
+        byDevice.set(devId, {
+          ...(archiveByDev.get(devId) || {}),
+          ...(recentByDev.get(devId) || {}),
+        });
+      }
     } catch {
       // Fallback to ownNotes only
     }
   }
-  return { notes: merged, notesSig: sigParts.join(';') };
+  return { notes: merged, byDevice, notesSig: sigParts.join(';') };
 }
 
 export async function loadMergedNotes(
@@ -234,56 +285,96 @@ export async function loadMergedStore(
   includeNotes = true,
   archiveYears: string[] | 'all' = [],
   discoverKeys: DeviceKeyDiscoverer = defaultDiscoverDeviceKeys,
+  refreshRemote = true,
 ): Promise<MergedStoreData> {
   const targetYears: Set<string> | 'all' = archiveYears === 'all' ? 'all' : new Set(archiveYears);
-  const [keys, archiveResult] = await Promise.all([
-    discoverKeys(backend, ownDeviceId),
-    loadYearlyArchives(backend, targetYears),
-  ]);
-  const ownKey = `${STORAGE_KEYS.DEVICE_KEY_PREFIX}${ownDeviceId}`;
-
-  const remoteKeys = keys.filter((k) => k !== ownKey);
-  const remoteKeySet = new Set(remoteKeys);
-  for (const cachedKey of remoteBlobCache.keys()) {
-    if (!remoteKeySet.has(cachedKey)) remoteBlobCache.delete(cachedKey);
-  }
-  const loadedBlobs = await Promise.all(
-    remoteKeys.map(async (key): Promise<{ blob: DeviceBlob; sig: string } | null> => {
-      try {
-        const raw = await backend.loadSyncedData(key);
-        if (raw === null) return null;
-        const fp = hashString64(raw);
-        const cached = remoteBlobCache.get(key);
-        const parsed =
-          cached && cached.fp === fp
-            ? cached.blob
-            : parseDeviceBlob(raw, key.slice(STORAGE_KEYS.DEVICE_KEY_PREFIX.length));
-        if (!cached || cached.fp !== fp) {
-          remoteBlobCache.set(key, { fp, blob: parsed });
-        }
-        return { blob: parsed, sig: `${key}=${fp}` };
-      } catch {
-        return null;
-      }
-    }),
-  );
-  const remoteSigParts: string[] = [];
-  const remoteBlobs: DeviceBlob[] = [];
-  for (let i = 0; i < loadedBlobs.length; i++) {
-    const item = loadedBlobs[i];
-    if (!item) continue;
-    remoteSigParts.push(item.sig);
-    remoteBlobs.push(item.blob);
-  }
-  remoteBlobs.sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
-
-  const remoteNotesResult = includeNotes
-    ? await loadRemoteNotesWithSig(backend, ownDeviceId)
-    : null;
-  const notesSig = remoteNotesResult ? remoteNotesResult.notesSig : '';
   const archiveYearsKey =
     archiveYears === 'all' ? 'all' : Array.from(targetYears).sort().join(',');
-  const remoteSig = `${remoteKeys.join(',')}|${remoteSigParts.join(';')}|${archiveResult.archiveSig}`;
+
+  let remoteBlobs: DeviceBlob[];
+  let archiveResult: { archives: YearlyArchiveBlob[]; archiveInfo: ArchiveStorageInfo; archiveSig: string };
+  let remoteNotesResult: {
+    notes: Record<string, string>;
+    byDevice: Map<string, Record<string, string>>;
+    notesSig: string;
+  } | null;
+  let remoteSig: string;
+  let notesSig: string;
+
+  if (
+    !refreshRemote &&
+    lastRemoteBundle &&
+    lastRemoteBundle.ownDeviceId === ownDeviceId &&
+    lastRemoteBundle.archiveYearsKey === archiveYearsKey &&
+    lastRemoteBundle.includeNotes === includeNotes
+  ) {
+    remoteBlobs = lastRemoteBundle.remoteBlobs;
+    archiveResult = lastRemoteBundle.archiveResult;
+    remoteNotesResult = lastRemoteBundle.remoteNotesResult;
+    remoteSig = lastRemoteBundle.remoteSig;
+    notesSig = lastRemoteBundle.notesSig;
+  } else {
+    const [keys, loadedArchiveResult] = await Promise.all([
+      discoverKeys(backend, ownDeviceId),
+      loadYearlyArchives(backend, targetYears),
+    ]);
+    archiveResult = loadedArchiveResult;
+    const ownKey = `${STORAGE_KEYS.DEVICE_KEY_PREFIX}${ownDeviceId}`;
+
+    const remoteKeys = keys.filter((k) => k !== ownKey);
+    const remoteKeySet = new Set(remoteKeys);
+    for (const cachedKey of remoteBlobCache.keys()) {
+      if (!remoteKeySet.has(cachedKey)) remoteBlobCache.delete(cachedKey);
+    }
+    const loadedBlobs = await Promise.all(
+      remoteKeys.map(async (key): Promise<{ blob: DeviceBlob; sig: string } | null> => {
+        try {
+          const raw = await backend.loadSyncedData(key);
+          if (raw === null) return null;
+          const fp = hashString64(raw);
+          const cached = remoteBlobCache.get(key);
+          const parsed =
+            cached && cached.fp === fp
+              ? cached.blob
+              : parseDeviceBlob(raw, key.slice(STORAGE_KEYS.DEVICE_KEY_PREFIX.length));
+          if (!cached || cached.fp !== fp) {
+            remoteBlobCache.set(key, { fp, blob: parsed });
+          }
+          return { blob: parsed, sig: `${key}=${fp}` };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const remoteSigParts: string[] = [];
+    remoteBlobs = [];
+    for (let i = 0; i < loadedBlobs.length; i++) {
+      const item = loadedBlobs[i];
+      if (!item) continue;
+      remoteSigParts.push(item.sig);
+      remoteBlobs.push(item.blob);
+    }
+    remoteBlobs.sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
+
+    remoteNotesResult = includeNotes
+      ? await loadRemoteNotesWithSig(backend, ownDeviceId)
+      : null;
+    notesSig = remoteNotesResult ? remoteNotesResult.notesSig : '';
+    remoteSig = `${remoteKeys.join(',')}|${remoteSigParts.join(';')}|${archiveResult.archiveSig}`;
+
+    lastRemoteBundle = {
+      ownDeviceId,
+      archiveYearsKey,
+      includeNotes,
+      remoteKeys,
+      remoteBlobs,
+      archiveResult,
+      remoteNotesResult,
+      remoteSig,
+      notesSig,
+    };
+  }
+
   const currentMonth = formatMonthKey(nowMs, startOfNextDayDiffMs);
   const soonCutoff = subtractMonths(currentMonth, Math.max(0, config.retentionMonths - 1));
   const ownSnap = captureOwnBlobSnapshot(ownBlob, ownNotes);
@@ -311,18 +402,31 @@ export async function loadMergedStore(
     };
   }
 
-  const blobs: DeviceBlob[] = [...remoteBlobs, ownBlob];
+  const blobs: DeviceBlob[] = [...remoteBlobs, ownBlob].sort(
+    (a, b) => (a.updatedAt || 0) - (b.updatedAt || 0),
+  );
 
   const deletedSessionSet = new Set<string>();
+  const deletedStartSecs = new Set<number>();
   for (const b of blobs) {
-    for (const k of b.deletedSessionKeys || []) deletedSessionSet.add(k);
+    const del = b.deletedSessionKeys;
+    if (!del) continue;
+    for (let i = 0; i < del.length; i++) {
+      const k = del[i];
+      deletedSessionSet.add(k);
+      const colon = k.indexOf(':');
+      if (colon > 0) {
+        const sec = Number(k.slice(0, colon));
+        if (Number.isFinite(sec)) deletedStartSecs.add(sec);
+      }
+    }
   }
-  const filteredByBlob = blobs.map((b) =>
-    deletedSessionSet.size === 0 ? b.sessions : b.sessions.filter((s) => !deletedSessionSet.has(sessionKey(s))),
-  );
-  const filteredByArchive = archiveResult.archives.map((a) =>
-    deletedSessionSet.size === 0 ? a.sessions : a.sessions.filter((s) => !deletedSessionSet.has(sessionKey(s))),
-  );
+  const filterSessions = (list: SessionTuple[]): SessionTuple[] => {
+    if (deletedSessionSet.size === 0) return list;
+    return list.filter((s) => !deletedStartSecs.has(s[0]) || !deletedSessionSet.has(sessionKey(s)));
+  };
+  const filteredByBlob = blobs.map((b) => filterSessions(b.sessions));
+  const filteredByArchive = archiveResult.archives.map((a) => filterSessions(a.sessions));
   const hotSessions = deduplicateSessions(filteredByBlob);
   const sessions =
     archiveResult.archives.length === 0
@@ -336,11 +440,13 @@ export async function loadMergedStore(
   const summaryMaps: Array<Record<string, MonthlySummary>> = [];
   const summariesByDevice: Record<string, Record<string, MonthlySummary>> = {};
   let habits: Record<string, HabitRecord> = {};
+  const habitEditUpdatedAt: Record<string, Record<string, number>> = {};
   const taskTitles: Record<string, string> = {};
   const projectTitles: Record<string, string> = {};
   const taskParents: Record<string, string> = {};
   const taskTags: Record<string, string[]> = {};
   const tagTitles: Record<string, string> = {};
+  const taskRepeatCfgIds: Record<string, string> = {};
   const dailyGoals: Record<string, number> = {};
   const recurringTitles: Record<string, string> = {};
   const pendingRecurring: Record<string, PendingRecurringEntry> = {};
@@ -359,6 +465,7 @@ export async function loadMergedStore(
     Object.assign(taskParents, a.taskParents);
     mergeTaskTagsMap(taskTags, a.taskTags);
     Object.assign(tagTitles, a.tagTitles);
+    if (a.taskRepeatCfgIds) Object.assign(taskRepeatCfgIds, a.taskRepeatCfgIds);
     mergeDailyGoalsMap(dailyGoals, a.dailyGoals);
     Object.assign(recurringTitles, a.recurringTitles);
     mergePlanSnapshotsMap(planSnapshots, a.planSnapshots);
@@ -380,12 +487,20 @@ export async function loadMergedStore(
     const b = blobs[i];
     summaryMaps.push(b.summaries);
     summariesByDevice[b.deviceId] = b.summaries;
-    habits = mergeHabits(habits, b.habits || {}, deletedSet).merged;
+    habits = mergeHabits(
+      habits,
+      b.habits || {},
+      deletedSet,
+      habitEditUpdatedAt,
+      b.habitEditUpdatedAt,
+      habitEditUpdatedAt,
+    ).merged;
     Object.assign(taskTitles, b.taskTitles);
     Object.assign(projectTitles, b.projectTitles);
     if (b.taskParents) Object.assign(taskParents, b.taskParents);
     mergeTaskTagsMap(taskTags, b.taskTags);
     if (b.tagTitles) Object.assign(tagTitles, b.tagTitles);
+    if (b.taskRepeatCfgIds) Object.assign(taskRepeatCfgIds, b.taskRepeatCfgIds);
     mergeDailyGoalsMap(dailyGoals, b.dailyGoals);
     if (b.recurringTitles) Object.assign(recurringTitles, b.recurringTitles);
     mergePendingRecurringMap(pendingRecurring, b.pendingRecurring);
@@ -405,14 +520,62 @@ export async function loadMergedStore(
     appendSessionsSorted(bucket.sessions, filteredByBlob[i]);
   }
 
+  for (let i = 0; i < deviceBuckets.length; i++) {
+    deviceBuckets[i].sessions = deduplicateSessions([deviceBuckets[i].sessions]);
+  }
+
   const summaries = mergeMonthlySummaryMaps(summaryMaps);
   const completions = mergeCompletionTupleLists(completionLists);
   const reschedules = mergeRescheduleTupleLists(rescheduleLists);
   const recurringEvents = mergeRecurringEventTupleLists(recurringEventLists);
 
-  const taskNotes = remoteNotesResult
-    ? mergeTaskNotes(remoteNotesResult.notes, ownNotes).merged
-    : ownNotes;
+  let taskNotes: Record<string, string> = {};
+  const mergedNoteUpdatedAt: Record<string, number> = {};
+  if (includeNotes) {
+    // 1. Cold yearly archive notes (lowest precedence, untimestamped)
+    for (let i = 0; i < archiveResult.archives.length; i++) {
+      const aNotes = archiveResult.archives[i].taskNotes;
+      if (aNotes) taskNotes = mergeTaskNotes(taskNotes, aNotes).merged;
+    }
+    // 2. Per-device notes merged with LWW noteUpdatedAt in blob updatedAt order
+    const seenNoteDevices = new Set<string>();
+    for (let i = 0; i < blobs.length; i++) {
+      const b = blobs[i];
+      seenNoteDevices.add(b.deviceId);
+      const bNotes =
+        b.deviceId === ownDeviceId ? ownNotes : remoteNotesResult?.byDevice.get(b.deviceId);
+      const bTs = b.noteUpdatedAt;
+      if (!bNotes && !bTs) continue;
+      const incoming: Record<string, string> = bNotes ? { ...bNotes } : {};
+      if (bTs) {
+        for (const id of Object.keys(bTs)) {
+          if (!(id in incoming)) incoming[id] = '';
+        }
+      }
+      taskNotes = mergeTaskNotes(
+        taskNotes,
+        incoming,
+        mergedNoteUpdatedAt,
+        bTs,
+        mergedNoteUpdatedAt,
+      ).merged;
+    }
+    // 3. Orphan remote note keys whose device blob is absent
+    if (remoteNotesResult) {
+      for (const [devId, orphanNotes] of remoteNotesResult.byDevice.entries()) {
+        if (seenNoteDevices.has(devId)) continue;
+        taskNotes = mergeTaskNotes(
+          taskNotes,
+          orphanNotes,
+          mergedNoteUpdatedAt,
+          undefined,
+          mergedNoteUpdatedAt,
+        ).merged;
+      }
+    }
+  } else {
+    taskNotes = ownNotes;
+  }
 
   const soonUpperSec = monthCutoffUpperBoundSec(soonCutoff, startOfNextDayDiffMs);
   const oldestSessionMonth =
@@ -435,6 +598,7 @@ export async function loadMergedStore(
     taskParents,
     taskTags,
     tagTitles,
+    taskRepeatCfgIds,
     dailyGoals,
     completions,
     reschedules,
@@ -446,6 +610,9 @@ export async function loadMergedStore(
     ownDeviceId,
     ownDeviceLabel: ownBlob.deviceLabel || '',
     taskNotes,
+    ...(includeNotes && Object.keys(mergedNoteUpdatedAt).length > 0
+      ? { noteUpdatedAt: mergedNoteUpdatedAt }
+      : {}),
     notesStorage,
     archiveInfo: archiveResult.archiveInfo,
     habits,

@@ -1,5 +1,5 @@
             <!-- DATA & BACKUP -->
-            <section class="ti-settings-panel hidden" data-settings-panel="data">
+            <section class="ti-settings-panel hidden" data-settings-panel="data" role="tabpanel">
               <div class="ti-settings-section-head">
                 <h3>Data &amp; Backup</h3>
                 <span class="ti-scope-pill">
@@ -8,49 +8,147 @@
                 </span>
               </div>
 
+              <div id="tiBackupHealthCard" class="ti-setting-card ti-backup-health">
+                <div class="ti-backup-health-main">
+                  <span id="tiBackupHealthIcon" class="material-icons ti-backup-health-icon" aria-hidden="true">verified_user</span>
+                  <div class="ti-backup-health-info">
+                    <div id="tiBackupHealthTitle" class="ti-setting-title">Checking backup status…</div>
+                    <div id="tiBackupHealthSub" class="ti-setting-desc"></div>
+                  </div>
+                  <button id="tiQuickBackupBtn" type="button" class="ti-pill-btn btn-primary">
+                    <span class="material-icons" aria-hidden="true">download</span>
+                    Back Up Now (.json.gz)
+                  </button>
+                </div>
+                <div class="ti-backup-reminder-row">
+                  <span class="text-sm text-muted">Remind me on this device</span>
+                  <div class="ti-type-toggle ti-type-toggle-4" role="group" aria-label="Backup reminder cadence">
+                    <button type="button" data-backup-reminder="0" aria-pressed="false">Off</button>
+                    <button type="button" data-backup-reminder="7" aria-pressed="false">7d</button>
+                    <button type="button" data-backup-reminder="14" aria-pressed="false">14d</button>
+                    <button type="button" data-backup-reminder="30" aria-pressed="true">30d</button>
+                  </div>
+                </div>
+                <details id="tiBackupHistoryDetails" class="ti-subdetails hidden">
+                  <summary>
+                    <span>Recent backups on this device</span>
+                    <span class="material-icons" aria-hidden="true">expand_more</span>
+                  </summary>
+                  <div id="tiBackupHistoryList" class="ti-subdetails-body ti-backup-history-list"></div>
+                </details>
+              </div>
+
               <div id="tiBackupStats" class="ti-stat-chips"></div>
 
               <div class="ti-setting-card">
                 <div class="ti-setting-card-head">Export</div>
                 <div class="stack" style="padding:14px; gap:10px">
-                  <div class="ti-setting-desc">Downloads merge data from <strong>every synced device</strong> (sessions, habits, notes, goals, completions, reschedules, recurring outcomes, and per-device labels).</div>
+                  <div class="ti-setting-desc">Downloads merge data from <strong>every synced device</strong> (sessions, habits, notes, goals, completions, reschedules, recurring outcomes, recurring links, and per-device labels). All backups include an integrity checksum.</div>
                   <div class="ti-export-grid">
-                    <button id="tiExportJsonBtn" type="button" class="ti-export-tile ti-export-tile--primary">
+                    <button id="tiExportGzipBtn" type="button" class="ti-export-tile ti-export-tile--primary">
+                      <span class="ti-export-tile-head">
+                        <span class="material-icons" aria-hidden="true">folder_zip</span>
+                        Full Backup (.json.gz)
+                      </span>
+                      <span class="ti-export-tile-sub">Recommended · compressed restorable archive (~80% smaller)</span>
+                    </button>
+                    <button id="tiExportJsonBtn" type="button" class="ti-export-tile">
                       <span class="ti-export-tile-head">
                         <span class="material-icons" aria-hidden="true">download</span>
-                        JSON Backup
+                        Plain JSON (.json)
                       </span>
-                      <span class="ti-export-tile-sub">Complete restorable archive across all devices</span>
+                      <span class="ti-export-tile-sub">Human-readable full archive across all devices</span>
                     </button>
                     <button id="tiExportCsvBtn" type="button" class="ti-export-tile">
                       <span class="ti-export-tile-head">
                         <span class="material-icons" aria-hidden="true">table_view</span>
-                        CSV Table
+                        Sessions CSV
                       </span>
                       <span class="ti-export-tile-sub">Spreadsheet-ready session rows for Excel / Sheets</span>
                     </button>
+                    <button id="tiExportHabitsCsvBtn" type="button" class="ti-export-tile">
+                      <span class="ti-export-tile-head">
+                        <span class="material-icons" aria-hidden="true">checklist</span>
+                        Habits CSV
+                      </span>
+                      <span class="ti-export-tile-sub">Spreadsheet-ready daily habit counts</span>
+                    </button>
                   </div>
                 </div>
+                <details class="ti-subdetails">
+                  <summary>
+                    <span>Custom / Selective Export</span>
+                    <span class="material-icons" aria-hidden="true">expand_more</span>
+                  </summary>
+                  <div class="ti-subdetails-body stack" style="padding:14px; gap:12px">
+                    <div class="ti-backup-checks">
+                      <label><input id="tiCustomExpSessions" type="checkbox" checked /> Sessions &amp; Summaries</label>
+                      <label><input id="tiCustomExpNotes" type="checkbox" checked /> Task Notes</label>
+                      <label><input id="tiCustomExpHabits" type="checkbox" checked /> Habits</label>
+                      <label><input id="tiCustomExpTelemetry" type="checkbox" checked /> Telemetry &amp; Goals</label>
+                      <label><input id="tiCustomExpPrefs" type="checkbox" checked /> Preferences &amp; Classification</label>
+                    </div>
+                    <div class="ti-form-grid-2">
+                      <div class="field">
+                        <label>Date range</label>
+                        <div class="ti-type-toggle ti-type-toggle-4" role="group" aria-label="Custom export range">
+                          <button type="button" data-exp-range="all" aria-pressed="true">All</button>
+                          <button type="button" data-exp-range="year" aria-pressed="false">Year</button>
+                          <button type="button" data-exp-range="90d" aria-pressed="false">90d</button>
+                          <button type="button" data-exp-range="month" aria-pressed="false">Month</button>
+                        </div>
+                      </div>
+                      <div class="field">
+                        <label>Devices</label>
+                        <div class="ti-type-toggle" role="group" aria-label="Custom export devices">
+                          <button type="button" data-exp-device="all" aria-pressed="true">All devices</button>
+                          <button type="button" data-exp-device="this_device" aria-pressed="false">This device</button>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="row" style="gap:10px; flex-wrap:wrap; align-items:center">
+                      <div class="ti-type-toggle" role="group" aria-label="Custom export format">
+                        <button type="button" data-exp-format="json.gz" aria-pressed="true">.json.gz</button>
+                        <button type="button" data-exp-format="json" aria-pressed="false">.json</button>
+                      </div>
+                      <button id="tiCustomExportBtn" type="button" class="ti-pill-btn btn-primary">
+                        <span class="material-icons" aria-hidden="true">download</span>
+                        Export Custom Backup
+                      </button>
+                    </div>
+                  </div>
+                </details>
               </div>
 
               <div class="ti-setting-card">
-                <div class="ti-setting-card-head">Cold Yearly Archives &amp; Import</div>
+                <div class="ti-setting-card-head">Cold Yearly Archives, Verify &amp; Import</div>
                 <div class="stack" style="padding:14px; gap:10px">
                   <div class="ti-setting-desc">Sessions and telemetry older than your retention window move losslessly into DEFLATE-compressed yearly archives (<code>ti:archive:*</code>) so multi-year history is never lost. Older years load automatically on demand.</div>
                   <div id="tiArchiveStatusSummary" class="text-muted text-sm"></div>
                   <div class="row" style="gap:8px; flex-wrap:wrap">
                     <label class="ti-pill-btn ti-file-trigger" for="tiImportFile">
                       <span class="material-icons" aria-hidden="true">upload_file</span>
-                      Import JSON Backup
+                      Import Backup (.json / .gz)
                     </label>
-                    <input id="tiImportFile" type="file" accept=".json,application/json" class="hidden" />
+                    <input id="tiImportFile" type="file" accept=".json,.gz,application/json,application/gzip" class="hidden" />
+                    <label class="ti-pill-btn ti-file-trigger" for="tiVerifyFile">
+                      <span class="material-icons" aria-hidden="true">fact_check</span>
+                      Verify Backup File
+                    </label>
+                    <input id="tiVerifyFile" type="file" accept=".json,.gz,application/json,application/gzip" class="hidden" />
                     <button id="tiPruneBtn" type="button" class="ti-pill-btn">
                       <span class="material-icons" aria-hidden="true">archive</span>
                       Archive old data now
                     </button>
                   </div>
+                  <div id="tiVerifyResult" class="ti-setting-card hidden" style="padding:12px; margin-top:4px"></div>
                   <div id="tiImportPreview" class="ti-setting-card hidden" style="padding:12px; margin-top:4px">
+                    <div id="tiImportIntegrityBadge" class="hidden" style="margin-bottom:6px"></div>
                     <div id="tiImportPreviewText" class="text-sm" style="margin-bottom:8px"></div>
+                    <label class="row" style="gap:8px; align-items:center; margin-bottom:6px; cursor:pointer">
+                      <input id="tiImportSafetyBackupCb" type="checkbox" checked />
+                      <span class="text-sm">Download safety backup (.json.gz) of current data before importing</span>
+                    </label>
                     <label id="tiImportRestorePrefsRow" class="row hidden" style="gap:8px; align-items:center; margin-bottom:10px; cursor:pointer">
                       <input id="tiImportRestorePrefsCb" type="checkbox" />
                       <span class="text-sm">Also restore preferences &amp; work classification</span>

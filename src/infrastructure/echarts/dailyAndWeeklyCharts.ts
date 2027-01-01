@@ -81,7 +81,7 @@ export function buildDailyBarsOption(data: DailyBarsData, theme: ChartTheme): ec
     yAxis: { type: 'value', axisLabel: { color: theme.textMuted, formatter: (v: number) => formatDurationMinutes(v) }, splitLine: { lineStyle: { color: theme.divider } } },
     dataZoom: showZoom
       ? [
-          { type: 'inside', xAxisIndex: 0 },
+          { type: 'inside', xAxisIndex: 0, zoomOnMouseWheel: 'shift' },
           { type: 'slider', xAxisIndex: 0, height: 18, bottom: 26, borderColor: theme.divider, textStyle: { color: theme.textMuted } },
         ]
       : undefined,
@@ -172,6 +172,7 @@ export function buildWorkdayDriftOption(data: WorkdayDriftData, theme: ChartThem
         type: 'bar',
         stack: 'span',
         barMaxWidth: 28,
+        barMinHeight: 3,
         itemStyle: { color: theme.primary, borderRadius: 6 },
         data: data.spanMin,
         markLine: markLines.length > 0 ? { symbol: ['none', 'none'], silent: true, data: markLines } : undefined,

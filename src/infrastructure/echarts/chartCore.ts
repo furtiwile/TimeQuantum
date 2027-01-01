@@ -95,22 +95,26 @@ export function baseTooltip(theme: ChartTheme) {
 
 const themeTagCache = new WeakMap<ChartTheme, string>();
 
+export function serializeChartTheme(theme: ChartTheme): string {
+  return [
+    theme.isDark ? 1 : 0,
+    theme.bg,
+    theme.cardBg,
+    theme.text,
+    theme.textMuted,
+    theme.divider,
+    theme.primary,
+    theme.success,
+    theme.warning,
+    theme.danger,
+    theme.fontFamily,
+  ].join('|');
+}
+
 export function chartKey(data: unknown, theme: ChartTheme): string {
   let themeTag = themeTagCache.get(theme);
   if (themeTag === undefined) {
-    themeTag = [
-      theme.isDark ? 1 : 0,
-      theme.bg,
-      theme.cardBg,
-      theme.text,
-      theme.textMuted,
-      theme.divider,
-      theme.primary,
-      theme.success,
-      theme.warning,
-      theme.danger,
-      theme.fontFamily,
-    ].join('|');
+    themeTag = serializeChartTheme(theme);
     themeTagCache.set(theme, themeTag);
   }
   return `${hashValue64(data)}:${themeTag}`;
@@ -172,9 +176,18 @@ let mountQueueRaf: number | null = null;
 function flushMountQueue(): void {
   mountQueueRaf = null;
   const batch = mountQueue.splice(0, MAX_MOUNTS_PER_FRAME);
-  for (const run of batch) run();
-  if (mountQueue.length > 0 && typeof requestAnimationFrame === 'function') {
-    mountQueueRaf = requestAnimationFrame(flushMountQueue);
+  try {
+    for (const run of batch) {
+      try {
+        run();
+      } catch {
+        // Keep remaining queued mounts running if one chart throws.
+      }
+    }
+  } finally {
+    if (mountQueue.length > 0 && typeof requestAnimationFrame === 'function') {
+      mountQueueRaf = requestAnimationFrame(flushMountQueue);
+    }
   }
 }
 
@@ -202,6 +215,80 @@ function isBelowInitialFold(el: HTMLElement): boolean {
   return Boolean(rect && rect.height > 0 && rect.top > window.innerHeight);
 }
 
+function applyPreservedState(
+  nextOpt: echarts.EChartsCoreOption,
+  prevOpt: Record<string, unknown> | undefined,
+): void {
+  if (!prevOpt) return;
+  const opt = nextOpt as Record<string, unknown>;
+
+  // Preserve legend.selected filtered to series present in the next option.
+  const nextLegend = opt.legend;
+  const prevLegendRaw = prevOpt.legend;
+  const prevLegend = Array.isArray(prevLegendRaw) ? prevLegendRaw[0] : prevLegendRaw;
+  if (
+    nextLegend &&
+    !Array.isArray(nextLegend) &&
+    typeof nextLegend === 'object' &&
+    prevLegend &&
+    typeof prevLegend === 'object'
+  ) {
+    const prevSelected = (prevLegend as Record<string, unknown>).selected;
+    if (prevSelected && typeof prevSelected === 'object' && !Array.isArray(prevSelected)) {
+      const seriesNames = new Set<string>();
+      if (Array.isArray(opt.series)) {
+        for (const s of opt.series) {
+          if (s && typeof s === 'object' && typeof (s as Record<string, unknown>).name === 'string') {
+            seriesNames.add((s as Record<string, unknown>).name as string);
+          }
+        }
+      }
+      const filtered: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(prevSelected as Record<string, unknown>)) {
+        if (seriesNames.size === 0 || seriesNames.has(k)) {
+          filtered[k] = v;
+        }
+      }
+      if (Object.keys(filtered).length > 0) {
+        const legendObj = nextLegend as Record<string, unknown>;
+        const nextSelected = legendObj.selected;
+        legendObj.selected =
+          nextSelected && typeof nextSelected === 'object' && !Array.isArray(nextSelected)
+            ? { ...filtered, ...(nextSelected as Record<string, unknown>) }
+            : filtered;
+      }
+    }
+  }
+
+  // Preserve dataZoom start/end when axis type and domain/count match.
+  const nextDz = opt.dataZoom;
+  const prevDz = prevOpt.dataZoom;
+  if (Array.isArray(nextDz) && Array.isArray(prevDz) && nextDz.length > 0 && nextDz.length === prevDz.length) {
+    const prevXaRaw = Array.isArray(prevOpt.xAxis) ? prevOpt.xAxis[0] : prevOpt.xAxis;
+    const nextXaRaw = Array.isArray(opt.xAxis) ? opt.xAxis[0] : opt.xAxis;
+    const prevXa = prevXaRaw && typeof prevXaRaw === 'object' ? (prevXaRaw as Record<string, unknown>) : null;
+    const nextXa = nextXaRaw && typeof nextXaRaw === 'object' ? (nextXaRaw as Record<string, unknown>) : null;
+    const sameAxis =
+      prevXa !== null &&
+      nextXa !== null &&
+      prevXa.type === nextXa.type &&
+      ((prevXa.type === 'category' &&
+        Array.isArray(prevXa.data) &&
+        Array.isArray(nextXa.data) &&
+        prevXa.data.length === nextXa.data.length) ||
+        (prevXa.type === 'value' && prevXa.min === nextXa.min && prevXa.max === nextXa.max));
+    if (sameAxis) {
+      for (let i = 0; i < nextDz.length; i++) {
+        const p = prevDz[i] as Record<string, unknown> | undefined;
+        const n = nextDz[i] as Record<string, unknown> | undefined;
+        if (!p || !n || p.type !== n.type) continue;
+        if (typeof p.start === 'number' && Number.isFinite(p.start)) n.start = p.start;
+        if (typeof p.end === 'number' && Number.isFinite(p.end)) n.end = p.end;
+      }
+    }
+  }
+}
+
 export function createManagedChart<T>(
   el: HTMLElement,
   initialData: T,
@@ -211,21 +298,30 @@ export function createManagedChart<T>(
   getRenderOptions: () => ChartRenderOptions,
   onClick?: (params: unknown, data: T) => void,
   onZrClick?: (instance: echarts.ECharts, data: T, offsetX: number, offsetY: number) => void,
+  selectKey?: (data: T) => unknown,
 ): ChartHandle<T> {
+  const useLazyMount = getRenderOptions().lazyMount && typeof IntersectionObserver !== 'undefined';
   let instance: echarts.ECharts | null = null;
   let lastKey = '';
+  let lastW = 0;
+  let lastH = 0;
   let isHovered = false;
+  let isIntersecting = !useLazyMount;
   let pointerMoveAttached = false;
   let lastPointerMoveAt = 0;
   let pending: { data: T; theme: ChartTheme; key: string } | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let resizeObserver: ResizeObserver | null = null;
+  let deferredResizeObserver: ResizeObserver | null = null;
   let resizeRaf: number | null = null;
   let intersectionObserver: IntersectionObserver | null = null;
   let cancelQueuedMount: (() => void) | null = null;
   let disposed = false;
   let currentData: T = initialData;
   let currentTheme: ChartTheme = initialTheme;
+
+  const computeKey = (data: T, theme: ChartTheme): string =>
+    chartKey(selectKey ? selectKey(data) : data, theme);
 
   const clearIdleTimer = () => {
     if (idleTimer !== null) {
@@ -240,7 +336,7 @@ export function createManagedChart<T>(
   };
 
   const syncPointerMoveListener = () => {
-    const shouldAttach = !disposed && isHovered && pending !== null;
+    const shouldAttach = !disposed && isHovered && pending !== null && getIdleHoverRefreshMs() > 0;
     if (shouldAttach === pointerMoveAttached) return;
     pointerMoveAttached = shouldAttach;
     if (shouldAttach) {
@@ -251,12 +347,17 @@ export function createManagedChart<T>(
   };
 
   const applyImmediate = (data: T, theme: ChartTheme, key: string, animate: boolean) => {
-    if (!instance) {
+    if (!instance || !isIntersecting) {
       pending = { data, theme, key };
       syncPointerMoveListener();
       return;
     }
+    const prevOpt =
+      lastKey !== '' && typeof instance.getOption === 'function'
+        ? (instance.getOption() as Record<string, unknown> | undefined)
+        : undefined;
     const opt = buildOption(data, theme);
+    applyPreservedState(opt, prevOpt);
     if (!animate || getRenderOptions().disableAnimations) {
       opt.animation = false;
       opt.animationDuration = 0;
@@ -271,12 +372,12 @@ export function createManagedChart<T>(
 
   const scheduleIdleFlush = () => {
     const idleMs = getIdleHoverRefreshMs();
-    if (!isHovered || !pending || idleMs <= 0 || !instance) return;
+    if (!isHovered || !pending || !isIntersecting || idleMs <= 0 || !instance) return;
     if (idleTimer !== null) return;
     const remaining = Math.max(0, idleMs - (Date.now() - lastPointerMoveAt));
     idleTimer = setTimeout(() => {
       idleTimer = null;
-      if (!isHovered || !pending || !instance) return;
+      if (!isHovered || !pending || !isIntersecting || !instance) return;
       const waited = Date.now() - lastPointerMoveAt;
       if (waited < idleMs) {
         scheduleIdleFlush();
@@ -295,24 +396,69 @@ export function createManagedChart<T>(
   const onPointerLeave = () => {
     isHovered = false;
     clearIdleTimer();
-    if (pending) applyImmediate(pending.data, pending.theme, pending.key, false);
+    if (pending && isIntersecting) applyImmediate(pending.data, pending.theme, pending.key, false);
     syncPointerMoveListener();
+  };
+  const onWindowBlur = () => {
+    if (!isHovered) return;
+    isHovered = false;
+    clearIdleTimer();
+    if (pending && isIntersecting && instance && (typeof document === 'undefined' || !document.hidden)) {
+      applyImmediate(pending.data, pending.theme, pending.key, false);
+    }
+    syncPointerMoveListener();
+  };
+  const onVisibilityChange = () => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      isHovered = false;
+      clearIdleTimer();
+      syncPointerMoveListener();
+    }
   };
 
   el.addEventListener('pointerenter', onPointerEnter, { passive: true });
   el.addEventListener('pointerleave', onPointerLeave, { passive: true });
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('blur', onWindowBlur);
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
 
   const mountInstance = () => {
     if (disposed || instance) return;
+    if (typeof ResizeObserver !== 'undefined' && (el.clientWidth === 0 || el.clientHeight === 0)) {
+      if (!deferredResizeObserver) {
+        deferredResizeObserver = new ResizeObserver(() => {
+          if (disposed || instance) {
+            deferredResizeObserver?.disconnect();
+            deferredResizeObserver = null;
+            return;
+          }
+          if (el.clientWidth > 0 && el.clientHeight > 0 && isIntersecting) {
+            deferredResizeObserver?.disconnect();
+            deferredResizeObserver = null;
+            mountInstance();
+          }
+        });
+        deferredResizeObserver.observe(el);
+      }
+      return;
+    }
+    deferredResizeObserver?.disconnect();
+    deferredResizeObserver = null;
+
     const opts = getRenderOptions();
     const inst = echarts.init(el, undefined, {
       renderer: 'canvas',
       devicePixelRatio: opts.capDpr ? 1 : undefined,
     });
     instance = inst;
+    lastW = el.clientWidth;
+    lastH = el.clientHeight;
     const targetData = pending ? pending.data : currentData;
     const targetTheme = pending ? pending.theme : currentTheme;
-    const targetKey = pending ? pending.key : chartKey(targetData, targetTheme);
+    const targetKey = pending ? pending.key : computeKey(targetData, targetTheme);
     applyImmediate(targetData, targetTheme, targetKey, !opts.disableAnimations);
 
     if (onClick) {
@@ -329,20 +475,31 @@ export function createManagedChart<T>(
         if (resizeRaf !== null) return;
         resizeRaf = requestAnimationFrame(() => {
           resizeRaf = null;
-          if (!disposed && el.clientWidth > 0 && el.clientHeight > 0) inst.resize();
+          const w = el.clientWidth;
+          const h = el.clientHeight;
+          if (!disposed && w > 0 && h > 0 && (w !== lastW || h !== lastH)) {
+            lastW = w;
+            lastH = h;
+            inst.resize();
+          }
         });
       });
       resizeObserver.observe(el);
     }
   };
 
-  if (getRenderOptions().lazyMount && typeof IntersectionObserver !== 'undefined') {
+  if (useLazyMount) {
     intersectionObserver = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          intersectionObserver?.disconnect();
-          intersectionObserver = null;
+        if (disposed) return;
+        const latest = entries[entries.length - 1];
+        if (!latest) return;
+        isIntersecting = latest.isIntersecting;
+        if (!isIntersecting) return;
+        if (!instance) {
           mountInstance();
+        } else if (pending) {
+          applyImmediate(pending.data, pending.theme, pending.key, false);
         }
       },
       { rootMargin: '250px' },
@@ -361,7 +518,7 @@ export function createManagedChart<T>(
     update: (data: T, theme: ChartTheme) => {
       currentData = data;
       currentTheme = theme;
-      const key = chartKey(data, theme);
+      const key = computeKey(data, theme);
       if (!instance) {
         pending = { data, theme, key };
         syncPointerMoveListener();
@@ -369,6 +526,12 @@ export function createManagedChart<T>(
       }
       if (key === lastKey) {
         pending = null;
+        clearIdleTimer();
+        syncPointerMoveListener();
+        return;
+      }
+      if (!isIntersecting) {
+        pending = { data, theme, key };
         clearIdleTimer();
         syncPointerMoveListener();
         return;
@@ -383,7 +546,11 @@ export function createManagedChart<T>(
       applyImmediate(data, theme, key, false);
     },
     resize: () => {
-      if (!disposed && instance && el.clientWidth > 0 && el.clientHeight > 0) {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (!disposed && instance && w > 0 && h > 0) {
+        lastW = w;
+        lastH = h;
         instance.resize();
       }
     },
@@ -396,8 +563,16 @@ export function createManagedChart<T>(
       cancelQueuedMount = null;
       intersectionObserver?.disconnect();
       intersectionObserver = null;
+      deferredResizeObserver?.disconnect();
+      deferredResizeObserver = null;
       el.removeEventListener('pointerenter', onPointerEnter);
       el.removeEventListener('pointerleave', onPointerLeave);
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('blur', onWindowBlur);
+      }
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
       if (resizeRaf !== null) {
         cancelAnimationFrame(resizeRaf);
         resizeRaf = null;

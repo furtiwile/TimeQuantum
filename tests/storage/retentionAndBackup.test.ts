@@ -12,7 +12,16 @@ import {
   getDueAutoBackupMonth,
   mergeBackupIntoBlob,
   summarizeBackupPreview,
+  verifyBackupIntegrity,
 } from '../../src/application/storage/backupService';
+import {
+  buildHabitsCsv,
+  compressBackupGzip,
+  parseBackupFileBytes,
+  serializeBackupJson,
+} from '../../src/application/storage/exportService';
+import { buildLocalBackupStatus, createHostRuntime, recordBackupReceipt } from '../../src/entrypoints/host/hostState';
+import { strToU8 } from 'fflate';
 import {
   deleteDisabledHabitsFromBlob,
   deleteHabitFromBlob,
@@ -352,4 +361,173 @@ test('backup v2 preserves per-device summaries, prefs, and computes accurate pre
   const ownBlob = createEmptyDeviceBlob('dev1');
   mergeBackupIntoBlob(ownBlob, payload);
   assert.equal(ownBlob.summaries['2025-01']?.workSec, 3600);
+});
+
+test('backup gzip round-trip, plain JSON auto-detect, integrity verification, selective export, and habits CSV', () => {
+  const sOld: SessionTuple = [Math.floor(new Date(2025, 0, 10, 9, 0).getTime() / 1000), 1800, 'tOld', 'p1', 0];
+  const sNow: SessionTuple = [Math.floor(new Date(2026, 11, 20, 10, 0).getTime() / 1000), 1800, 'tNow', 'p1', 0];
+  const store = {
+    sessions: [sOld, sNow],
+    summaries: {},
+    taskTitles: { tOld: 'Old Task', tNow: 'Recent Task' },
+    projectTitles: { p1: 'Core' },
+    taskParents: {},
+    taskTags: {},
+    tagTitles: {},
+    taskRepeatCfgIds: { tNow: 'rc_1' },
+    dailyGoals: { '2026-12-20': 360 },
+    completions: [],
+    reschedules: [],
+    recurringEvents: [],
+    recurringTitles: {},
+    pendingRecurring: {},
+    planSnapshots: {},
+    deviceBuckets: [
+      { deviceId: 'dev1', label: 'Laptop', sessions: [sNow] },
+      { deviceId: 'dev2', label: 'Phone', sessions: [sOld] },
+    ],
+    ownDeviceId: 'dev1',
+    ownDeviceLabel: 'Laptop',
+    taskNotes: { tNow: 'Saved note' },
+    noteUpdatedAt: { tNow: 12345 },
+    habits: {
+      h1: { id: 'h1', title: '=FormulaHabit', type: 'ClickCounter', countOnDay: { '2026-12-20': 3, '2025-01-10': 1 } },
+    },
+    deletedHabitIds: [],
+    deletedSessionKeys: [],
+    activeSession: null,
+    deviceCount: 2,
+    pendingRollupCount: 0,
+    oldestSessionMonth: '2025-01',
+  };
+  const nowMs = new Date(2026, 11, 21, 12, 0).getTime();
+  const fullPayload = buildBackupPayload(store, nowMs, DEFAULT_PREFS, undefined, 'dev1', 0);
+
+  assert.ok(fullPayload.integrityHash);
+  assert.equal(verifyBackupIntegrity(fullPayload), 'verified');
+
+  // gzip round-trip
+  const gz = compressBackupGzip(fullPayload);
+  assert.equal(gz[0], 0x1f);
+  assert.equal(gz[1], 0x8b);
+  const fromGz = parseBackupFileBytes(gz);
+  assert.equal(verifyBackupIntegrity(fromGz), 'verified');
+  assert.equal(fromGz.taskRepeatCfgIds?.tNow, 'rc_1');
+  assert.equal(fromGz.noteUpdatedAt?.tNow, 12345);
+
+  // plain JSON auto-detect
+  const fromPlain = parseBackupFileBytes(strToU8(serializeBackupJson(fullPayload)));
+  assert.equal(verifyBackupIntegrity(fromPlain), 'verified');
+
+  // tampered file fails integrity check
+  const tampered = { ...fromGz, sessions: [sNow] };
+  assert.equal(verifyBackupIntegrity(tampered), 'mismatch');
+
+  // legacy backup without checksum
+  const { integrityHash: _drop, ...legacy } = fromGz;
+  assert.equal(verifyBackupIntegrity(legacy), 'legacy');
+
+  // selective export: this_device + month + no notes + no prefs
+  const scoped = buildBackupPayload(
+    store,
+    nowMs,
+    DEFAULT_PREFS,
+    {
+      includeSessions: true,
+      includeNotes: false,
+      includeHabits: true,
+      includeTelemetry: false,
+      includePrefs: false,
+      range: 'month',
+      deviceScope: 'this_device',
+    },
+    'dev1',
+    0,
+  );
+  assert.equal(scoped.sessions.length, 1);
+  assert.equal(scoped.sessions[0][2], 'tNow');
+  assert.equal(Object.keys(scoped.taskNotes || {}).length, 0);
+  assert.equal(scoped.prefs, undefined);
+  assert.equal(Object.keys(scoped.dailyGoals || {}).length, 0);
+  assert.deepEqual(Object.keys(scoped.habits?.h1.countOnDay || {}), ['2026-12-20']);
+
+  // habits CSV escapes formula injection
+  const habitsCsv = buildHabitsCsv(store.habits);
+  assert.ok(habitsCsv.startsWith('date,habit_id,habit,type,value\n'));
+  assert.ok(habitsCsv.includes("'=FormulaHabit"));
+});
+
+test('local backup receipt tracking and 30-day overdue reminder logic', async () => {
+  const secrets = new Map<string, string>();
+  const api = {
+    getSecret: async (k: string) => secrets.get(k) ?? null,
+    setSecret: async (k: string, v: string) => {
+      secrets.set(k, v);
+    },
+  };
+  const rt = createHostRuntime(api as never, { warn: () => {} });
+  rt.deviceId = 'dev1';
+  rt.dayContext = { todayStr: '2026-12-21', startOfNextDayDiffMs: 0 };
+  rt.powerPrefs = { ...rt.powerPrefs, backupReminderDays: 30 };
+
+  const baseStore = {
+    sessions: [[1766300000, 1800, 't1', 'p1', 0] as SessionTuple],
+    summaries: {},
+    taskTitles: { t1: 'A' },
+    projectTitles: { p1: 'P' },
+    taskParents: {},
+    taskTags: {},
+    tagTitles: {},
+    dailyGoals: {},
+    completions: [],
+    reschedules: [],
+    recurringEvents: [],
+    recurringTitles: {},
+    pendingRecurring: {},
+    planSnapshots: {},
+    deviceBuckets: [],
+    ownDeviceId: 'dev1',
+    ownDeviceLabel: '',
+    taskNotes: {},
+    habits: {},
+    deletedHabitIds: [],
+    deletedSessionKeys: [],
+    activeSession: null,
+    deviceCount: 1,
+    pendingRollupCount: 0,
+    oldestSessionMonth: '2026-12',
+  };
+
+  // Never backed up -> overdue immediately when data exists
+  const st0 = buildLocalBackupStatus(rt, baseStore, 1766300000 * 1000);
+  assert.equal(st0.lastReceipt, null);
+  assert.equal(st0.isOverdue, true);
+
+  // Record full backup right now -> up to date, not overdue
+  await recordBackupReceipt(rt, {
+    exportedAtMs: 1766300000 * 1000,
+    exportedDay: '2026-12-21',
+    filename: 'time-quantum-backup-2026-12-21.json.gz',
+    scope: 'full',
+    format: 'json.gz',
+    byteSize: 512,
+    sessionCount: 1,
+    noteCount: 0,
+    habitCount: 0,
+    dataHash: st0.currentDataHash,
+    integrityHash: 'abc123',
+  });
+  const st1 = buildLocalBackupStatus(rt, baseStore, 1766300000 * 1000 + 35 * 86_400_000);
+  assert.equal(st1.hasChangesSinceBackup, false);
+  assert.equal(st1.isOverdue, false);
+
+  // Add a session after 35 days -> overdue with deltaSessions = +1
+  const changedStore = {
+    ...baseStore,
+    sessions: [...baseStore.sessions, [1766303600, 1800, 't2', 'p1', 0] as SessionTuple],
+  };
+  const st2 = buildLocalBackupStatus(rt, changedStore, 1766300000 * 1000 + 35 * 86_400_000);
+  assert.equal(st2.hasChangesSinceBackup, true);
+  assert.equal(st2.deltaSessions, 1);
+  assert.equal(st2.isOverdue, true);
 });

@@ -186,14 +186,14 @@ test('dataSyncController subscribeDataChanged honors liveUiRefresh, open dialog 
   let dialogOpen = true;
   (globalThis as { document?: unknown }).document = {
     hidden: false,
-    getElementById: (id: string) => (id === 'tiCustomizeDialog' ? { open: dialogOpen } : null),
+    querySelector: (sel: string) => (sel === 'dialog[open]' && dialogOpen ? { open: true } : null),
   };
 
   try {
     const ctrl = createDataSyncController({
       pluginApi: fake.api,
       store: ui,
-      isDemoMode: true,
+      isDemoMode: false,
       onDataApplied: () => {},
       onLiveTick: () => {},
       sendMessage: async <T>(msg: HostMessage) => {
@@ -238,7 +238,7 @@ test('dataSyncController uses 60s throttle when window is unfocused even on live
   let scheduledDelay = -1;
   const origSetTimeout = globalThis.setTimeout;
   const origDoc = (globalThis as { document?: unknown }).document;
-  (globalThis as { document?: unknown }).document = { hidden: false, hasFocus: () => true, getElementById: () => null };
+  (globalThis as { document?: unknown }).document = { hidden: false, hasFocus: () => true, querySelector: () => null };
   (globalThis as { setTimeout: unknown }).setTimeout = (fn: () => void, ms?: number) => {
     scheduledDelay = ms ?? 0;
     return origSetTimeout(fn, 100_000);
@@ -261,7 +261,7 @@ test('dataSyncController uses 60s throttle when window is unfocused even on live
     const ctrl = createDataSyncController({
       pluginApi: api,
       store: ui,
-      isDemoMode: true,
+      isDemoMode: false,
       onDataApplied: () => {},
       onLiveTick: () => {},
       sendMessage: async <T>(msg: HostMessage) => {
@@ -311,7 +311,7 @@ test('dataSyncController handleVisibilityChange and flushIfDirty cancel pending 
   const origSetTimeout = globalThis.setTimeout;
   const origClearTimeout = globalThis.clearTimeout;
   const origDoc = (globalThis as { document?: unknown }).document;
-  const fakeDoc = { hidden: false, hasFocus: () => true, getElementById: () => null };
+  const fakeDoc = { hidden: false, hasFocus: () => true, querySelector: () => null };
   (globalThis as { document?: unknown }).document = fakeDoc;
   (globalThis as { setTimeout: unknown }).setTimeout = (fn: () => void) => origSetTimeout(fn, 100_000);
   (globalThis as { clearTimeout: unknown }).clearTimeout = (id: ReturnType<typeof setTimeout>) => {
@@ -335,7 +335,7 @@ test('dataSyncController handleVisibilityChange and flushIfDirty cancel pending 
     const ctrl = createDataSyncController({
       pluginApi: api,
       store: ui,
-      isDemoMode: true,
+      isDemoMode: false,
       onDataApplied: () => {},
       onLiveTick: () => {},
       sendMessage: async <T>(msg: HostMessage) => {
@@ -378,6 +378,85 @@ test('dataSyncController handleVisibilityChange and flushIfDirty cancel pending 
   } finally {
     (globalThis as { setTimeout: unknown }).setTimeout = origSetTimeout;
     (globalThis as { clearTimeout: unknown }).clearTimeout = origClearTimeout;
+    if (origDoc === undefined) delete (globalThis as { document?: unknown }).document;
+    else (globalThis as { document?: unknown }).document = origDoc;
+  }
+});
+
+test('dataSyncController skips DATA_CHANGED hook in demo mode and defers updates while unfocused', async () => {
+  const ui = createUiStore();
+  let demoHookCalls = 0;
+  const demoApi = {
+    Hooks: { DATA_CHANGED: 'DATA_CHANGED' },
+    registerHook: () => {
+      demoHookCalls += 1;
+    },
+    getTasks: async () => [],
+    getArchivedTasks: async () => [],
+    getAllProjects: async () => [],
+    getAllTags: async () => [],
+    getAppState: async () => ({}),
+  } as unknown as PluginAPIType;
+
+  const demoCtrl = createDataSyncController({
+    pluginApi: demoApi,
+    store: ui,
+    isDemoMode: true,
+    onDataApplied: () => {},
+    onLiveTick: () => {},
+    sendMessage: async <T>() => makeSnap() as T,
+  });
+  demoCtrl.subscribeDataChanged();
+  assert.equal(demoHookCalls, 0);
+
+  // Live mode defers DATA_CHANGED while window is unfocused and flushes on focus
+  let dataChangedCb: (() => void) | null = null;
+  let fetches = 0;
+  const origDoc = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = {
+    hidden: false,
+    hasFocus: () => true,
+    querySelector: () => null,
+  };
+  try {
+    const liveApi = {
+      Hooks: { DATA_CHANGED: 'DATA_CHANGED' },
+      registerHook: (_h: string, cb: () => void) => {
+        dataChangedCb = cb;
+      },
+      getTasks: async () => [],
+      getArchivedTasks: async () => [],
+      getAllProjects: async () => [],
+      getAllTags: async () => [],
+      getAppState: async () => ({}),
+    } as unknown as PluginAPIType;
+
+    const liveCtrl = createDataSyncController({
+      pluginApi: liveApi,
+      store: ui,
+      isDemoMode: false,
+      onDataApplied: () => {},
+      onLiveTick: () => {},
+      sendMessage: async <T>(msg: HostMessage) => {
+        if (msg.type === 'getSnapshot') fetches += 1;
+        return makeSnap() as T;
+      },
+    });
+    ui.setSnapshot(makeSnap({ powerPrefs: { ...createPowerPreset('full', false), liveUiRefresh: true } }));
+    liveCtrl.subscribeDataChanged();
+    assert.ok(dataChangedCb);
+    const triggerDataChanged = dataChangedCb as () => void;
+
+    liveCtrl.handleWindowFocusChange(false);
+    triggerDataChanged();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(fetches, 0);
+
+    liveCtrl.handleWindowFocusChange(true);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(fetches, 1);
+    liveCtrl.clearTimers();
+  } finally {
     if (origDoc === undefined) delete (globalThis as { document?: unknown }).document;
     else (globalThis as { document?: unknown }).document = origDoc;
   }

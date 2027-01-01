@@ -128,10 +128,10 @@ test('buildGanttOption handles work, live, break, idle, non-work hollow/stripes,
       isLive: true,
       nonWorkStyle: 'hollow',
       segments: [
-        { dayKey: '2026-12-21', projectId: 'p1', taskId: 't1', rowIndex: 0, startMin: 540, endMin: 600, durationSec: 3600, kind: 'work', label: 'Build <UI>', color: '#3b82f6', parentTitle: 'Sprint', hasNotes: true, isNonWork: true },
-        { dayKey: '2026-12-21', projectId: '', taskId: '', rowIndex: 0, startMin: 600, endMin: 615, durationSec: 900, kind: 'break', label: 'Break', color: '#999' },
-        { dayKey: '2026-12-21', projectId: '', taskId: '', rowIndex: 0, startMin: 615, endMin: 630, durationSec: 900, kind: 'idle', label: 'Idle', color: '#999' },
-        { dayKey: '2026-12-21', projectId: 'p1', taskId: 't2', rowIndex: 0, startMin: 630, endMin: 660, durationSec: 1800, kind: 'live', label: 'Live Task', color: '#10b981' },
+        { dayKey: '2026-12-21', projectId: 'p1', taskId: 't1', rowIndex: 0, startMin: 540, endMin: 600, durationSec: 3600, startSec: 1797843600, endSec: 1797847200, rawDurationSec: 3600, sessionKey: '1797843600:3600:t1:0', kind: 'work', label: 'Build <UI>', color: '#3b82f6', parentTitle: 'Sprint', hasNotes: true, isNonWork: true },
+        { dayKey: '2026-12-21', projectId: '', taskId: '', rowIndex: 0, startMin: 600, endMin: 615, durationSec: 900, startSec: 1797847200, endSec: 1797848100, rawDurationSec: 900, sessionKey: '', kind: 'break', label: 'Break', color: '#999' },
+        { dayKey: '2026-12-21', projectId: '', taskId: '', rowIndex: 0, startMin: 615, endMin: 630, durationSec: 900, startSec: 1797848100, endSec: 1797849000, rawDurationSec: 900, sessionKey: '1797848100:900:t1:2', kind: 'idle', label: 'Idle', color: '#999' },
+        { dayKey: '2026-12-21', projectId: 'p1', taskId: 't2', rowIndex: 0, startMin: 630, endMin: 660, durationSec: 1800, startSec: 1797849000, endSec: 1797850800, rawDurationSec: 1800, sessionKey: '', kind: 'live', label: 'Live Task', color: '#10b981' },
       ],
     },
     darkTheme,
@@ -146,7 +146,7 @@ test('buildGanttOption handles work, live, break, idle, non-work hollow/stripes,
   const tip = opt.tooltip.formatter({ value: opt.series[0].data[0].value });
   assert.ok(tip.includes('&lt;UI&gt;'));
   assert.ok(tip.includes('Non-Working'));
-  assert.ok(tip.includes('Click to view notes'));
+  assert.ok(tip.includes('Click to edit · Shift+click for notes'));
   assert.equal(opt.tooltip.formatter({}), '');
 
   // Stripes mode falls back to base color cleanly in Node (no document)
@@ -157,7 +157,7 @@ test('buildGanttOption handles work, live, break, idle, non-work hollow/stripes,
       maxMinute: 600,
       isLive: false,
       nonWorkStyle: 'stripes',
-      segments: [{ dayKey: '2026-12-21', projectId: 'p1', taskId: 't1', rowIndex: 0, startMin: 540, endMin: 600, durationSec: 3600, kind: 'work', label: 'Off', color: '#abc', isNonWork: true }],
+      segments: [{ dayKey: '2026-12-21', projectId: 'p1', taskId: 't1', rowIndex: 0, startMin: 540, endMin: 600, durationSec: 3600, startSec: 1797843600, endSec: 1797847200, rawDurationSec: 3600, sessionKey: '1797843600:3600:t1:0', kind: 'work', label: 'Off', color: '#abc', isNonWork: true }],
     },
     lightTheme,
   ) as { series: Array<{ data: Array<{ itemStyle: { color: string } }> }> };

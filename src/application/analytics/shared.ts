@@ -15,7 +15,7 @@ import type {
   TagLike,
   TaskLike,
 } from '../../domain/interfaces';
-import { bucketIndex } from '../../domain/config';
+import { bucketIndex, sessionKey } from '../../domain/config';
 import { formatDayKey, minuteOfDay } from '../../domain/time';
 import {
   classifyTaskWorkStatus,
@@ -93,13 +93,63 @@ export function getLeafTasks(tasks: TaskLike[], archivedTasks: TaskLike[]): {
   return { allById, leafTasks };
 }
 
+/** Fast path for deriving hybrid breaks from pre-sorted work sessions and pre-extracted explicit breaks. */
+export function deriveHybridBreaksFromSorted(
+  sortedWork: SessionTuple[],
+  sortedWorkDayKeys: string[],
+  explicitBreaks: DerivedBreak[],
+  maxBreakGapMinutes: number,
+  startOfNextDayDiffMs: number,
+): DerivedBreak[] {
+  const maxGapSec = maxBreakGapMinutes * 60;
+  let explicitNeedsSort = false;
+  for (let i = 1; i < explicitBreaks.length; i++) {
+    if (explicitBreaks[i].startSec < explicitBreaks[i - 1].startSec) {
+      explicitNeedsSort = true;
+      break;
+    }
+  }
+  const explicit = explicitNeedsSort
+    ? explicitBreaks.slice().sort((a, b) => a.startSec - b.startSec)
+    : explicitBreaks.slice();
+  const derived: DerivedBreak[] = explicit.slice();
+  if (sortedWork.length <= 1) return derived;
+
+  let ebIdx = 0;
+  let addedImplicit = false;
+  let maxEndSec = sortedWork[0][SESSION_IDX.START_SEC] + sortedWork[0][SESSION_IDX.DURATION_SEC];
+
+  for (let i = 1; i < sortedWork.length; i++) {
+    const curr = sortedWork[i];
+    const currStart = curr[SESSION_IDX.START_SEC];
+    const currEnd = currStart + curr[SESSION_IDX.DURATION_SEC];
+    const currDay = sortedWorkDayKeys[i];
+    const gap = currStart - maxEndSec;
+    if (gap > 0 && gap <= maxGapSec) {
+      const prevEndDay = formatDayKey(maxEndSec * 1000, startOfNextDayDiffMs);
+      if (prevEndDay === currDay) {
+        while (ebIdx < explicit.length && explicit[ebIdx].startSec + explicit[ebIdx].durationSec <= maxEndSec) {
+          ebIdx += 1;
+        }
+        const overlaps = ebIdx < explicit.length && explicit[ebIdx].startSec < currStart;
+        if (!overlaps) {
+          derived.push({ startSec: maxEndSec, durationSec: gap, dayKey: currDay, explicit: false });
+          addedImplicit = true;
+        }
+      }
+    }
+    if (currEnd > maxEndSec) maxEndSec = currEnd;
+  }
+
+  return addedImplicit ? derived.sort((a, b) => a.startSec - b.startSec) : derived;
+}
+
 /** Combines explicit breaks with non-overlapping implicit gaps up to `maxBreakGapMinutes`. */
 export function deriveHybridBreaks(
   sessions: SessionTuple[],
   maxBreakGapMinutes: number,
   startOfNextDayDiffMs: number,
 ): DerivedBreak[] {
-  const maxGapSec = maxBreakGapMinutes * 60;
   const explicit: DerivedBreak[] = [];
   const work: SessionTuple[] = [];
 
@@ -110,40 +160,19 @@ export function deriveHybridBreaks(
         durationSec: s[SESSION_IDX.DURATION_SEC],
         dayKey: formatDayKey(s[SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs),
         explicit: true,
+        sessionKey: sessionKey(s),
       });
     } else if (s[SESSION_IDX.KIND] === SESSION_KIND.WORK) {
       work.push(s);
     }
   }
 
-  explicit.sort((a, b) => a.startSec - b.startSec);
   work.sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
-  const derived: DerivedBreak[] = [...explicit];
-  let ebIdx = 0;
-  let addedImplicit = false;
-  let prevDay = work.length > 0 ? formatDayKey(work[0][SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs) : '';
-
-  for (let i = 1; i < work.length; i++) {
-    const prev = work[i - 1];
-    const curr = work[i];
-    const currStart = curr[SESSION_IDX.START_SEC];
-    const currDay = formatDayKey(currStart * 1000, startOfNextDayDiffMs);
-    const prevEnd = prev[SESSION_IDX.START_SEC] + prev[SESSION_IDX.DURATION_SEC];
-    const gap = currStart - prevEnd;
-    if (gap > 0 && gap <= maxGapSec && prevDay === currDay) {
-      while (ebIdx < explicit.length && explicit[ebIdx].startSec + explicit[ebIdx].durationSec <= prevEnd) {
-        ebIdx += 1;
-      }
-      const overlaps = ebIdx < explicit.length && explicit[ebIdx].startSec < currStart;
-      if (!overlaps) {
-        derived.push({ startSec: prevEnd, durationSec: gap, dayKey: currDay, explicit: false });
-        addedImplicit = true;
-      }
-    }
-    prevDay = currDay;
+  const workDayKeys = new Array<string>(work.length);
+  for (let i = 0; i < work.length; i++) {
+    workDayKeys[i] = formatDayKey(work[i][SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs);
   }
-
-  return addedImplicit ? derived.sort((a, b) => a.startSec - b.startSec) : derived;
+  return deriveHybridBreaksFromSorted(work, workDayKeys, explicit, maxBreakGapMinutes, startOfNextDayDiffMs);
 }
 
 /** Sums explicit and non-overlapping implicit break seconds without allocating `DerivedBreak` objects. */
@@ -174,24 +203,26 @@ export function sumHybridBreakSec(
   explicit.sort((a, b) => a.startSec - b.startSec);
   work.sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
   let ebIdx = 0;
-  let prevDay = formatDayKey(work[0][SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs);
+  let maxEndSec = work[0][SESSION_IDX.START_SEC] + work[0][SESSION_IDX.DURATION_SEC];
 
   for (let i = 1; i < work.length; i++) {
-    const prev = work[i - 1];
     const curr = work[i];
     const currStart = curr[SESSION_IDX.START_SEC];
-    const currDay = formatDayKey(currStart * 1000, startOfNextDayDiffMs);
-    const prevEnd = prev[SESSION_IDX.START_SEC] + prev[SESSION_IDX.DURATION_SEC];
-    const gap = currStart - prevEnd;
-    if (gap > 0 && gap <= maxGapSec && prevDay === currDay) {
-      while (ebIdx < explicit.length && explicit[ebIdx].endSec <= prevEnd) {
-        ebIdx += 1;
-      }
-      if (!(ebIdx < explicit.length && explicit[ebIdx].startSec < currStart)) {
-        totalSec += gap;
+    const currEnd = currStart + curr[SESSION_IDX.DURATION_SEC];
+    const gap = currStart - maxEndSec;
+    if (gap > 0 && gap <= maxGapSec) {
+      const prevEndDay = formatDayKey(maxEndSec * 1000, startOfNextDayDiffMs);
+      const currDay = formatDayKey(currStart * 1000, startOfNextDayDiffMs);
+      if (prevEndDay === currDay) {
+        while (ebIdx < explicit.length && explicit[ebIdx].endSec <= maxEndSec) {
+          ebIdx += 1;
+        }
+        if (!(ebIdx < explicit.length && explicit[ebIdx].startSec < currStart)) {
+          totalSec += gap;
+        }
       }
     }
-    prevDay = currDay;
+    if (currEnd > maxEndSec) maxEndSec = currEnd;
   }
 
   return totalSec;
@@ -270,6 +301,13 @@ function buildPeriodWorkMap(
 
 function collectSpSecByDay(daysSet: Set<string>, ctx: LookupContext): Map<string, number> {
   const spSecByDay = new Map<string, number>();
+  if (daysSet.size === 0) return spSecByDay;
+  let minDay = '\uffff';
+  let maxDay = '';
+  for (const d of daysSet) {
+    if (d < minDay) minDay = d;
+    if (d > maxDay) maxDay = d;
+  }
   const tasks = ctx.matchingLeafTasks ?? ctx.leafTasks;
   const needFilter = !ctx.matchingLeafTasks;
   for (let i = 0; i < tasks.length; i++) {
@@ -278,6 +316,7 @@ function collectSpSecByDay(daysSet: Set<string>, ctx: LookupContext): Map<string
     if (!byDay) continue;
     if (needFilter && !matchesFilters(t.id, t.projectId || '', ctx)) continue;
     for (const d in byDay) {
+      if (d < minDay || d > maxDay) continue;
       const ms = byDay[d];
       if (!ms || ms <= 0 || !daysSet.has(d)) continue;
       spSecByDay.set(d, (spSecByDay.get(d) || 0) + Math.round(ms / 1000));
@@ -314,16 +353,23 @@ export function sumBothPeriodsWorkSec(
   };
 }
 
-export function computeActiveAverage(days: string[], workSecByDay: Map<string, number>, config: PluginConfig) {
+export function computeActiveAverage(
+  days: string[],
+  workSecByDay: Map<string, number>,
+  config: PluginConfig,
+  todayStr?: string,
+) {
   const minSec = config.minActiveDayMinutes * 60;
   let totalSec = 0;
   let activeDays = 0;
+  let elapsedDays = 0;
   for (const d of days) {
     const sec = workSecByDay.get(d) || 0;
     totalSec += sec;
     if (sec >= minSec) activeDays += 1;
+    if (!todayStr || d <= todayStr) elapsedDays += 1;
   }
-  const denom = config.onlyActiveDaysInAverages ? activeDays : days.length;
+  const denom = config.onlyActiveDaysInAverages ? activeDays : elapsedDays;
   return { activeDays, avgDailyMin: denom > 0 ? Math.round(totalSec / 60 / denom) : 0 };
 }
 
@@ -410,9 +456,17 @@ export function resolveDaySpan(
     ? workByDay.get(dayKey) || []
     : sortedWork.filter((s) => formatDayKey(s[SESSION_IDX.START_SEC] * 1000, diffMs) === dayKey);
   if (daySessions.length > 0) {
-    const sMin = minuteOfDay(daySessions[0][SESSION_IDX.START_SEC] * 1000, dayKey);
-    const last = daySessions[daySessions.length - 1];
-    const eMin = minuteOfDay((last[SESSION_IDX.START_SEC] + last[SESSION_IDX.DURATION_SEC]) * 1000, dayKey);
+    let minStartSec = daySessions[0][SESSION_IDX.START_SEC];
+    let maxEndSec = minStartSec + daySessions[0][SESSION_IDX.DURATION_SEC];
+    for (let i = 1; i < daySessions.length; i++) {
+      const sStart = daySessions[i][SESSION_IDX.START_SEC];
+      const sEnd = sStart + daySessions[i][SESSION_IDX.DURATION_SEC];
+      if (sStart < minStartSec) minStartSec = sStart;
+      if (sEnd > maxEndSec) maxEndSec = sEnd;
+    }
+    const sMin = minuteOfDay(minStartSec * 1000, dayKey);
+    const rawEMin = minuteOfDay(maxEndSec * 1000, dayKey);
+    const eMin = maxEndSec > minStartSec && rawEMin < sMin ? sMin + (maxEndSec - minStartSec) / 60 : rawEMin;
     return eMin >= sMin ? { sMin, eMin, daySessions } : null;
   }
   if (spMeta.workStartByDay[dayKey] && spMeta.workEndByDay[dayKey]) {

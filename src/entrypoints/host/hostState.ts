@@ -5,6 +5,8 @@ import {
   DayContext,
   DeviceBlob,
   DevicePowerPrefs,
+  LocalBackupReceipt,
+  LocalBackupStatus,
   MergedStoreData,
   PluginConfig,
   RegisteredHooksState,
@@ -15,7 +17,9 @@ import type { LoggerPort } from '../../domain/interfaces';
 import { createEmptyDeviceBlob, createPowerPreset, normalizeConfig, normalizePrefs } from '../../domain/config';
 import { formatDayKey } from '../../domain/time';
 import { createLoggerState, LoggerState } from '../../application/tracking/sessionLogger';
-import { isCompressedNotesPayload } from '../../application/storage/compression';
+import { computeStoreBackupHash } from '../../application/storage/backupService';
+import { isCompressedNotesPayload, utf8ByteLength } from '../../application/storage/compression';
+import { readLocalMeta, writeLocalMeta } from '../../infrastructure/syncedStorage';
 
 export interface HostRuntime {
   api: PluginAPIType;
@@ -24,9 +28,11 @@ export interface HostRuntime {
   ownBlob: DeviceBlob;
   ownRecentNotes: Record<string, string>;
   ownArchiveNotes: Record<string, string>;
+  combinedOwnNotesCache: Record<string, string> | null;
   notesLoaded: boolean;
   notesLoadPromise: Promise<void> | null;
   lastMaintDay: string | null;
+  maintPromise: Promise<void> | null;
   lastPersistedBlobStr: string;
   lastPersistedRecentPayload: string;
   lastPersistedArchivePayload: string;
@@ -51,7 +57,13 @@ export interface HostRuntime {
   knownTaskDueDays: Map<string, string>;
   promptShownForMonth: string;
   cachedMergedStore: MergedStoreData | null;
-  mergedStoreDirty: boolean;
+  activeArchiveYears: Set<string> | 'all';
+  ownStoreDirty: boolean;
+  remoteStoreDirty: boolean;
+  lastBackupReceipt: LocalBackupReceipt | null;
+  backupHistory: LocalBackupReceipt[];
+  lastAutoBackupMonth: string | null;
+  backupMetaLoaded: boolean;
 }
 
 export function createHostRuntime(api: PluginAPIType, logger: LoggerPort): HostRuntime {
@@ -62,9 +74,11 @@ export function createHostRuntime(api: PluginAPIType, logger: LoggerPort): HostR
     ownBlob: createEmptyDeviceBlob('init'),
     ownRecentNotes: {},
     ownArchiveNotes: {},
+    combinedOwnNotesCache: null,
     notesLoaded: false,
     notesLoadPromise: null,
     lastMaintDay: null,
+    maintPromise: null,
     lastPersistedBlobStr: '',
     lastPersistedRecentPayload: '',
     lastPersistedArchivePayload: '',
@@ -89,12 +103,136 @@ export function createHostRuntime(api: PluginAPIType, logger: LoggerPort): HostR
     knownTaskDueDays: new Map(),
     promptShownForMonth: '',
     cachedMergedStore: null,
-    mergedStoreDirty: true,
+    activeArchiveYears: new Set(),
+    ownStoreDirty: true,
+    remoteStoreDirty: true,
+    lastBackupReceipt: null,
+    backupHistory: [],
+    lastAutoBackupMonth: null,
+    backupMetaLoaded: false,
   };
 }
 
+const MAX_BACKUP_HISTORY = 5;
+
+function isValidReceipt(raw: unknown): raw is LocalBackupReceipt {
+  if (!raw || typeof raw !== 'object') return false;
+  const r = raw as Partial<LocalBackupReceipt>;
+  return (
+    typeof r.exportedAtMs === 'number' &&
+    Number.isFinite(r.exportedAtMs) &&
+    typeof r.exportedDay === 'string' &&
+    typeof r.filename === 'string' &&
+    (r.scope === 'full' || r.scope === 'custom') &&
+    (r.format === 'json.gz' || r.format === 'json') &&
+    typeof r.byteSize === 'number' &&
+    typeof r.sessionCount === 'number' &&
+    typeof r.noteCount === 'number' &&
+    typeof r.habitCount === 'number' &&
+    typeof r.dataHash === 'string' &&
+    typeof r.integrityHash === 'string'
+  );
+}
+
+export async function ensureBackupMetaLoaded(rt: HostRuntime): Promise<void> {
+  if (rt.backupMetaLoaded || !rt.deviceId) return;
+  const [rawReceipt, rawHistory, rawAutoMonth] = await Promise.all([
+    readLocalMeta(rt.api, STORAGE_KEYS.LOCAL_BACKUP_RECEIPT_KEY),
+    readLocalMeta(rt.api, STORAGE_KEYS.LOCAL_BACKUP_HISTORY_KEY),
+    readLocalMeta(rt.api, deviceAutoBackupKey(rt)),
+  ]);
+  if (rawReceipt) {
+    try {
+      const parsed = JSON.parse(rawReceipt);
+      if (isValidReceipt(parsed)) rt.lastBackupReceipt = parsed;
+    } catch {
+      rt.lastBackupReceipt = null;
+    }
+  }
+  if (rawHistory) {
+    try {
+      const parsed = JSON.parse(rawHistory);
+      if (Array.isArray(parsed)) {
+        rt.backupHistory = parsed.filter(isValidReceipt).slice(0, MAX_BACKUP_HISTORY);
+      }
+    } catch {
+      rt.backupHistory = [];
+    }
+  }
+  rt.lastAutoBackupMonth = rawAutoMonth || null;
+  rt.backupMetaLoaded = true;
+}
+
+export async function recordBackupReceipt(rt: HostRuntime, receipt: LocalBackupReceipt): Promise<void> {
+  await ensureBackupMetaLoaded(rt);
+  if (!isValidReceipt(receipt)) return;
+  const history = [receipt, ...rt.backupHistory.filter((h) => h.exportedAtMs !== receipt.exportedAtMs || h.filename !== receipt.filename)].slice(
+    0,
+    MAX_BACKUP_HISTORY,
+  );
+  rt.backupHistory = history;
+  await writeLocalMeta(rt.api, STORAGE_KEYS.LOCAL_BACKUP_HISTORY_KEY, JSON.stringify(history));
+  if (receipt.scope === 'full') {
+    rt.lastBackupReceipt = receipt;
+    await writeLocalMeta(rt.api, STORAGE_KEYS.LOCAL_BACKUP_RECEIPT_KEY, JSON.stringify(receipt));
+    const currentMonth = rt.dayContext.todayStr.slice(0, 7);
+    rt.lastAutoBackupMonth = currentMonth;
+    await writeLocalMeta(rt.api, deviceAutoBackupKey(rt), currentMonth);
+  }
+}
+
+export function buildLocalBackupStatus(rt: HostRuntime, store: MergedStoreData, nowMs = Date.now()): LocalBackupStatus {
+  const currentDataHash = computeStoreBackupHash(store);
+  const currentSessionCount = store.sessions.length;
+  const currentNoteCount = Object.keys(store.taskNotes || {}).length;
+  const currentHabitCount = Object.keys(store.habits || {}).length;
+  const hasContent = currentSessionCount > 0 || currentNoteCount > 0 || currentHabitCount > 0;
+  const last = rt.lastBackupReceipt;
+  const deltaSessions = last ? currentSessionCount - last.sessionCount : currentSessionCount;
+  const deltaNotes = last ? currentNoteCount - last.noteCount : currentNoteCount;
+  const deltaHabits = last ? currentHabitCount - last.habitCount : currentHabitCount;
+  const hasChangesSinceBackup = !last || last.dataHash !== currentDataHash;
+  const daysSinceLastBackup = last ? Math.max(0, Math.floor((nowMs - last.exportedAtMs) / 86_400_000)) : null;
+  const reminderDays = rt.powerPrefs.backupReminderDays ?? 30;
+  const isOverdue =
+    reminderDays > 0 &&
+    hasContent &&
+    hasChangesSinceBackup &&
+    (daysSinceLastBackup === null || daysSinceLastBackup >= reminderDays);
+
+  return {
+    lastReceipt: last,
+    history: rt.backupHistory,
+    currentDataHash,
+    currentSessionCount,
+    currentNoteCount,
+    currentHabitCount,
+    deltaSessions,
+    deltaNotes,
+    deltaHabits,
+    hasChangesSinceBackup,
+    daysSinceLastBackup,
+    reminderDays,
+    isOverdue,
+    lastAutoBackupMonth: rt.lastAutoBackupMonth,
+  };
+}
+
+export function invalidateOwnNotesCache(rt: HostRuntime): void {
+  rt.combinedOwnNotesCache = null;
+}
+
+export function invalidateOwnStore(rt: HostRuntime): void {
+  rt.ownStoreDirty = true;
+}
+
+export function invalidateRemoteStore(rt: HostRuntime): void {
+  rt.remoteStoreDirty = true;
+}
+
 export function invalidateMergedStore(rt: HostRuntime): void {
-  rt.mergedStoreDirty = true;
+  rt.ownStoreDirty = true;
+  rt.remoteStoreDirty = true;
 }
 
 export function ownBlobKey(rt: HostRuntime): string {
@@ -118,13 +256,16 @@ export function deviceAutoBackupKey(rt: HostRuntime): string {
 }
 
 export function combinedOwnNotes(rt: HostRuntime): Record<string, string> {
-  return { ...rt.ownArchiveNotes, ...rt.ownRecentNotes };
+  if (!rt.combinedOwnNotesCache) {
+    rt.combinedOwnNotesCache = { ...rt.ownArchiveNotes, ...rt.ownRecentNotes };
+  }
+  return rt.combinedOwnNotesCache;
 }
 
 export function currentNotesStorageInfo(rt: HostRuntime) {
   return {
-    recentBytes: rt.lastPersistedRecentPayload.length,
-    archiveBytes: rt.lastPersistedArchivePayload.length,
+    recentBytes: utf8ByteLength(rt.lastPersistedRecentPayload),
+    archiveBytes: utf8ByteLength(rt.lastPersistedArchivePayload),
     archiveCompressed: isCompressedNotesPayload(rt.lastPersistedArchivePayload),
     lastRollupDay: rt.lastNotesRollupDay,
   };
@@ -166,18 +307,15 @@ export function flushPersistOwnBlob(rt: HostRuntime): Promise<boolean> {
     for (const resolve of waiters) resolve(true);
     return Promise.resolve(true);
   }
-  const snapshotStr = JSON.stringify(rt.ownBlob);
   const key = ownBlobKey(rt);
   const waiters = rt.persistWaiters.splice(0);
-  if (snapshotStr === rt.lastPersistedBlobStr) {
-    for (const resolve of waiters) resolve(true);
-    return Promise.resolve(true);
-  }
   return new Promise<boolean>((outerResolve) => {
     let ok = true;
     rt.saveQueue = rt.saveQueue
-      .then(() => runSelfPersist(rt, () => rt.api.persistDataSynced(snapshotStr, key)))
-      .then(() => {
+      .then(async () => {
+        const snapshotStr = JSON.stringify(rt.ownBlob);
+        if (snapshotStr === rt.lastPersistedBlobStr) return;
+        await runSelfPersist(rt, () => rt.api.persistDataSynced(snapshotStr, key));
         rt.lastPersistedBlobStr = snapshotStr;
       })
       .catch((err) => {
@@ -193,7 +331,7 @@ export function flushPersistOwnBlob(rt: HostRuntime): Promise<boolean> {
 
 export function enqueuePersistOwnBlob(rt: HostRuntime, immediate = false): Promise<boolean> {
   if (!rt.deviceId) return Promise.resolve(true);
-  invalidateMergedStore(rt);
+  invalidateOwnStore(rt);
   if (immediate) return flushPersistOwnBlob(rt);
 
   return new Promise<boolean>((resolve) => {
@@ -225,7 +363,11 @@ export async function refreshDayContext(rt: HostRuntime): Promise<void> {
       // Fallback below
     }
   }
-  rt.dayContext = { todayStr: formatDayKey(Date.now(), 0), startOfNextDayDiffMs: 0 };
+  const fallbackDiff = rt.dayContext.startOfNextDayDiffMs;
+  rt.dayContext = {
+    todayStr: rt.dayContext.todayStr || formatDayKey(Date.now(), fallbackDiff),
+    startOfNextDayDiffMs: fallbackDiff,
+  };
 }
 
 export async function refreshConfig(rt: HostRuntime): Promise<void> {

@@ -416,3 +416,101 @@ dialog.ti-dialog.ti-settings-dialog[open] {
   font-size: 0.8rem;
   color: var(--text-color-muted, #94a3b8);
 }
+.ti-backup-health--ok {
+  border-color: color-mix(in srgb, var(--color-success, #10b981) 42%, transparent);
+  background: color-mix(in srgb, var(--color-success, #10b981) 8%, var(--card-bg, #1f1f1f));
+}
+.ti-backup-health--ok .ti-backup-health-icon {
+  color: var(--color-success, #10b981);
+}
+.ti-backup-health--warn {
+  border-color: color-mix(in srgb, var(--color-warning, #f59e0b) 48%, transparent);
+  background: color-mix(in srgb, var(--color-warning, #f59e0b) 9%, var(--card-bg, #1f1f1f));
+}
+.ti-backup-health--warn .ti-backup-health-icon {
+  color: var(--color-warning, #f59e0b);
+}
+.ti-backup-health-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  flex-wrap: wrap;
+}
+.ti-backup-health-icon {
+  font-size: 26px;
+  flex-shrink: 0;
+  color: var(--text-color-muted, #94a3b8);
+}
+.ti-backup-health-info {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.ti-backup-reminder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--divider-color, rgba(148, 163, 184, 0.14));
+  flex-wrap: wrap;
+}
+.ti-backup-reminder-row .ti-type-toggle {
+  min-width: 196px;
+}
+.ti-backup-history-list {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 14px 10px;
+}
+.ti-backup-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  font-size: 0.79rem;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid var(--divider-color, rgba(148, 163, 184, 0.12));
+  flex-wrap: wrap;
+}
+.ti-backup-history-row:last-child {
+  border-bottom: none;
+}
+.ti-backup-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.ti-backup-checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.83rem;
+  color: var(--text-color, inherit);
+  cursor: pointer;
+}
+.ti-integrity-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.ti-integrity-pill .material-icons {
+  font-size: 14px;
+}
+.ti-integrity-pill--verified {
+  color: var(--color-success, #10b981);
+  background: color-mix(in srgb, var(--color-success, #10b981) 14%, transparent);
+}
+.ti-integrity-pill--legacy {
+  color: var(--color-warning, #f59e0b);
+  background: color-mix(in srgb, var(--color-warning, #f59e0b) 14%, transparent);
+}
+.ti-integrity-pill--mismatch {
+  color: var(--color-danger, #ef4444);
+  background: color-mix(in srgb, var(--color-danger, #ef4444) 14%, transparent);
+}

@@ -2,6 +2,7 @@ import type { AnalyticsResult } from '../../../../domain/interfaces';
 import { DEFAULT_PREFS, GroupByMode, HostSnapshot, VisualToggles } from '../../../../domain/types';
 import {
   formatClockFromMinutes,
+  formatDisplayDate,
   formatDisplayMonth,
   formatDurationMinutes,
   formatDurationSeconds,
@@ -47,8 +48,19 @@ export function setCardMeta(key: string, title?: string, subtitle?: string, badg
 
 export function getGanttMeta(snapshot: HostSnapshot, res: AnalyticsResult): CardMeta {
   const gantt = res.charts.gantt;
+  const tab = snapshot.prefs.activeTab;
+  const isClamped = (tab === 'month' || tab === 'year') && gantt.rows.length > 0;
+  const rangePart = isClamped
+    ? `${formatDisplayDate(gantt.rows[0])}–${formatDisplayDate(gantt.rows[gantt.rows.length - 1])}`
+    : '';
+  const subParts: string[] = [];
+  if (rangePart) subParts.push(rangePart);
+  if (gantt.segments.length > 0) {
+    subParts.push(`${gantt.segments.length} blocks · ${formatClockFromMinutes(gantt.minMinute)}–${formatClockFromMinutes(gantt.maxMinute)}`);
+    subParts.push('Click block to edit · click empty slot to add');
+  }
   return {
-    title: snapshot.prefs.activeTab === 'today' ? 'Daily Timeline (Gantt)' : '7-Day Timeline (Gantt)',
+    title: tab === 'today' ? 'Daily Timeline (Gantt)' : '7-Day Timeline (Gantt)',
     badge: gantt.isLive
       ? 'Live'
       : gantt.segments.length === 0
@@ -56,10 +68,7 @@ export function getGanttMeta(snapshot: HostSnapshot, res: AnalyticsResult): Card
           ? 'Daily total only'
           : 'No sessions yet'
         : '',
-    subtitle:
-      gantt.segments.length > 0
-        ? `${gantt.segments.length} blocks · ${formatClockFromMinutes(gantt.minMinute)}–${formatClockFromMinutes(gantt.maxMinute)}`
-        : '',
+    subtitle: subParts.join(' · '),
   };
 }
 
@@ -307,6 +316,9 @@ export function structuralSignatureFromResult(
     habitsPeriod: prefs.activeTab === 'habits' || toggles.showChartHabits ? res.charts.habits.period : '',
     disabledHabitCount,
     deletedHabitCount: snapshot.store.deletedHabitIds.length,
+    deletedHabits: snapshot.store.deletedHabitIds,
+    hasHabitsTrend: res.charts.habits.trendBuckets.length > 0,
+    habitsTrendKind: res.charts.habits.trendKind,
     hasDrift: res.charts.workdayDrift.labels.length > 0,
     hasEst: res.charts.estimateAccuracy.items.length > 0,
     hasDeepBadge: res.charts.fatigueCurve.avgBreakAfterDeepMin !== null,

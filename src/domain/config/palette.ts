@@ -16,10 +16,10 @@ export const WORK_STATUS_COLORS = {
 } as const;
 
 export function colorForKey(key: string, explicit?: string | null): string {
-  if (explicit && /^#[0-9a-f]{3,8}$/i.test(explicit)) return explicit;
+  if (explicit && /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(explicit)) return explicit;
   let hash = 0;
   for (let i = 0; i < key.length; i++) {
     hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0;
   }
-  return FALLBACK_PALETTE[Math.abs(hash) % FALLBACK_PALETTE.length];
+  return FALLBACK_PALETTE[(hash >>> 0) % FALLBACK_PALETTE.length];
 }

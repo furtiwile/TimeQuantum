@@ -1,8 +1,13 @@
 import { DeviceBlob, SESSION_IDX, SESSION_KIND, SessionKind, SessionTuple } from '../../domain/types';
 import { sessionKey } from '../../domain/config';
-import { formatDayKey, parseDayKey } from '../../domain/time';
-import { rangeTimeBoundsSec, sliceSessionsByTimeRange } from '../analytics/indexing';
+import { addDays, formatDayKey, parseDayKey } from '../../domain/time';
+import { findSortedRangeBounds, rangeTimeBoundsSec, sliceSessionsByTimeRange } from '../analytics/indexing';
 import { insertSessionSorted } from './sessionLogger';
+
+export interface SessionSourceTitles {
+  taskTitles?: Record<string, string>;
+  projectTitles?: Record<string, string>;
+}
 
 export interface DayGap {
   startSec: number;
@@ -32,18 +37,64 @@ export interface EditHabitInput {
   value: number;
 }
 
+function parseSessionKeyStartSec(key: string): number | null {
+  const colon = key.indexOf(':');
+  if (colon <= 0) return null;
+  const sec = Number(key.slice(0, colon));
+  return Number.isFinite(sec) ? sec : null;
+}
+
+function findSessionByKey(sessions: SessionTuple[], key: string): SessionTuple | undefined {
+  const sec = parseSessionKeyStartSec(key);
+  if (sec !== null) {
+    const bounds = findSortedRangeBounds(sessions, sec, sec);
+    if (bounds) {
+      for (let i = bounds[0]; i < bounds[1]; i++) {
+        if (sessionKey(sessions[i]) === key) return sessions[i];
+      }
+      return undefined;
+    }
+  }
+  return sessions.find((s) => sessionKey(s) === key);
+}
+
+function removeSessionByKey(sessions: SessionTuple[], key: string): void {
+  const sec = parseSessionKeyStartSec(key);
+  if (sec !== null) {
+    const bounds = findSortedRangeBounds(sessions, sec, sec);
+    if (bounds) {
+      for (let i = bounds[1] - 1; i >= bounds[0]; i--) {
+        if (sessionKey(sessions[i]) === key) sessions.splice(i, 1);
+      }
+      return;
+    }
+  }
+  for (let i = sessions.length - 1; i >= 0; i--) {
+    if (sessionKey(sessions[i]) === key) sessions.splice(i, 1);
+  }
+}
+
+function logicalDayBoundsSec(dayKey: string, startOfNextDayDiffMs: number): [number, number] {
+  const startSec = Math.floor((parseDayKey(dayKey).getTime() + startOfNextDayDiffMs) / 1000);
+  const endSec = Math.floor((parseDayKey(addDays(dayKey, 1)).getTime() + startOfNextDayDiffMs) / 1000);
+  return [startSec, endSec];
+}
+
 function getSessionsOnDay(
   sessions: SessionTuple[],
   dayKey: string,
   startOfNextDayDiffMs: number,
 ): SessionTuple[] {
-  const [minSec, maxSec] = rangeTimeBoundsSec([dayKey], startOfNextDayDiffMs);
+  const [dayStartSec, dayEndSec] = logicalDayBoundsSec(dayKey, startOfNextDayDiffMs);
+  const [minSec, maxSec] = rangeTimeBoundsSec([addDays(dayKey, -1), dayKey], startOfNextDayDiffMs);
   return sliceSessionsByTimeRange(sessions, minSec, maxSec)
-    .filter(
-      (s) =>
-        (s[SESSION_IDX.KIND] === SESSION_KIND.WORK || s[SESSION_IDX.KIND] === SESSION_KIND.BREAK) &&
-        formatDayKey(s[SESSION_IDX.START_SEC] * 1000, startOfNextDayDiffMs) === dayKey,
-    )
+    .filter((s) => {
+      const kind = s[SESSION_IDX.KIND];
+      if (kind !== SESSION_KIND.WORK && kind !== SESSION_KIND.BREAK) return false;
+      const startSec = s[SESSION_IDX.START_SEC];
+      const endSec = startSec + s[SESSION_IDX.DURATION_SEC];
+      return endSec > dayStartSec && startSec < dayEndSec;
+    })
     .sort((a, b) => a[SESSION_IDX.START_SEC] - b[SESSION_IDX.START_SEC]);
 }
 
@@ -54,15 +105,17 @@ export function findDayGaps(
   startOfNextDayDiffMs = 0,
   minGapSec = 60,
 ): DayGap[] {
+  const [dayStartSec, dayEndSec] = logicalDayBoundsSec(dayKey, startOfNextDayDiffMs);
   const onDay = getSessionsOnDay(sessions, dayKey, startOfNextDayDiffMs);
 
   const gaps: DayGap[] = [];
   let cursorEnd = 0;
 
   for (let i = 0; i < onDay.length; i++) {
-    const start = onDay[i][SESSION_IDX.START_SEC];
-    const end = start + onDay[i][SESSION_IDX.DURATION_SEC];
-    if (i === 0) {
+    const start = Math.max(dayStartSec, onDay[i][SESSION_IDX.START_SEC]);
+    const end = Math.min(dayEndSec, onDay[i][SESSION_IDX.START_SEC] + onDay[i][SESSION_IDX.DURATION_SEC]);
+    if (end <= start) continue;
+    if (cursorEnd === 0) {
       cursorEnd = end;
       continue;
     }
@@ -84,10 +137,9 @@ export function findAvailableTimeSlots(
   nowMs = Date.now(),
   minSlotSec = 300,
 ): AvailableSlot[] {
-  const dayStart = parseDayKey(dayKey);
-  const dayStartSec = Math.floor(dayStart.getTime() / 1000);
-  const workDayStartSec = dayStartSec + 8 * 3600;
-  const dayEndSec = dayStartSec + 24 * 3600;
+  const [dayStartSec, dayEndSec] = logicalDayBoundsSec(dayKey, startOfNextDayDiffMs);
+  const calendarEightAmSec = Math.floor((parseDayKey(dayKey).getTime() + 8 * 3600_000) / 1000);
+  const workDayStartSec = Math.max(dayStartSec, Math.min(dayEndSec, calendarEightAmSec));
   const todayStr = formatDayKey(nowMs, startOfNextDayDiffMs);
   const upperBoundSec = dayKey === todayStr ? Math.min(dayEndSec, Math.floor(nowMs / 1000)) : dayEndSec;
 
@@ -101,15 +153,15 @@ export function findAvailableTimeSlots(
     return slots;
   }
 
-  const firstStart = onDay[0][SESSION_IDX.START_SEC];
+  const firstStart = Math.max(dayStartSec, onDay[0][SESSION_IDX.START_SEC]);
   if (firstStart - workDayStartSec >= minSlotSec) {
     slots.push({ startSec: workDayStartSec, endSec: firstStart, durationSec: firstStart - workDayStartSec, kind: 'before' });
   }
 
-  let cursorEnd = onDay[0][SESSION_IDX.START_SEC] + onDay[0][SESSION_IDX.DURATION_SEC];
+  let cursorEnd = Math.min(dayEndSec, onDay[0][SESSION_IDX.START_SEC] + onDay[0][SESSION_IDX.DURATION_SEC]);
   for (let i = 1; i < onDay.length; i++) {
-    const start = onDay[i][SESSION_IDX.START_SEC];
-    const end = start + onDay[i][SESSION_IDX.DURATION_SEC];
+    const start = Math.max(dayStartSec, onDay[i][SESSION_IDX.START_SEC]);
+    const end = Math.min(dayEndSec, onDay[i][SESSION_IDX.START_SEC] + onDay[i][SESSION_IDX.DURATION_SEC]);
     if (start - cursorEnd >= minSlotSec) {
       slots.push({ startSec: cursorEnd, endSec: start, durationSec: start - cursorEnd, kind: 'gap' });
     }
@@ -135,7 +187,7 @@ export function deleteSessionFromBlob(
   const set = new Set(blob.deletedSessionKeys || []);
   set.add(key);
   blob.deletedSessionKeys = Array.from(set).sort();
-  blob.sessions = blob.sessions.filter((s) => sessionKey(s) !== key);
+  removeSessionByKey(blob.sessions, key);
   blob.updatedAt = Date.now();
 }
 
@@ -146,10 +198,11 @@ export function splitSessionInBlob(
   splitAtSec: number,
   gapSec = 0,
   sourceSessions?: SessionTuple[],
+  sourceTitles?: SessionSourceTitles,
 ): boolean {
   const target =
-    blob.sessions.find((s) => sessionKey(s) === key) ||
-    sourceSessions?.find((s) => sessionKey(s) === key);
+    findSessionByKey(blob.sessions, key) ||
+    (sourceSessions ? findSessionByKey(sourceSessions, key) : undefined);
   if (!target) return false;
   const [startSec, durSec, taskId, projectId, kind] = target;
   const endSec = startSec + durSec;
@@ -157,23 +210,26 @@ export function splitSessionInBlob(
   const safeGap = Math.max(0, Math.round(gapSec));
   if (safeSplit <= startSec + 60 || safeSplit + safeGap >= endSec - 60) return false;
 
+  const taskTitle = blob.taskTitles[taskId] || sourceTitles?.taskTitles?.[taskId] || '';
+  const projectTitle = blob.projectTitles[projectId] || sourceTitles?.projectTitles?.[projectId] || '';
+
   deleteSessionFromBlob(blob, key);
   upsertManualSession(blob, {
     startSec,
     durationSec: safeSplit - startSec,
     taskId,
-    title: blob.taskTitles[taskId] || '',
+    title: taskTitle,
     projectId,
-    projectTitle: blob.projectTitles[projectId] || '',
+    projectTitle,
     kind,
   });
   upsertManualSession(blob, {
     startSec: safeSplit + safeGap,
     durationSec: endSec - (safeSplit + safeGap),
     taskId,
-    title: blob.taskTitles[taskId] || '',
+    title: taskTitle,
     projectId,
-    projectTitle: blob.projectTitles[projectId] || '',
+    projectTitle,
     kind,
   });
   return true;
@@ -185,10 +241,11 @@ export function mergeSessionsInBlob(
   keyA: string,
   keyB: string,
   sourceSessions?: SessionTuple[],
+  sourceTitles?: SessionSourceTitles,
 ): boolean {
   const findTuple = (key: string) =>
-    blob.sessions.find((s) => sessionKey(s) === key) ||
-    sourceSessions?.find((s) => sessionKey(s) === key);
+    findSessionByKey(blob.sessions, key) ||
+    (sourceSessions ? findSessionByKey(sourceSessions, key) : undefined);
   const a = findTuple(keyA);
   const b = findTuple(keyB);
   if (!a || !b) return false;
@@ -202,15 +259,17 @@ export function mergeSessionsInBlob(
   );
   const taskId = a[SESSION_IDX.TASK_ID];
   const projectId = a[SESSION_IDX.PROJECT_ID] || b[SESSION_IDX.PROJECT_ID];
+  const taskTitle = blob.taskTitles[taskId] || sourceTitles?.taskTitles?.[taskId] || '';
+  const projectTitle = blob.projectTitles[projectId] || sourceTitles?.projectTitles?.[projectId] || '';
   deleteSessionFromBlob(blob, keyA);
   deleteSessionFromBlob(blob, keyB);
   upsertManualSession(blob, {
     startSec,
     durationSec: endSec - startSec,
     taskId,
-    title: blob.taskTitles[taskId] || '',
+    title: taskTitle,
     projectId,
-    projectTitle: blob.projectTitles[projectId] || '',
+    projectTitle,
     kind: a[SESSION_IDX.KIND],
   });
   return true;
@@ -232,7 +291,7 @@ export function upsertManualSession(blob: SessionBlobTarget, input: UpsertSessio
     blob.deletedSessionKeys = blob.deletedSessionKeys.filter((k) => k !== newKey);
   }
 
-  blob.sessions = blob.sessions.filter((s) => sessionKey(s) !== newKey);
+  removeSessionByKey(blob.sessions, newKey);
   insertSessionSorted(blob.sessions, tuple);
   if (taskId && input.title) blob.taskTitles[taskId] = input.title;
   if (projectId && input.projectTitle) blob.projectTitles[projectId] = input.projectTitle;
@@ -241,9 +300,10 @@ export function upsertManualSession(blob: SessionBlobTarget, input: UpsertSessio
 }
 
 export function applyHabitEditToBlob(
-  blob: Pick<DeviceBlob, 'habits' | 'updatedAt'>,
+  blob: Pick<DeviceBlob, 'habits' | 'habitEditUpdatedAt' | 'updatedAt'>,
   input: EditHabitInput,
 ): void {
+  const nowMs = Date.now();
   if (!blob.habits) blob.habits = {};
   const existing = blob.habits[input.habitId];
   const safeVal = Math.max(0, Number.isFinite(input.value) ? input.value : 0);
@@ -261,5 +321,8 @@ export function applyHabitEditToBlob(
       countOnDay: { [input.dayKey]: safeVal },
     };
   }
-  blob.updatedAt = Date.now();
+  if (!blob.habitEditUpdatedAt) blob.habitEditUpdatedAt = {};
+  if (!blob.habitEditUpdatedAt[input.habitId]) blob.habitEditUpdatedAt[input.habitId] = {};
+  blob.habitEditUpdatedAt[input.habitId][input.dayKey] = nowMs;
+  blob.updatedAt = nowMs;
 }

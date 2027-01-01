@@ -1,4 +1,4 @@
-import { RECURRING_OUTCOME } from '../../domain/types';
+import { RECURRING_OUTCOME, STORAGE_KEYS } from '../../domain/types';
 import {
   WATCHED_BREAK_ACTIONS,
   handleCurrentTaskChange,
@@ -15,7 +15,7 @@ import {
   enqueuePersistOwnBlob,
   flushPersistOwnBlob,
   HostRuntime,
-  invalidateMergedStore,
+  invalidateRemoteStore,
   refreshDayContext,
   refreshPrefs,
   refreshProjectTitles,
@@ -97,15 +97,16 @@ export function registerTaskEventHooksIfNeeded(rt: HostRuntime): void {
   }
 
   const taskUpdateHook = (rt.api.Hooks as Record<string, string | undefined>).TASK_UPDATE;
-  if (taskUpdateHook) {
+  if (taskUpdateHook && !rt.powerPrefs.enableActionHook) {
     (rt.api.registerHook as (hook: string, cb: (payload: {
       taskId?: string;
       task?: { id?: string; projectId?: string | null };
       changes?: { dueDay?: string | null };
     }) => void) => void)(taskUpdateHook, (payload) => {
-      if (!rt.initialized || !rt.powerPrefs.enableTaskEventHooks) return;
-      const taskId = payload?.taskId ?? payload?.task?.id;
-      handleDueDayChange(rt, taskId, payload?.task?.projectId, payload?.changes);
+      if (!rt.initialized || !rt.powerPrefs.enableTaskEventHooks || rt.powerPrefs.enableActionHook) return;
+      if (!payload?.changes || !('dueDay' in payload.changes)) return;
+      const taskId = payload.taskId ?? payload.task?.id;
+      handleDueDayChange(rt, taskId, payload.task?.projectId, payload.changes);
     });
   }
 }
@@ -149,7 +150,7 @@ export function registerCoreHooks(rt: HostRuntime): void {
 
   rt.api.registerHook(rt.api.Hooks.PERSISTED_DATA_CHANGED, async () => {
     if (!rt.initialized || rt.pendingSelfPersists > 0) return;
-    invalidateMergedStore(rt);
+    invalidateRemoteStore(rt);
     await refreshPrefs(rt);
   });
 
@@ -157,8 +158,18 @@ export function registerCoreHooks(rt: HostRuntime): void {
     stopHeartbeatTimer(rt);
     const hasActive = Boolean(rt.initialized && rt.deviceId && rt.ownBlob.activeSession);
     if (hasActive) {
-      touchHeartbeat(rt.ownBlob, Date.now());
+      touchHeartbeat(rt.ownBlob, Date.now(), !rt.powerPrefs.localOnlyHeartbeat);
       if (rt.powerPrefs.localOnlyHeartbeat) {
+        try {
+          if (typeof globalThis.localStorage !== 'undefined' && rt.ownBlob.activeSession) {
+            globalThis.localStorage.setItem(
+              STORAGE_KEYS.ACTIVE_CHECKPOINT_KEY,
+              JSON.stringify(rt.ownBlob.activeSession),
+            );
+          }
+        } catch {
+          // Ignore synchronous localStorage failures
+        }
         void persistLocalCheckpoint(rt);
         if (rt.persistTimer !== null) void flushPersistOwnBlob(rt);
         return;

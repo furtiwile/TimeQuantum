@@ -8,7 +8,8 @@ import type {
   TagTrendData,
   VelocityData,
 } from '../../domain/interfaces';
-import { formatDurationMinutes, formatShortDate } from '../../domain/time';
+import { colorForKey } from '../../domain/config';
+import { formatDisplayDate, formatDurationMinutes, formatShortDate } from '../../domain/time';
 import { baseTooltip, buildDonutOption, DonutSlice, echarts, escapeHtml } from './chartCore';
 
 export function buildHabitsTrendOption(data: HabitAnalyticsData, theme: ChartTheme): echarts.EChartsCoreOption {
@@ -67,7 +68,7 @@ export function buildHabitsOption(data: HabitAnalyticsData, theme: ChartTheme): 
       name: item.isStopwatch ? `${item.title} (min)` : item.title,
       type: 'bar',
       barMaxWidth: 20,
-      itemStyle: { borderRadius: [5, 5, 0, 0] },
+      itemStyle: { color: colorForKey(item.id), borderRadius: [5, 5, 0, 0] },
       data: item.values,
       emphasis: { focus: 'series' },
     };
@@ -76,14 +77,34 @@ export function buildHabitsOption(data: HabitAnalyticsData, theme: ChartTheme): 
   return {
     animationDuration: 200,
     textStyle: { fontFamily: theme.fontFamily, color: theme.text },
-    tooltip: { ...baseTooltip(theme), trigger: 'axis', axisPointer: { type: 'shadow' } },
+    tooltip: {
+      ...baseTooltip(theme),
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (params: Array<{ dataIndex?: number; seriesIndex?: number; seriesName?: string; value?: number; color?: string }>) => {
+        if (!Array.isArray(params) || params.length === 0) return '';
+        const idx = params[0].dataIndex ?? 0;
+        const day = data.days[idx] || '';
+        const lines: string[] = [];
+        for (const p of params) {
+          const val = Number(p.value);
+          if (!Number.isFinite(val) || val <= 0) continue;
+          const sIdx = p.seriesIndex ?? -1;
+          const item = sIdx >= 0 && sIdx < seriesCount ? data.items[sIdx] : undefined;
+          const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${escapeHtml(String(p.color || ''))};margin-right:6px;"></span>`;
+          const formatted = item?.isStopwatch ? formatDurationMinutes(val) : String(val);
+          lines.push(`${dot}${escapeHtml(item ? item.title : p.seriesName || '')}: ${formatted}`);
+        }
+        return `<strong>${escapeHtml(formatDisplayDate(day))}</strong>${lines.length ? '<br/>' + lines.join('<br/>') : '<br/>No check-ins'}`;
+      },
+    },
     legend: { type: 'scroll', bottom: 0, icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { color: theme.textMuted, fontSize: 11 } },
     grid: { top: 20, right: 20, bottom: showZoom ? 72 : 48, left: 44 },
     xAxis: { type: 'category', data: data.days.map(formatShortDate), axisLabel: { color: theme.textMuted }, axisLine: { lineStyle: { color: theme.divider } } },
     yAxis: { type: 'value', minInterval: 1, axisLabel: { color: theme.textMuted }, splitLine: { lineStyle: { color: theme.divider } } },
     dataZoom: showZoom
       ? [
-          { type: 'inside', xAxisIndex: 0 },
+          { type: 'inside', xAxisIndex: 0, zoomOnMouseWheel: 'shift' },
           { type: 'slider', xAxisIndex: 0, height: 18, bottom: 26, borderColor: theme.divider, textStyle: { color: theme.textMuted } },
         ]
       : undefined,
@@ -95,7 +116,27 @@ export function buildVelocityOption(data: VelocityData, theme: ChartTheme): echa
   return {
     animationDuration: 200,
     textStyle: { fontFamily: theme.fontFamily, color: theme.text },
-    tooltip: { ...baseTooltip(theme), trigger: 'axis' },
+    tooltip: {
+      ...baseTooltip(theme),
+      trigger: 'axis',
+      formatter: (params: Array<{ dataIndex?: number; seriesName?: string; value?: number | null; color?: string }>) => {
+        if (!Array.isArray(params) || params.length === 0) return '';
+        const idx = params[0].dataIndex ?? 0;
+        const day = data.days[idx] || '';
+        const lines: string[] = [];
+        for (const p of params) {
+          if (p.value === null || p.value === undefined) continue;
+          const val = Number(p.value);
+          if (!Number.isFinite(val)) continue;
+          const name = p.seriesName || '';
+          const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${escapeHtml(String(p.color || ''))};margin-right:6px;"></span>`;
+          const rounded = Math.round(val);
+          const formatted = name.includes('Accuracy') ? `${rounded}%` : `${rounded} task${rounded === 1 ? '' : 's'}`;
+          lines.push(`${dot}${escapeHtml(name)}: ${formatted}`);
+        }
+        return `<strong>${escapeHtml(formatDisplayDate(day))}</strong>${lines.length ? '<br/>' + lines.join('<br/>') : ''}`;
+      },
+    },
     legend: { top: 0, icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { color: theme.textMuted, fontSize: 11 } },
     grid: { top: 34, right: 44, bottom: 28, left: 40 },
     xAxis: { type: 'category', data: data.days.map(formatShortDate), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
@@ -114,7 +155,26 @@ export function buildTagTrendOption(data: TagTrendData, theme: ChartTheme): echa
   return {
     animationDuration: 200,
     textStyle: { fontFamily: theme.fontFamily, color: theme.text },
-    tooltip: { ...baseTooltip(theme), trigger: 'axis', axisPointer: { type: 'shadow' } },
+    tooltip: {
+      ...baseTooltip(theme),
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (params: Array<{ dataIndex?: number; seriesName?: string; value?: number; color?: string }>) => {
+        if (!Array.isArray(params) || params.length === 0) return '';
+        const idx = params[0].dataIndex ?? 0;
+        const day = data.days[idx] || '';
+        let total = 0;
+        const lines: string[] = [];
+        for (const p of params) {
+          const val = Number(p.value) || 0;
+          if (val <= 0) continue;
+          total += val;
+          const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${escapeHtml(String(p.color || ''))};margin-right:6px;"></span>`;
+          lines.push(`${dot}${escapeHtml(p.seriesName || '')}: ${formatDurationMinutes(val)}`);
+        }
+        return `<strong>${escapeHtml(formatDisplayDate(day))}</strong> · ${formatDurationMinutes(total)}${lines.length ? '<br/>' + lines.join('<br/>') : ''}`;
+      },
+    },
     legend: { type: 'scroll', bottom: 0, icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { color: theme.textMuted, fontSize: 11 } },
     grid: { top: 18, right: 18, bottom: 44, left: 48 },
     xAxis: { type: 'category', data: data.days.map(formatShortDate), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },
@@ -181,7 +241,23 @@ export function buildGoalHistoryOption(data: GoalHistoryData, theme: ChartTheme)
   return {
     animationDuration: 200,
     textStyle: { fontFamily: theme.fontFamily, color: theme.text },
-    tooltip: { ...baseTooltip(theme), trigger: 'axis' },
+    tooltip: {
+      ...baseTooltip(theme),
+      trigger: 'axis',
+      formatter: (params: Array<{ dataIndex?: number; seriesName?: string; value?: number; color?: string }>) => {
+        if (!Array.isArray(params) || params.length === 0) return '';
+        const idx = params[0].dataIndex ?? 0;
+        const day = data.days[idx] || '';
+        const lines: string[] = [];
+        for (const p of params) {
+          const val = Number(p.value);
+          if (!Number.isFinite(val)) continue;
+          const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${escapeHtml(String(p.color || ''))};margin-right:6px;"></span>`;
+          lines.push(`${dot}${escapeHtml(p.seriesName || '')}: ${formatDurationMinutes(val)}`);
+        }
+        return `<strong>${escapeHtml(formatDisplayDate(day))}</strong>${lines.length ? '<br/>' + lines.join('<br/>') : ''}`;
+      },
+    },
     legend: { top: 0, icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { color: theme.textMuted, fontSize: 11 } },
     grid: { top: 32, right: 18, bottom: 28, left: 48 },
     xAxis: { type: 'category', data: data.days.map(formatShortDate), axisLabel: { color: theme.textMuted, fontSize: 11 }, axisLine: { lineStyle: { color: theme.divider } } },

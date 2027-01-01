@@ -108,9 +108,11 @@ export function wirePowerTab({
     }
   };
 
-  const isNarrow = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 720;
   document.querySelectorAll<HTMLButtonElement>('[data-power-preset]').forEach((btn) => {
     btn.onclick = () => {
+      const isNarrow =
+        Boolean(window.matchMedia?.('(pointer: coarse) and (hover: none)').matches) ||
+        window.innerWidth <= 720;
       const preset = btn.dataset.powerPreset as Exclude<PowerPresetId, 'custom'>;
       void persistPower(createPowerPreset(preset, isNarrow));
     };

@@ -1,13 +1,22 @@
 import type { HostSnapshot, RangePeriod } from '../../../domain/types';
 import type { SpDataInput } from '../../../domain/interfaces';
-import { addDays, formatDisplayDate, formatDisplayMonth, formatDurationMinutes, formatDurationSeconds } from '../../../domain/time';
+import {
+  addDays,
+  formatDisplayDate,
+  formatDisplayMonth,
+  formatDurationMinutes,
+  formatDurationSeconds,
+  subtractMonths,
+} from '../../../domain/time';
 import { computeAnalytics } from '../../../application/analyticsService';
 import { $, el } from '../core/dom';
+import { sendHostMessage } from '../core/hostClient';
+import { wireDialogBackdropClose } from '../components/customControls';
 import { createDialogDateField, DialogDateField } from '../components/datePicker';
 
 let periodAField: DialogDateField | null = null;
 let periodBField: DialogDateField | null = null;
-let compareBackdropWired = false;
+let compareCancelWired = false;
 
 /** Formats percentage delta between two period values, handling zero and non-finite inputs safely. */
 export function formatCompareDelta(a: number, b: number, suffix = ''): string {
@@ -35,31 +44,79 @@ export function openCompareDialog(
   snapshot: HostSnapshot,
   spData: SpDataInput | null,
   defaultAnchorDay: string,
+  onArchiveLoaded?: (next: HostSnapshot) => void,
 ): void {
   if (!spData) return;
   const dialog = $<HTMLDialogElement>('tiCompareDialog');
-  if (!compareBackdropWired) {
-    compareBackdropWired = true;
-    dialog.addEventListener('click', (e) => {
-      if (e.target !== dialog) return;
-      const rect = dialog.getBoundingClientRect();
-      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
-        dialog.close();
-      }
-    });
-  }
+  wireDialogBackdropClose(dialog);
 
   if (!periodAField) periodAField = createDialogDateField('tiCompareABtn', 'tiCompareALabel', 'tiCompareAPopover');
   if (!periodBField) periodBField = createDialogDateField('tiCompareBBtn', 'tiCompareBLabel', 'tiCompareBPopover');
   periodAField.close();
   periodBField.close();
 
+  if (!compareCancelWired) {
+    compareCancelWired = true;
+    dialog.addEventListener('cancel', (e) => {
+      if (periodAField?.isOpen() || periodBField?.isOpen()) {
+        e.preventDefault();
+        periodAField?.close();
+        periodBField?.close();
+      }
+    });
+  }
+
+  let activeSnapshot = snapshot;
+  const archiveYearsInFlight = new Set<string>();
+  const ensureYearsLoaded = (daysA: ReadonlyArray<string>, daysB: ReadonlyArray<string>) => {
+    const info = activeSnapshot.store.archiveInfo;
+    if (!info || info.years.length === 0) return;
+    const available = new Set(info.years);
+    const loaded = new Set(info.loadedYears);
+    const needed = new Set<string>();
+    for (const d of daysA) needed.add(d.slice(0, 4));
+    for (const d of daysB) needed.add(d.slice(0, 4));
+    const missing = Array.from(needed).filter(
+      (y) => available.has(y) && !loaded.has(y) && !archiveYearsInFlight.has(y),
+    );
+    if (missing.length === 0) return;
+    for (const y of missing) archiveYearsInFlight.add(y);
+    const mergedYears = Array.from(new Set([...info.loadedYears, ...missing]));
+    void sendHostMessage<HostSnapshot>({
+      type: 'getSnapshot',
+      isBackground: true,
+      includeArchiveYears: mergedYears,
+    })
+      .then((nextSnap) => {
+        if (!dialog.open) return;
+        activeSnapshot = nextSnap;
+        onArchiveLoaded?.(nextSnap);
+        renderTable();
+      })
+      .catch(() => {
+        // Ignore transient archive load failure
+      })
+      .finally(() => {
+        for (const y of missing) archiveYearsInFlight.delete(y);
+      });
+  };
+
   let comparePeriod: RangePeriod =
-    snapshot.prefs.selectedPeriod === 'month' ? 'month' : 'week';
+    snapshot.prefs.activeTab === 'month' ||
+    snapshot.prefs.activeTab === 'year' ||
+    snapshot.prefs.selectedPeriod === 'month' ||
+    snapshot.prefs.selectedPeriod === 'year'
+      ? 'month'
+      : 'week';
+
+  const defaultBFor = (anchor: string, period: RangePeriod): string =>
+    period === 'month'
+      ? `${subtractMonths(anchor.slice(0, 7), 1)}-01`
+      : addDays(anchor, -7);
 
   periodAField.setDayKey(defaultAnchorDay, snapshot.dayContext.todayStr);
   periodBField.setDayKey(
-    comparePeriod === 'month' ? addDays(defaultAnchorDay, -30) : addDays(defaultAnchorDay, -7),
+    defaultBFor(defaultAnchorDay, comparePeriod),
     snapshot.dayContext.todayStr,
   );
 
@@ -72,17 +129,17 @@ export function openCompareDialog(
     const queryBase = {
       tab: comparePeriod,
       period: comparePeriod,
-      groupBy: snapshot.prefs.groupBy,
-      selectedProjectId: snapshot.prefs.selectedProjectId,
-      selectedTagId: snapshot.prefs.selectedTagId,
-      selectedWorkMode: snapshot.prefs.selectedWorkMode || 'all',
-      workingTagIds: snapshot.prefs.workingTagIds || [],
-      nonWorkingTagIds: snapshot.prefs.nonWorkingTagIds || [],
-      workingProjectIds: snapshot.prefs.workingProjectIds || [],
-      nonWorkingProjectIds: snapshot.prefs.nonWorkingProjectIds || [],
-      defaultWorkClassification: snapshot.prefs.defaultWorkClassification || 'working',
-      workTagConflictRule: snapshot.prefs.workTagConflictRule || 'working_wins',
-      startOfNextDayDiffMs: snapshot.dayContext.startOfNextDayDiffMs,
+      groupBy: activeSnapshot.prefs.groupBy,
+      selectedProjectId: activeSnapshot.prefs.selectedProjectId,
+      selectedTagId: activeSnapshot.prefs.selectedTagId,
+      selectedWorkMode: activeSnapshot.prefs.selectedWorkMode || 'all',
+      workingTagIds: activeSnapshot.prefs.workingTagIds || [],
+      nonWorkingTagIds: activeSnapshot.prefs.nonWorkingTagIds || [],
+      workingProjectIds: activeSnapshot.prefs.workingProjectIds || [],
+      nonWorkingProjectIds: activeSnapshot.prefs.nonWorkingProjectIds || [],
+      defaultWorkClassification: activeSnapshot.prefs.defaultWorkClassification || 'working',
+      workTagConflictRule: activeSnapshot.prefs.workTagConflictRule || 'working_wins',
+      startOfNextDayDiffMs: activeSnapshot.dayContext.startOfNextDayDiffMs,
       nowMs: Date.now(),
       toggles: {
         showChartGantt: false,
@@ -109,8 +166,9 @@ export function openCompareDialog(
         showInsightCallouts: false,
       },
     };
-    const resA = computeAnalytics(snapshot.store, spData, snapshot.config, { ...queryBase, anchorDay: anchorA });
-    const resB = computeAnalytics(snapshot.store, spData, snapshot.config, { ...queryBase, anchorDay: anchorB });
+    const resA = computeAnalytics(activeSnapshot.store, spData, activeSnapshot.config, { ...queryBase, anchorDay: anchorA });
+    const resB = computeAnalytics(activeSnapshot.store, spData, activeSnapshot.config, { ...queryBase, anchorDay: anchorB });
+    ensureYearsLoaded(resA.rangeDays, resB.rangeDays);
 
     const rows: ReadonlyArray<[string, string, string, string]> = [
       ['Total Focus', formatDurationSeconds(resA.totals.workSec), formatDurationSeconds(resB.totals.workSec), formatCompareDelta(resA.totals.workSec, resB.totals.workSec)],
@@ -151,7 +209,13 @@ export function openCompareDialog(
   periodBField.setOnChange(renderTable);
   document.querySelectorAll<HTMLButtonElement>('[data-compare-period]').forEach((btn) => {
     btn.onclick = () => {
-      comparePeriod = btn.dataset.comparePeriod as RangePeriod;
+      const nextPeriod = btn.dataset.comparePeriod as RangePeriod;
+      if (nextPeriod === comparePeriod) return;
+      comparePeriod = nextPeriod;
+      periodBField?.setDayKey(
+        defaultBFor(periodAField!.getDayKey(), comparePeriod),
+        activeSnapshot.dayContext.todayStr,
+      );
       renderTable();
     };
   });

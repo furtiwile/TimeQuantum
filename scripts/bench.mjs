@@ -11,8 +11,8 @@ const root = path.resolve(__dirname, '..');
 const srcDir = path.join(root, 'src');
 const outDir = path.join(root, '.tmp-bench');
 
-const TODAY_STR = '2026-12-27';
-const NOW_MS = Date.parse('2026-12-27T17:30:00Z');
+const TODAY_STR = '2026-06-15';
+const NOW_MS = Date.parse('2026-06-15T17:30:00Z');
 const NOW_SEC = Math.floor(NOW_MS / 1000);
 const NS_PER_MS = 1_000_000;
 
@@ -106,11 +106,19 @@ function generateScaledSessions(totalSessions, totalDays, taskCount, projectIds,
   const rng = createRng(seed);
   const { addDays, parseDayKey } = timeMod;
   const startDay = addDays(TODAY_STR, -(totalDays - 1));
+  const weekdays = [];
+  for (let d = 0; d < totalDays; d++) {
+    const key = addDays(startDay, d);
+    const dt = parseDayKey(key);
+    const dow = dt.getDay();
+    if (dow === 0 || dow === 6) continue;
+    weekdays.push(Math.floor(dt.getTime() / 1000));
+  }
+  const dayPool = weekdays.length > 0 ? weekdays : [Math.floor(parseDayKey(TODAY_STR).getTime() / 1000)];
   const sessions = [];
   for (let i = 0; i < totalSessions; i++) {
-    const dayIdx = Math.floor((i * totalDays) / totalSessions);
-    const day = addDays(startDay, dayIdx);
-    const dayStartSec = Math.floor(parseDayKey(day).getTime() / 1000);
+    const dayIdx = Math.floor((i * dayPool.length) / totalSessions);
+    const dayStartSec = dayPool[dayIdx];
     const slotInDay = i % 14;
     const startSec = dayStartSec + 8 * 3600 + slotInDay * 3600 + Math.floor(rng() * 300);
     const isBreak = slotInDay % 5 === 4;
@@ -224,8 +232,13 @@ function tCritical95(df) {
 }
 
 function percentile(sorted, p) {
-  const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * p)));
-  return sorted[idx];
+  if (sorted.length === 0) return 0;
+  if (sorted.length === 1) return sorted[0];
+  const idx = (sorted.length - 1) * p;
+  const lo = Math.floor(idx);
+  const hi = Math.ceil(idx);
+  if (lo === hi) return sorted[lo];
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
 }
 
 function computeStats(samples) {
@@ -521,6 +534,35 @@ try {
   ]);
 
   // 2. Analytics Views — 3-Year Stress
+  const liveStressStore = {
+    ...stress.store,
+    activeSession: {
+      taskId: 'stress_t_1',
+      taskTitle: 'Task #1',
+      projectId: stress.projectIds[0],
+      startMs: NOW_MS - 1_800_000,
+    },
+  };
+  const scaledHabits = {};
+  const habitStartDay = timeMod.addDays(TODAY_STR, -364);
+  for (let h = 0; h < 50; h++) {
+    const countOnDay = {};
+    for (let d = 0; d < 365; d++) {
+      if ((d + h) % 3 !== 0) {
+        countOnDay[timeMod.addDays(habitStartDay, d)] = h % 5 === 0 ? 1_200_000 : 1;
+      }
+    }
+    scaledHabits[`bench_habit_${h}`] = {
+      id: `bench_habit_${h}`,
+      title: `Habit #${h}`,
+      type: h % 5 === 0 ? 'StopWatch' : 'ClickCounter',
+      isEnabled: h < 45,
+      countOnDay,
+    };
+  }
+  const scaledHabitsStore = { ...stress.store, habits: scaledHabits };
+  const scaledHabitsSp = { ...stress.spData, simpleCounters: {} };
+
   let stressWeekResult = null;
   let stressMonthResult = null;
   let stressYearResult = null;
@@ -532,9 +574,13 @@ try {
       prepare: () => ({ ...stress.spData }),
       run: (freshSp) => summarizeAnalytics(computeAnalytics(stress.store, freshSp, stress.config, baseQuery('today'))),
     },
+    { label: 'today (live activeSession)', warmup: 3, iters: 15, run: () => summarizeAnalytics(computeAnalytics(liveStressStore, stress.spData, stress.config, baseQuery('today'))) },
     { label: 'week', warmup: 3, iters: 15, run: () => { stressWeekResult = computeAnalytics(stress.store, stress.spData, stress.config, baseQuery('week')); return summarizeAnalytics(stressWeekResult); } },
     { label: 'month', warmup: 3, iters: 13, run: () => { stressMonthResult = computeAnalytics(stress.store, stress.spData, stress.config, baseQuery('month')); return summarizeAnalytics(stressMonthResult); } },
+    { label: 'month (diffMs=+4h)', warmup: 3, iters: 13, run: () => summarizeAnalytics(computeAnalytics(stress.store, stress.spData, stress.config, baseQuery('month', { startOfNextDayDiffMs: 4 * 3_600_000 }))) },
     { label: 'year', warmup: 3, iters: 9, run: () => { stressYearResult = computeAnalytics(stress.store, stress.spData, stress.config, baseQuery('year')); return summarizeAnalytics(stressYearResult); } },
+    { label: 'year (diffMs=+4h)', warmup: 3, iters: 9, run: () => summarizeAnalytics(computeAnalytics(stress.store, stress.spData, stress.config, baseQuery('year', { startOfNextDayDiffMs: 4 * 3_600_000 }))) },
+    { label: 'habits (50 habits, 365d)', warmup: 3, iters: 13, run: () => summarizeAnalytics(computeAnalytics(scaledHabitsStore, scaledHabitsSp, stress.config, baseQuery('habits', { period: 'year' }))) },
     { label: 'week (groupBy: tag)', warmup: 3, iters: 15, run: () => summarizeAnalytics(computeAnalytics(stress.store, stress.spData, stress.config, baseQuery('week', { groupBy: 'tag' }))) },
     { label: 'week (groupBy: task)', warmup: 3, iters: 15, run: () => summarizeAnalytics(computeAnalytics(stress.store, stress.spData, stress.config, baseQuery('week', { groupBy: 'task' }))) },
     { label: 'year (working only)', warmup: 3, iters: 9, run: () => summarizeAnalytics(computeAnalytics(stress.store, stress.spData, stress.config, baseQuery('year', { selectedWorkMode: 'working' }))) },
@@ -591,7 +637,7 @@ try {
   for (let i = 1; i < devBlobs.length; i++) {
     syncKv.set(`${STORAGE_KEYS.DEVICE_KEY_PREFIX}${devBlobs[i].deviceId}`, JSON.stringify(devBlobs[i]));
   }
-  const years = ['2024', '2025', '2026'];
+  const years = ['2023', '2024', '2025', '2026'];
   for (const yr of years) {
     const arch = archiveMod.createEmptyYearlyArchive('stress_ws', yr);
     arch.updatedAt = NOW_MS;

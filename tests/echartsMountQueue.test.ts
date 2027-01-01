@@ -226,7 +226,7 @@ test('createManagedChart attaches pointermove only while hovered with pending up
       1,
       theme,
       () => ({ series: [] }),
-      () => 0,
+      () => 5000,
       () => ({ disableAnimations: true, capDpr: true, lazyMount: false }),
     );
     assert.equal(listeners.get('pointermove')?.size ?? 0, 0);
@@ -235,7 +235,7 @@ test('createManagedChart attaches pointermove only while hovered with pending up
     for (const cb of listeners.get('pointerenter') || []) cb();
     assert.equal(listeners.get('pointermove')?.size ?? 0, 0);
 
-    // Update while hovered defers update and attaches pointermove
+    // Update while hovered defers update and attaches pointermove when idleHoverRefreshMs > 0
     handle.update(2, theme);
     assert.equal(listeners.get('pointermove')?.size ?? 0, 1);
 
@@ -249,6 +249,20 @@ test('createManagedChart attaches pointermove only while hovered with pending up
     assert.equal(listeners.get('pointermove')?.size ?? 0, 1);
     handle.dispose();
     assert.equal(listeners.get('pointermove')?.size ?? 0, 0);
+
+    // When idleHoverRefreshMs <= 0, pointermove is never attached even while hovered with pending update
+    const zeroHoverHandle = createManagedChart<number>(
+      trackedEl,
+      1,
+      theme,
+      () => ({ series: [] }),
+      () => 0,
+      () => ({ disableAnimations: true, capDpr: true, lazyMount: false }),
+    );
+    for (const cb of listeners.get('pointerenter') || []) cb();
+    zeroHoverHandle.update(2, theme);
+    assert.equal(listeners.get('pointermove')?.size ?? 0, 0);
+    zeroHoverHandle.dispose();
   } finally {
     if (origWin === undefined) delete (globalThis as { window?: unknown }).window;
     else (globalThis as { window?: unknown }).window = origWin;
